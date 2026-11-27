@@ -68,6 +68,14 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
 		{"xAI generation markup", input{"xai", imageOnly, []any{message(generate), imageItem}},
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI live edit before image", input{"xai", imageOnly,
+			[]any{message(xaiLiveImageEditTag), imageItem}}, expected{[]gent.ContentPart{img},
+			source("output:1"), nil}},
+		{"xAI live edit without image", input{"xai", imageOnly, []any{message(xaiLiveImageEditTag)}},
+			expected{[]gent.ContentPart{gent.TextPart(xaiLiveImageEditTag)}, source("output:0"), nil}},
+		{"xAI live edit with mixed output", input{"xai", []string{"image", "text"},
+			[]any{imageItem, message(xaiLiveImageEditTag)}}, expected{[]gent.ContentPart{img,
+			gent.TextPart(xaiLiveImageEditTag)}, source("output:0", "output:1"), nil}},
 		{"xAI function before image", input{"xai", imageOnly, []any{message(function), imageItem}},
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
 		{"xAI render and image function after image", input{"xai", imageOnly,
@@ -105,6 +113,9 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 	}
 	type literalCase struct{ name, text string }
 	for _, literal := range []literalCase{
+		{"caption beside edit", xaiLiveImageEditTag + caption},
+		{"edit without source image", `<grok type="imagine_image_to_image" prompt="Add a leaf" />`},
+		{"edit without prompt", `<grok type="imagine_image_to_image" image_id="picture-1" />`},
 		{"caption beside function", function + caption},
 		{"caption inside function", strings.Replace(function, "</grok:", caption+"</grok:", 1)},
 		{"unrelated function", strings.Replace(function, "imagine_text_to_image", "lookup", 1)},

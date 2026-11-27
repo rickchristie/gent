@@ -28,6 +28,7 @@ Application Default Credentials. Use only trusted credential configuration and e
 
 With `ImageOutput`, the xAI adapter selects the generated image bytes. Grok can also send an
 image display tag or an image function call with its prompt and options in an assistant message.
+The `imagine_image_to_image` edit tag contains the source image ID and the edit prompt.
 Gent keeps the original message in history. When the response includes a completed image,
 a message containing only image tool markup adds no text to the image output. A caption still
 goes through output validation.

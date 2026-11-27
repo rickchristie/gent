@@ -19,6 +19,14 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// Grok sent this complete edit tag in an assistant message alongside a native JPEG.
+const xaiLiveImageEditTag = `<grok type="imagine_image_to_image" ` +
+	`prompt="Add a single green leaf beside the orange watering can, resting near the can on or ` +
+	`beside the blue stool. Keep the orange watering can, blue stool, and two white stones ` +
+	`exactly as they are. Same illustration style, same composition." ` +
+	`image_id="43101d78-a9e5-435e-8b4e-0d05a4053848_call-` +
+	`e63b5a91-5c9b-414b-8c91-cb2d72899576-0" />`
+
 func imageFixture(t *testing.T, width int, fill color.RGBA) gent.BinaryContent {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, width, 1))
@@ -65,12 +73,15 @@ func imageResponse(provider string, images []gent.BinaryContent, reference, extr
 		}
 	}
 	if provider == "xai" {
-		// The first response has a caption and must fail. The second has only images and
-		// their generation and display markup and must pass, including after restoration.
-		const markup = `<grok type="render_image" image_id="image-1" />
+		// The first response has a caption and must fail. The edited images must pass and
+		// remain available after restoration even when Grok sends an edit tag with them.
+		markup := xaiLiveImageEditTag
+		if extraText {
+			markup = `<grok type="render_image" image_id="image-1" />
 <grok:function_call name="imagine_text_to_image">
 <parameter name="prompt">Draw two stones.</parameter>
 </grok:function_call>`
+		}
 		parts = append(parts, map[string]any{"type": "message", "role": "assistant", "content": []any{
 			map[string]any{"type": "output_text", "text": markup}}})
 	}

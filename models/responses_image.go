@@ -60,6 +60,9 @@ func xaiImageTag(decoder *xml.Decoder, tag *xml.StartElement) bool {
 		return strings.TrimSpace(image.ImageID) != ""
 	case "imagine_text_to_image":
 		return strings.TrimSpace(image.Prompt) != ""
+	case "imagine_image_to_image":
+		// An edit names the source image as well as the change to make.
+		return strings.TrimSpace(image.ImageID) != "" && strings.TrimSpace(image.Prompt) != ""
 	default:
 		return false
 	}
