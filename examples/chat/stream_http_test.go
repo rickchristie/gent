@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/search"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -119,6 +120,10 @@ func TestHTTPStreamKeepsProgressAndAcceptedAnswerSeparate(t *testing.T) {
 // time through envrun, so this test verifies paid calls instead of silently using fixture data.
 func TestLiveChatScenarios(t *testing.T) {
 	for _, provider := range providerOptions {
+		if provider.name == "gemini" {
+			// Never read a Gemini key here. TestGeminiChatScenarios runs these checks locally.
+			continue
+		}
 		t.Run(provider.name, func(t *testing.T) {
 			prefix := "GENT_TEST_" + strings.ToUpper(provider.name) + "_"
 			if os.Getenv(prefix+"KEY") == "" {
@@ -128,10 +133,6 @@ func TestLiveChatScenarios(t *testing.T) {
 			for _, suffix := range []string{"KEY", "MODEL", "URL"} {
 				environment[prefix+suffix] = os.Getenv(prefix + suffix)
 			}
-			factory, err := providerModel(provider.name, 0, environment)
-			if !assert.NoError(t, err) {
-				return
-			}
 			embedder, err := scenarioEmbedder(provider.name)
 			if !assert.NoError(t, err) {
 				return
@@ -139,64 +140,77 @@ func TestLiveChatScenarios(t *testing.T) {
 			defer func() { assert.NoError(t, embedder.Close()) }()
 			for _, scenario := range scenarios {
 				t.Run(string(scenario.Id), func(t *testing.T) {
-					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-					app := newApplication(ctx, factory, provider.name, embedder)
-					server := httptest.NewServer(app.routes())
-					defer func() { cancel(); app.wait.Wait(); server.Close() }()
-					runId := submitHTTP(t, app, &actionRequest{Action: actionTurn,
-						Scenario: scenario.Id, Prompt: scenario.Investigation})
-					evidence, err := readHTTPStream(ctx, server.Client(),
-						server.URL+"/api/events?runId="+runId)
+					factory, err := providerModel(provider.name, 0, environment, t.Name())
 					if !assert.NoError(t, err) {
 						return
 					}
-					state := savedHTTP(t, app, runId)
-					if !assert.Equal(t, &attemptOutcome{Status: gent.ExecutionFinished}, state.Outcome) {
-						return
-					}
-					assert.NotEmpty(t, state.LastAnswer)
-					assert.Greater(t, len(evidence.tools), 1, "the task must inspect related records")
-					assert.True(t, evidence.accepted[gent.AssistantContentFinalAnswer])
-					assert.True(t, evidence.accepted[gent.AssistantContentCommentary] ||
-						evidence.accepted[gent.AssistantContentIntermediary], "expected tool-work progress")
-					if provider.name != "xai" {
-						assert.True(t, evidence.accepted[gent.AssistantContentReasoning],
-							"the investigation should expose provider reasoning or a summary")
-					}
-					assert.True(t, evidence.live[gent.AssistantContentFinalAnswerCandidate] ||
-						evidence.live[gent.AssistantContentIntermediary])
-					t.Logf("%s/%s: live types %v; accepted types %v; tools %v",
-						provider.name, scenario.Id, evidence.live, evidence.accepted, evidence.tools)
-					// The next HTTP task creates a fresh worker. Native thinking and tool evidence from
-					// the investigation must remain usable, and the original user's input must survive.
-					next := submitHTTP(t, app, &actionRequest{Action: actionTurn, RunId: runId,
-						Prompt: "Do not call tools or change records. What email address did I give you? " +
-							"Reply only with that address."})
-					continued := savedHTTP(t, app, next)
-					assert.Equal(t, runId, next)
-					assert.Equal(t, &attemptOutcome{Status: gent.ExecutionFinished}, continued.Outcome)
-					email := "john.smith@email.com"
-					if scenario.Id == scenarioEcommerce {
-						email = "alex.rivera@email.com"
-					}
-					assert.Equal(t, email, continued.LastAnswer)
-					// Both replay paths must restore the same accepted state, including native items.
-					data, _ := app.store.read(runId)
-					full, err := app.store.load(runId, data, replayBatches)
-					if !assert.NoError(t, err) {
-						return
-					}
-					captured, err := app.store.load(runId, data, replayCapture)
-					if !assert.NoError(t, err) {
-						return
-					}
-					fullBytes, err := app.store.codecs.MarshalRunState(full)
-					assert.NoError(t, err)
-					captureBytes, err := app.store.codecs.MarshalRunState(captured)
-					assert.NoError(t, err)
-					assert.Equal(t, fullBytes, captureBytes)
+					checkChatScenario(t, provider.name, scenario, factory, embedder)
 				})
 			}
 		})
 	}
+}
+
+const chatEmailFollowUp = "Do not call tools or change records. " +
+	"What email address did I give you? Reply only with that address."
+
+func checkChatScenario(t *testing.T, provider string, scenario scenarioInfo,
+	factory func() gent.Model, embedder search.Embedder,
+) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	app := newApplication(ctx, factory, provider, embedder)
+	server := httptest.NewServer(app.routes())
+	defer func() { cancel(); app.wait.Wait(); server.Close() }()
+	runId := submitHTTP(t, app, &actionRequest{Action: actionTurn,
+		Scenario: scenario.Id, Prompt: scenario.Investigation})
+	evidence, err := readHTTPStream(ctx, server.Client(),
+		server.URL+"/api/events?runId="+runId)
+	if !assert.NoError(t, err) {
+		return
+	}
+	state := savedHTTP(t, app, runId)
+	if !assert.Equal(t, &attemptOutcome{Status: gent.ExecutionFinished}, state.Outcome) {
+		return
+	}
+	assert.NotEmpty(t, state.LastAnswer)
+	assert.Greater(t, len(evidence.tools), 1, "the task must inspect related records")
+	assert.True(t, evidence.accepted[gent.AssistantContentFinalAnswer])
+	assert.True(t, evidence.accepted[gent.AssistantContentCommentary] ||
+		evidence.accepted[gent.AssistantContentIntermediary], "expected tool-work progress")
+	if provider != "xai" {
+		assert.True(t, evidence.accepted[gent.AssistantContentReasoning],
+			"the investigation should expose provider reasoning or a summary")
+	}
+	assert.True(t, evidence.live[gent.AssistantContentFinalAnswerCandidate] ||
+		evidence.live[gent.AssistantContentIntermediary])
+	t.Logf("%s/%s: live types %v; accepted types %v; tools %v",
+		provider, scenario.Id, evidence.live, evidence.accepted, evidence.tools)
+	// The next HTTP task creates a fresh worker. Native thinking and tool evidence from
+	// the investigation must remain usable, and the original user's input must survive.
+	next := submitHTTP(t, app, &actionRequest{Action: actionTurn, RunId: runId,
+		Prompt: chatEmailFollowUp})
+	continued := savedHTTP(t, app, next)
+	assert.Equal(t, runId, next)
+	assert.Equal(t, &attemptOutcome{Status: gent.ExecutionFinished}, continued.Outcome)
+	email := "john.smith@email.com"
+	if scenario.Id == scenarioEcommerce {
+		email = "alex.rivera@email.com"
+	}
+	assert.Equal(t, email, continued.LastAnswer)
+	// Both replay paths must restore the same accepted state, including native items.
+	data, _ := app.store.read(runId)
+	full, err := app.store.load(runId, data, replayBatches)
+	if !assert.NoError(t, err) {
+		return
+	}
+	captured, err := app.store.load(runId, data, replayCapture)
+	if !assert.NoError(t, err) {
+		return
+	}
+	fullBytes, err := app.store.codecs.MarshalRunState(full)
+	assert.NoError(t, err)
+	captureBytes, err := app.store.codecs.MarshalRunState(captured)
+	assert.NoError(t, err)
+	assert.Equal(t, fullBytes, captureBytes)
 }

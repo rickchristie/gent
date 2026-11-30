@@ -27,7 +27,8 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	factory, err := providerModel(selected, *delay, environment)
+	liveTest := os.Getenv("CHAT_LIVE_TEST_NAME")
+	factory, err := providerModel(selected, *delay, environment, liveTest)
 	if err != nil {
 		return err
 	}

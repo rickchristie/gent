@@ -271,6 +271,8 @@ func collectProviderMeta(t *testing.T, stream gent.Stream) []gent.ContentPart {
 	return result
 }
 
+// Replay uses test credentials and captured HTTP responses. Never load a real Gemini key or ADC
+// to test that Google conversations can continue after restoration.
 func fixtureModel(provider string, client *http.Client) gent.Model {
 	config := &models.Config{BaseURL: "https://fixture.test/v1", Model: "fixture/model",
 		APIKey: "fixture-key", HTTPClient: client}

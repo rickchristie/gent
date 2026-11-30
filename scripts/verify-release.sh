@@ -66,6 +66,8 @@ GOBIN="$REPORT_DIR/bin" go install ./cmd/gent
 "$REPORT_DIR/bin/gent" model list >"$REPORT_DIR/cli-models.log"
 printf 'PASS release packages and CLI\n'
 
+# CRITICAL: envrun lists only eligible live providers. Never add Gemini or Vertex AI here,
+# including when credentials are available. Both Google adapters run in the local fixture suites.
 "${ENV_RUN[@]}" -list >"$REPORT_DIR/providers.txt" 2>"$REPORT_DIR/unconfigured.txt"
 cat "$REPORT_DIR/unconfigured.txt"
 mapfile -t providers <"$REPORT_DIR/providers.txt"
@@ -91,7 +93,7 @@ live_provider() {
 			-run "^${name}$/^${pattern}$" -count=1 -timeout 300s
 	done
 	case "$provider" in
-		OpenAI|Anthropic|Gemini|xAI)
+		OpenAI|Anthropic|xAI)
 			for scenario in airline ecommerce; do
 				printf 'Checking chat HTTP/SSE: %s/%s\n' "$provider" "$scenario"
 				"${ENV_RUN[@]}" -provider "$provider" -- go -C examples/chat test \
@@ -127,11 +129,11 @@ done
 browser_provider=""
 for provider in "${providers[@]}"; do
 	case "$provider" in
-		OpenAI|Anthropic|Gemini|xAI) browser_provider="$provider"; break ;;
+		OpenAI|Anthropic|xAI) browser_provider="$provider"; break ;;
 	esac
 done
 [[ -n "$browser_provider" ]] || {
-	printf 'The live chat browser needs OpenAI, Anthropic, Gemini, or xAI configuration.\n' >&2
+	printf 'The live chat browser needs OpenAI, Anthropic, or xAI configuration.\n' >&2
 	exit 1
 }
 CHAT_TEST_PROVIDER="${browser_provider,,}" "${ENV_RUN[@]}" -provider "$browser_provider" \

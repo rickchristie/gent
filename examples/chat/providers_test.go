@@ -206,7 +206,7 @@ GENT_TEST_OPENAI_MODEL='$(printf private-value)'
 			if err != nil {
 				actual.error = err.Error()
 			} else {
-				factory, factoryErr := providerModel(selected, 0, environment)
+				factory, factoryErr := providerModel(selected, 0, environment, "")
 				if assert.NoError(t, factoryErr) {
 					actual.modelType = fmt.Sprintf("%T", factory())
 				}

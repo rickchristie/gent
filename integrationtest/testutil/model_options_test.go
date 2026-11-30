@@ -23,11 +23,6 @@ func TestAvailableModels(t *testing.T) {
 			EnvKey: "GENT_TEST_OPENAI_KEY",
 		},
 		{
-			Label: "Google gemini-4-argon", Name: "gemini-4-argon",
-			EnvKey:  "GENT_TEST_GEMINI_KEY",
-			BaseURL: "https://generativelanguage.googleapis.com/v1beta",
-		},
-		{
 			Label: "Anthropic claude-fable-5-1", Name: "claude-fable-5-1",
 			EnvKey: "GENT_TEST_ANTHROPIC_KEY",
 		},
@@ -55,13 +50,17 @@ func TestCreateModel_MissingKey(t *testing.T) {
 			err: "GENT_TEST_OPENAI_KEY environment variable not set",
 		}},
 		{"Google", input{"gemini-4-argon"}, expected{
-			err: "GENT_TEST_GEMINI_KEY environment variable not set",
+			err: `model "gemini-4-argon" uses local fixtures only in Gent tests`,
+		}},
+		{"Google through a gateway", input{"google/gemini-test"}, expected{
+			err: `model "google/gemini-test" uses local fixtures only in Gent tests`,
 		}},
 		{"Anthropic", input{"claude-fable-5-1"}, expected{
 			err: "GENT_TEST_ANTHROPIC_KEY environment variable not set",
 		}},
 	}
-	for _, key := range []string{envKeyXAI, envKeyOpenAI, envKeyGemini, envKeyAnthropic} {
+	t.Setenv("GENT_TEST_GEMINI_KEY", "unused-fixture-key")
+	for _, key := range []string{envKeyXAI, envKeyOpenAI, envKeyAnthropic} {
 		t.Setenv(key, "")
 	}
 	for _, tc := range cases {

@@ -86,8 +86,7 @@ func TestLiveProviderImageInput(t *testing.T) {
 		return
 	}
 	for _, provider := range liveProviders() {
-		if provider.prefix != "OPENAI" && provider.prefix != "ANTHROPIC" &&
-			provider.prefix != "GEMINI" && provider.prefix != "VERTEXAI" && provider.prefix != "XAI" {
+		if provider.prefix != "OPENAI" && provider.prefix != "ANTHROPIC" && provider.prefix != "XAI" {
 			continue
 		}
 		t.Run(provider.name, func(t *testing.T) {

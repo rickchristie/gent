@@ -8,14 +8,16 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/joho/godotenv"
 )
 
-var providers = []string{"OpenAI", "Anthropic", "Gemini", "VertexAI", "xAI", "DeepSeek",
+// CRITICAL: never schedule live Gemini or Vertex AI. Reusing a personal key could cause an
+// account suspension. Do not treat these names as unconfigured providers that a key can enable.
+var fixtureProviders = []string{"Gemini", "VertexAI"}
+var providers = []string{"OpenAI", "Anthropic", "xAI", "DeepSeek",
 	"OpenRouter", "vLLM", "Ollama", "llama.cpp", "SGLang"}
 
 func providerPrefix(provider string) string {
@@ -25,8 +27,6 @@ func providerPrefix(provider string) string {
 func configured(values map[string]string, provider string) bool {
 	prefix := providerPrefix(provider)
 	switch provider {
-	case "VertexAI":
-		return values["GOOGLE_CLOUD_PROJECT"] != ""
 	case "OpenRouter":
 		return values[prefix+"KEY"] != "" && values[prefix+"MODEL"] != ""
 	case "vLLM", "Ollama", "llama.cpp", "SGLang":
@@ -37,9 +37,11 @@ func configured(values map[string]string, provider string) bool {
 }
 
 func providerSetting(key string) bool {
+	// Drop Google keys, ADC settings and quota projects from child environments. Only test-owned
+	// fixtures may supply Google credentials, including during require-all release checks.
 	return strings.HasPrefix(key, "GENT_TEST_") || strings.HasPrefix(key, "GENT_LIVE_") ||
-		key == "GOOGLE_APPLICATION_CREDENTIALS" || key == "GOOGLE_CLOUD_PROJECT" ||
-		key == "GOOGLE_CLOUD_LOCATION"
+		strings.HasPrefix(key, "GOOGLE_") || strings.HasPrefix(key, "GEMINI_") ||
+		strings.HasPrefix(key, "CLOUDSDK_AUTH_")
 }
 
 func environment(file, provider string, inherited []string) ([]string, []string, error) {
@@ -67,6 +69,9 @@ func environment(file, provider string, inherited []string) ([]string, []string,
 	if provider == "" {
 		return result, available, nil
 	}
+	if slices.Contains(fixtureProviders, provider) {
+		return nil, available, fmt.Errorf("%s tests use local fixtures only", provider)
+	}
 	if !slices.Contains(available, provider) {
 		return nil, available, fmt.Errorf("live provider %s has no complete configuration", provider)
 	}
@@ -76,18 +81,10 @@ func environment(file, provider string, inherited []string) ([]string, []string,
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		if !strings.HasPrefix(key, providerPrefix(provider)) && key != "GENT_LIVE_REQUIRE_ALL" &&
-			!(provider == "VertexAI" && strings.HasPrefix(key, "GOOGLE_") && providerSetting(key)) {
+		if !strings.HasPrefix(key, providerPrefix(provider)) && key != "GENT_LIVE_REQUIRE_ALL" {
 			continue
 		}
-		value := values[key]
-		if key == "GOOGLE_APPLICATION_CREDENTIALS" && value != "" && !filepath.IsAbs(value) {
-			value, err = filepath.Abs(filepath.Join(filepath.Dir(file), value))
-			if err != nil {
-				return nil, available, err
-			}
-		}
-		result = append(result, key+"="+value)
+		result = append(result, key+"="+values[key])
 	}
 	return result, available, nil
 }
@@ -102,6 +99,7 @@ func main() {
 		log.Fatal(err)
 	}
 	if *list {
+		fmt.Fprintf(os.Stderr, "%s: local fixtures only\n", strings.Join(fixtureProviders, ", "))
 		for _, name := range providers {
 			if slices.Contains(available, name) {
 				fmt.Println(name)

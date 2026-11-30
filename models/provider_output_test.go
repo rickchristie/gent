@@ -30,6 +30,8 @@ func providerOutputSchema() map[string]any {
 		"required":   []string{"value"}}
 }
 
+// Use the supplied mock for Gemini and Vertex AI, including tests of real endpoint URL shapes.
+// A fixture key and a local token source keep these calls independent of personal credentials.
 func fixtureModel(provider string, client *http.Client) gent.Model {
 	config := &Config{BaseURL: "https://fixture.test/v1", Model: "fixture/model",
 		APIKey: "fixture-key", HTTPClient: client}

@@ -62,23 +62,73 @@ has its own process environment so CGO-disabled settings cannot enter the race s
 
 The gate reads `.env` as data and honors existing environment settings. It does not execute shell
 expressions or print credentials. Fixture suites receive no live-provider settings. Each configured
-provider then runs against its real endpoint. These calls use tokens or credits. xAI also runs the
-legacy streaming checks and the airline and e-commerce scenarios.
+provider in the live test scope then runs against its real endpoint. These calls use tokens or
+credits. xAI also runs the legacy streaming checks and the airline and e-commerce scenarios.
 
 Each live feature has its own 300-second test deadline. One shared package deadline can expire
 before later features get their full request allowance. This does not change their assertions or
 the shorter request and scenario timeouts.
 
+### Google provider test policy
+
+Since November 30, 2026, automated Gent tests use local fixtures for both the Gemini Developer API
+and Vertex AI. This applies to development, CI, release checks, chat scenarios, and browser tests.
+Personal credentials, a project in Application Default Credentials, and require-all mode do not
+enable Google live tests. Report both providers as **fixture-tested** in release evidence.
+
+On November 26, 2026, Google notified the maintainer that it had suspended Gent's Cloud project.
+Gent used the models to test its open-source Go agent library. The notice cited a
+suspected violation of the AI/ML use restrictions in Section 17. That section covers competitive
+use, model substitution or improvement using Google's output, and reverse engineering. The notice
+did not identify a subsection, request, model, or specific action. The maintainer submitted an
+appeal. Neither the short bursts during release testing nor an earlier image refusal establish
+what triggered the suspension. [Google Cloud Service Specific Terms][google-terms]
+
+Vertex AI used a project endpoint and OAuth credentials. A later Vertex test failed while obtaining
+an access token, before sending a model prompt. The Gemini Developer API used an API key and a
+different endpoint. Its tests still received responses. An API key belongs to a Cloud project.
+Those responses do not identify the key's project, explain how Google applied the suspension, or
+establish permission to continue testing. The maintainer uses a personal Google account and chose
+to stop all Google model traffic from automated tests. Do not switch keys, projects, or gateways
+to run these checks. A change to this policy needs a new maintainer decision.
+[Gemini API keys and projects][google-keys]
+
+The fixtures exercise Gent's real adapters with synthetic responses and test credentials. They
+cover native streaming, concurrent calls, cancellation, tool search and execution, structured
+output, media, and recovery from saved conversations. Vertex authentication tests use local token
+fixtures. Direct model test runs disable the default HTTP transport and mask host ADC. Only the
+eligible live-provider harness gets an outbound transport. The Google chat tests use one local
+server and a fixed dummy key. They reject a different port, a redirect off that server, or a
+configured credential. The Gemini browser server ignores the project `.env` and personal keys.
+The live harness rejects Google destinations, Google API key headers, and explicit Gemini model
+names, including on a local gateway. The documentation and chat browsers use local pages. Their
+test proxy rejects external HTTP requests and HTTPS tunnels without making an outbound connection.
+Empty or populated Google settings give the same test scope. These checks establish Gent's
+request, response, and recovery behavior. They cannot establish remote availability, current model
+behavior, account permissions, quotas, billing, or Google's decision on the appeal.
+
+To check the network restriction, run the command below. The rejection tests use an in-memory
+transport or two local servers. A failed assertion cannot send the test request to Google.
+
+```sh
+go test ./integrationtest/liveclient -run Google -count=1
+```
+
+[google-terms]: https://cloud.google.com/terms/service-terms
+[google-keys]: https://ai.google.dev/gemini-api/docs/api-key
+
+### Live feature coverage
+
 Discovery includes `TestNativeLive` as well as the `TestLive` groups. `TestNativeLive` checks
-programmatic tool calls and search with programmatic calls for each configured provider. A failed
+programmatic tool calls and search with programmatic calls for each eligible live provider. A failed
 group fails the gate. Fixture tests do not replace these calls to real providers.
 The programmatic-call check requires a complete program that uses the lookup result for the read.
 It also checks every actual inner call against saved evidence. A corrected script can follow a
 partial script failure; the earlier calls remain visible and must still match their full results.
 Direct calls, split programs without a complete program, and missing operations do not pass.
 
-The chat browser also runs with the first configured supported provider: OpenAI, Anthropic,
-Gemini, or xAI. Configure at least one of these providers. This verifies real streaming and recovery
+The live chat browser selects the first configured provider among OpenAI, Anthropic, and xAI.
+Configure at least one of these providers. This verifies real streaming and recovery
 through the server and UI, in addition to the deterministic browser tests.
 
 Live browser checks compare complete displayed answers and tool outcomes with accepted archive
@@ -89,9 +139,8 @@ answers. The demo checks retain their exact expected values. Browser evidence is
 memory-only server stops; `CHAT_TEST_OUTPUT_DIR` selects its output directory.
 
 Missing provider configuration is reported. At least one live provider is required. A local provider
-needs both a URL and a model; a URL alone is not a configured test. Vertex needs a project and valid
-application credentials. Image generation is checked when its model is configured. State the actual
-provider and image coverage in the release notes. Never describe skipped live checks as verified.
+needs both a URL and a model. Image generation is checked when its model is configured. State the
+actual provider and image coverage in the release notes. Identify skipped checks as such.
 
 Fix a failed check before publication. The release script verifies that the checked commit and
 worktree did not change, then creates an annotated tag. After the push, it downloads the module from
@@ -103,7 +152,7 @@ If a check fails after the tag is pushed, keep the tag and investigate. Do not r
 The streaming chat server replaces the interactive integration CLI. The original airline and
 billing Go scenarios remain in the gate, including SearchChain, compaction, and JavaScript tool
 variants. The gate also runs `TestLiveChatScenarios` over HTTP/SSE for both tasks with every
-configured chat provider: OpenAI, Anthropic, Gemini, and xAI. Run each task separately so it keeps
+eligible live chat provider (OpenAI, Anthropic, and xAI). Run each task separately so it keeps
 its 300-second test deadline. These calls verify the configured provider, streamed content, accepted
 answers, and equivalent batch-only and RunStateSnapshot-plus-tail recovery. The demo browser gate
 checks chat selection, reset during execution, stale replies, and the existing inspector flows.

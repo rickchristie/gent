@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// Use an in-memory token source, including when warming the Google SDK's cache.
+// A refresh in these tests must never use a personal login or Google's token endpoint.
 func TestVertexAIRejectsCachedTokenProviders(t *testing.T) {
 	type input struct {
 		wrappers    int

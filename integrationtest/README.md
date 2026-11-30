@@ -33,8 +33,8 @@ node examples/chat/tests/browser.mjs
 ```
 
 Without configured provider keys, live Go tests skip their paid calls. Fixture and browser demo
-tests still run. The server module adds real HTTP/SSE tests for both investigation tasks with each
-configured chat provider. It verifies tool work, progress, accepted output, and equivalent replay
+tests still run. The server module tests both tasks through HTTP/SSE for each eligible provider.
+It verifies tool work, progress, accepted output, and equivalent replay
 from complete batches or a RunStateSnapshot plus its accepted tail.
 
 Use the release environment helper to load one provider without executing `.env` as shell code:
@@ -45,10 +45,14 @@ go -C scripts build -o /tmp/gent-envrun ./envrun
   go -C examples/chat test -run '^TestLiveChatScenarios$/^openai$/^airline$' -count=1 -timeout 300s
 ```
 
-Use `ecommerce` for the other task. Provider names are `OpenAI`, `Anthropic`, `Gemini`, and `xAI`;
-the matching Go subtest names are lowercase. These checks make paid calls. The release gate runs
-both tasks for all configured chat providers. Live policy search also needs the ONNX setup and
+Use `ecommerce` for the other task. The live provider names are `OpenAI`, `Anthropic`, and `xAI`.
+The Go subtest names are lowercase. Live policy search uses the ONNX setup and
 `multilingual-e5-small` model described in the chat README.
+
+Run `go -C examples/chat test -run '^TestGeminiChatScenarios$' -count=1` for the same two tasks
+with a local Gemini service. The model tests also cover Vertex AI with local fixtures. Google
+credentials do not select paid tests. See the
+[Google provider test policy](../development/releasing.md#google-provider-test-policy).
 
 `testutil.AvailableModels` retains the model configurations used by the automated scenario and
 request tests. Change its settings with the associated request tests. The chat server has its own

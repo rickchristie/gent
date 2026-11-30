@@ -18,6 +18,8 @@ type vertexTestToken func(context.Context) (*auth.Token, error)
 
 func (f vertexTestToken) Token(ctx context.Context) (*auth.Token, error) { return f(ctx) }
 
+// Use a synthetic token. Inject a mock transport for any expected HTTP call. The default
+// transport in the model test binary rejects I/O, including requests made by error paths.
 func fixtureVertex(config *Config) *VertexAI {
 	model, err := NewVertexAI(&VertexAIConfig{Project: "test-project", Model: config.Model,
 		BaseURL: config.BaseURL, HTTPClient: config.HTTPClient,
