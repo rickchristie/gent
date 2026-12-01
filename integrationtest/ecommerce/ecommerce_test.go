@@ -3,10 +3,10 @@
 package ecommerce
 
 import (
-	"context"
 	"os"
 	"testing"
 
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/rickchristie/gent/integrationtest/testutil"
 )
 
@@ -24,7 +24,7 @@ func TestDoubleChargeSearchSummarizationPTC(
 		)
 	}
 
-	ctx := context.Background()
+	ctx := liveclient.WithTestName(t.Context(), t.Name())
 	config := testutil.DefaultTestConfig()
 	config.ToolChain = testutil.ToolChainSearch
 	config.WrapPTC = true

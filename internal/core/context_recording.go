@@ -2,48 +2,7 @@ package gent
 
 import (
 	"fmt"
-	"reflect"
 )
-
-func registerFrameworkCodecs(registry *CodecRegistry) {
-	values := []any{
-		BaseEvent{},
-		BeforeExecutionEvent{},
-		AfterExecutionEvent{},
-		BeforeIterationEvent{},
-		AfterIterationEvent{},
-		BeforeModelCallEvent{},
-		AfterModelCallEvent{},
-		BeforeToolCallEvent{},
-		AfterToolCallEvent{},
-		ParseErrorEvent{},
-		OutputValidationEvent{},
-		OutputValidationStage(""),
-		ErrorEvent{},
-		LimitExceededEvent{},
-		CompactionEvent{},
-		CommonEvent{},
-		ModelCallRequest{},
-		AgentLoopResult{},
-		ExecutionResult{}, ExecutionStatus(""), LimitExceeded{},
-		Limit{},
-		StatKey(""),
-		LimitType(""),
-		LimitScope(""),
-		ParseErrorType(""),
-		TerminationReason(""),
-		LoopAction(""),
-	}
-	values = append(values, PlannedToolCall{}, SavedToolCall{}, ToolPlan{}, EncodedValue{})
-	values = append(values, HistoryRevision(0), EntryId(""))
-	for _, value := range values {
-		typ := reflect.TypeOf(value)
-		registry.add(registeredValue{id: valueTypeId(typ), version: 1, typ: typ})
-	}
-	chunkCodec := streamChunkCodec{registry: registry}
-	registry.add(registeredValue{id: chunkCodec.Type(), version: chunkCodec.Version(),
-		typ: reflect.TypeFor[StreamChunk](), codec: chunkCodec})
-}
 
 func recordedEventType(event Event) string {
 	switch event.(type) {
@@ -158,7 +117,13 @@ func (execCtx *ExecutionContext) snapshotToolEvent(event Event) (Event, error) {
 }
 
 func (execCtx *ExecutionContext) recordChunk(chunk *StreamChunk, call *BeforeModelCallEvent) error {
-	value, err := cloneOwned(execCtx.run.codecs, chunk)
+	parts, _, err := execCtx.attachments(false).parts(chunk.Content)
+	if err != nil {
+		return execCtx.stopRecording(err)
+	}
+	stored := *chunk
+	stored.Content = parts
+	value, err := cloneOwned(execCtx.run.codecs, &stored)
 	if err != nil {
 		return execCtx.stopRecording(err)
 	}

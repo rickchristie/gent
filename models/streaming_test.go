@@ -1,9 +1,10 @@
 package models
 
 import (
-	"context"
 	"os"
 	"testing"
+
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 )
 
 // TestStreamingBasic tests basic streaming functionality with a simple prompt.
@@ -12,7 +13,7 @@ func TestStreamingBasic(t *testing.T) {
 		t.Skip("GENT_TEST_XAI_KEY not set")
 	}
 
-	ctx := context.Background()
+	ctx := liveclient.WithTestName(t.Context(), t.Name())
 	if err := RunStreamingBasic(ctx, os.Stdout, testOutputConfig()); err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +25,7 @@ func TestStreamingWithReasoning(t *testing.T) {
 		t.Skip("GENT_TEST_XAI_KEY not set")
 	}
 
-	ctx := context.Background()
+	ctx := liveclient.WithTestName(t.Context(), t.Name())
 	if err := RunStreamingWithReasoning(ctx, os.Stdout, testOutputConfig()); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func TestStreamingSlowConsumer(t *testing.T) {
 		t.Skip("GENT_TEST_XAI_KEY not set")
 	}
 
-	ctx := context.Background()
+	ctx := liveclient.WithTestName(t.Context(), t.Name())
 	if err := RunStreamingSlowConsumer(ctx, os.Stdout, testOutputConfig()); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +49,7 @@ func TestStreamingNoListener(t *testing.T) {
 		t.Skip("GENT_TEST_XAI_KEY not set")
 	}
 
-	ctx := context.Background()
+	ctx := liveclient.WithTestName(t.Context(), t.Name())
 	if err := RunStreamingNoListener(ctx, os.Stdout, testOutputConfig()); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func TestStreamingCancellation(t *testing.T) {
 		t.Skip("GENT_TEST_XAI_KEY not set")
 	}
 
-	ctx := context.Background()
+	ctx := liveclient.WithTestName(t.Context(), t.Name())
 	if err := RunStreamingCancellation(ctx, os.Stdout, testOutputConfig()); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestStreamingConcurrent(t *testing.T) {
 		t.Skip("GENT_TEST_XAI_KEY not set")
 	}
 
-	ctx := context.Background()
+	ctx := liveclient.WithTestName(t.Context(), t.Name())
 	if err := RunStreamingConcurrent(ctx, os.Stdout, testOutputConfig()); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestStreamingResponseInfo(t *testing.T) {
 		t.Skip("GENT_TEST_XAI_KEY not set")
 	}
 
-	ctx := context.Background()
+	ctx := liveclient.WithTestName(t.Context(), t.Name())
 	if err := RunStreamingResponseInfo(ctx, os.Stdout, testOutputConfig()); err != nil {
 		t.Fatal(err)
 	}

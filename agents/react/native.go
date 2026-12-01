@@ -6,6 +6,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	agentutil "github.com/rickchristie/gent/agents"
+	core "github.com/rickchristie/gent/internal/core"
 )
 
 func (r *Agent[T]) buildMessages(execCtx *gent.ExecutionContext) ([]*gent.ModelMessage, error) {
@@ -178,7 +179,11 @@ func nativeToolEntry(
 func (r *Agent[T]) nextNativeAnswer(
 	execCtx *gent.ExecutionContext, choice *gent.ContentChoice,
 ) (*gent.AgentLoopResult, error) {
-	result, err := r.output.Process(execCtx, choice.CandidateContent())
+	content, err := core.OutputParts(execCtx, choice.CandidateContent())
+	if err != nil {
+		return nil, err
+	}
+	result, err := r.output.Process(execCtx, content)
 	if err == nil {
 		err = result.Validate()
 	}

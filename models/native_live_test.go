@@ -9,6 +9,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -223,7 +224,7 @@ The program and its tool calls are complete. Do not run them again.`)}}, nil
 					}
 				}
 			})
-			value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart(task)))
+			value, result, err := runner.NewTurn(execCtx, liveTask(liveclient.Purpose, task))
 			if !assert.NoError(t, err) {
 				return
 			}

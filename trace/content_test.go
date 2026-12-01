@@ -118,3 +118,30 @@ func TestTraceMetadataOrderAndSharedLimit(t *testing.T) {
 	}
 	assert.Equal(t, want, seq.Snapshot().ModelCalls[0].Stream.Content)
 }
+
+func TestStreamFilePreviewUsesOriginalSize(t *testing.T) {
+	type input struct{ limit int }
+	type expected struct{ cut bool }
+	type testCase struct {
+		input    input
+		expected expected
+	}
+	ref := &gent.AttachmentRef{RunId: "run", Id: "file", MIMEType: "image/png", SizeBytes: 4}
+	item := &gent.AssistantContent{MessageId: "image", Type: gent.AssistantContentCommentary,
+		Content: []gent.ContentPart{ref}}
+	for _, test := range []testCase{{input{3}, expected{true}}, {input{4}, expected{false}}} {
+		seq := newTestSequencer(t, "preview", Config{IncludeChunkText: true,
+			MaxStreamContentBytes: test.input.limit})
+		recordTestValue(t, seq, "model_call_started", &gent.BeforeModelCallEvent{
+			Model: "fixture", ModelCallId: "call", Request: gent.NewModelCallRequest(nil)})
+		recordTestValue(t, seq, "model_stream_chunk", gent.StreamChunk{Content: []gent.ContentPart{item}},
+			gent.RecordedEvent{ModelCallId: "call"})
+		state := seq.Snapshot().ModelCalls[0].Stream
+		assert.Equal(t, test.expected.cut, state.ContentTruncated)
+		var want []gent.ContentPart
+		if !test.expected.cut {
+			want = []gent.ContentPart{item}
+		}
+		assert.Equal(t, want, state.Content)
+	}
+}

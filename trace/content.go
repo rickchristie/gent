@@ -1,6 +1,10 @@
 package trace
 
-import "github.com/rickchristie/gent"
+import (
+	"math"
+
+	"github.com/rickchristie/gent"
+)
 
 // Display limits never cut encoded media into invalid files. Omit an oversized part from the
 // bounded preview and mark it truncated; accepted run history still retains the complete part.
@@ -51,31 +55,39 @@ func limitContent(parts []gent.ContentPart, remaining int) ([]gent.ContentPart, 
 func contentSize(parts []gent.ContentPart) int {
 	var size int
 	for _, part := range parts {
+		var cost int64
 		switch part := part.(type) {
 		case *gent.AssistantContent:
-			size += contentSize(part.Content)
+			cost = int64(contentSize(part.Content))
 		case gent.CachedContent:
-			size += contentSize([]gent.ContentPart{part.ContentPart})
+			cost = int64(contentSize([]gent.ContentPart{part.ContentPart}))
 		case *gent.CachedContent:
-			size += contentSize([]gent.ContentPart{part.ContentPart})
+			cost = int64(contentSize([]gent.ContentPart{part.ContentPart}))
 		case gent.DataContent:
-			size += len(part.String())
+			cost = int64(len(part.String()))
 		case *gent.DataContent:
-			size += len(part.String())
+			cost = int64(len(part.String()))
 
 		case gent.TextContent:
-			size += len(part.Text)
+			cost = int64(len(part.Text))
 		case *gent.TextContent:
-			size += len(part.Text)
+			cost = int64(len(part.Text))
 		case gent.BinaryContent:
-			size += len(part.Data)
+			cost = int64(len(part.Data))
 		case *gent.BinaryContent:
-			size += len(part.Data)
+			cost = int64(len(part.Data))
+		// Charge the original size for media, including when replay supplies a reference.
+		case *gent.AttachmentRef:
+			cost = part.SizeBytes
 		case gent.ImageURLContent:
-			size += len(part.URL)
+			cost = int64(len(part.URL))
 		case *gent.ImageURLContent:
-			size += len(part.URL)
+			cost = int64(len(part.URL))
 		}
+		if cost > int64(math.MaxInt-size) {
+			return math.MaxInt
+		}
+		size += int(cost)
 	}
 	return size
 }

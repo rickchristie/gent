@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"image"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -36,7 +39,7 @@ func TestLiveProviders(t *testing.T) {
 // Each feature has its own deadline. A slow tool or text response must not use the time
 // available for a later output test. The go test deadline still bounds the whole group.
 func liveFeatureContext(t *testing.T) context.Context {
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(liveclient.WithTestName(t.Context(), t.Name()), 2*time.Minute)
 	t.Cleanup(cancel)
 	return ctx
 }
@@ -147,7 +150,7 @@ func checkLiveTools(t *testing.T, ctx context.Context, model gent.Model) {
 	agent := react.NewWithOutput(model, out).WithCallOptions(gent.WithMaxTokens(2048))
 	runner, execCtx := newModelExecution(t, ctx, agent, &gent.Config{
 		ToolChain: toolchain.New().RegisterTool(tool), Limits: liveLimits()})
-	task := liveTask("Use the tools to read records.",
+	task := liveTask(liveclient.Purpose+"\n\nUse the tools to read records.",
 		`Call read_live_record exactly once with id "test". Return only the record text it supplies,
 without quotes, JSON, or formatting.`)
 	value, result, err := runner.NewTurn(execCtx, task)
@@ -320,9 +323,25 @@ including a caption, a link, a description, or a completion message.`)
 			}
 			assert.Equal(t, 2, validations)
 			assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedTotal))
-			assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),
+			ref := tt.FileRef(execCtx.RunId(), "image/jpeg", values[0].Data)
+			want := &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),
 				TerminationReason: gent.TerminationSuccess,
-				Output:            []gent.ContentPart{values[0]}}, result)
+				Output:            []gent.ContentPart{ref}}
+			if !assert.Equal(t, want, result) {
+				return
+			}
+			// The typed result supplies the image bytes. An archive reader opens the same image
+			// by its saved reference. Check the bytes from both public paths.
+			src, err := execCtx.Config().AttachmentStore.Open(ctx, result.Output[0].(*gent.AttachmentRef))
+			if !assert.NoError(t, err) {
+				return
+			}
+			saved, err := io.ReadAll(src)
+			assert.NoError(t, src.Close())
+			if !assert.NoError(t, err) {
+				return
+			}
+			assert.True(t, bytes.Equal(values[0].Data, saved), "stored and returned images differ")
 			assert.Equal(t, "image/jpeg", values[0].MIMEType)
 			assert.Greater(t, len(values[0].Data), 0)
 			assert.LessOrEqual(t, len(values[0].Data), 8<<20)

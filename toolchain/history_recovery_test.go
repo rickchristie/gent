@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -165,7 +166,7 @@ func TestCompletedToolRecordsNeedNoOldBindings(t *testing.T) {
 		context.Background(),
 		loop,
 		&gent.Config{
-			ToolChain: chain,
+			ToolChain: chain, AttachmentStore: tt.Files(),
 		},
 	)
 	_, completed, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read the old record.")))

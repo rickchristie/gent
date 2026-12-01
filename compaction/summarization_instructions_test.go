@@ -81,7 +81,8 @@ Check the order.
 			model := tt.NewMockModel().AddResponse("Done", 0, 0)
 			strategy := compaction.NewSummarization(summary, format.NewXML()).WithPrompt("%s%s")
 			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				Codecs: codecs, Recorder: recorder, CompactionTrigger: alwaysCompact{},
+				AttachmentStore: tt.Files(), Codecs: codecs, Recorder: recorder,
+				CompactionTrigger:  alwaysCompact{},
 				CompactionStrategy: strategy})
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {
@@ -97,13 +98,28 @@ Check the order.
 			if !assert.NoError(t, err) || !assert.Len(t, summary.CapturedMessages, 1) {
 				return
 			}
-			assert.Equal(t, test.expected, expected{summary.CapturedMessages[0], answer, err})
+			expectedParts := func(parts []*gent.ModelMessage, forModel bool) []*gent.ModelMessage {
+				messages := make([]*gent.ModelMessage, len(parts))
+				for i, message := range parts {
+					copy := *message
+					copy.Parts = make([]gent.ContentPart, len(message.Parts))
+					for j, part := range message.Parts {
+						copy.Parts[j] = summaryTestPart(part, execCtx.RunId(), forModel)
+					}
+					messages[i] = &copy
+				}
+				return messages
+			}
+			want := test.expected
+			want.messages = expectedParts(want.messages, true)
+			assert.Equal(t, want, expected{summary.CapturedMessages[0], answer, err})
 			assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionFinished,
 				TurnId: execCtx.TurnId(), TerminationReason: gent.TerminationSuccess,
 				Output: []gent.ContentPart{gent.TextPart("Done")}}, result)
-			assert.Equal(t, task.Instructions, execCtx.Instructions())
-			assert.Equal(t, task.Instructions, recorder.view.Checkpoint.Contexts[0].Instructions)
-			assert.Equal(t, task.Instructions, model.CapturedMessages[0][:2])
+			assert.Equal(t, expectedParts(task.Instructions, false), execCtx.Instructions())
+			assert.Equal(t, expectedParts(task.Instructions, false),
+				recorder.view.Checkpoint.Contexts[0].Instructions)
+			assert.Equal(t, expectedParts(task.Instructions, true), model.CapturedMessages[0][:2])
 			var saved [][]*gent.ModelMessage
 			for _, event := range recorder.view.Activity {
 				call, ok := event.Payload.(*gent.BeforeModelCallEvent)
@@ -111,8 +127,29 @@ Check the order.
 					saved = append(saved, call.Request.Messages)
 				}
 			}
-			assert.Equal(t, [][]*gent.ModelMessage{test.expected.messages}, saved,
+			assert.Equal(t, [][]*gent.ModelMessage{expectedParts(test.expected.messages, false)}, saved,
 				"the saved request must show the actual instruction content sent to the summarizer")
 		})
 	}
+}
+
+// The model receives the file. The saved request keeps its reference inside the same cache.
+func summaryTestPart(part gent.ContentPart, run string, forModel bool) gent.ContentPart {
+	switch value := part.(type) {
+	case gent.BinaryContent:
+		if forModel {
+			return value
+		}
+		return tt.FileRef(run, value.MIMEType, value.Data)
+	case *gent.BinaryContent:
+		return summaryTestPart(*value, run, forModel)
+	case gent.CachedContent:
+		value.ContentPart = summaryTestPart(value.ContentPart, run, forModel)
+		return value
+	case *gent.CachedContent:
+		copy := *value
+		copy.ContentPart = summaryTestPart(value.ContentPart, run, forModel)
+		return &copy
+	}
+	return part
 }

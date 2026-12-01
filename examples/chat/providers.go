@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/rickchristie/gent/models"
 	"golang.org/x/mod/modfile"
 )
@@ -28,6 +30,8 @@ var providerOptions = []providerOption{
 	{"xai", "xAI", gent.ModelXAIGrok43},
 }
 
+const geminiFixtureURL = "CHAT_TEST_GEMINI_FIXTURE_URL"
+
 // prepareProvider resolves credentials before creating workers. Demo and explicit provider flags
 // do not read stdin, so scripts and browser tests do not depend on an interactive terminal.
 func prepareProvider(directory, requested string, input io.Reader, output io.Writer) (
@@ -35,6 +39,11 @@ func prepareProvider(directory, requested string, input io.Reader, output io.Wri
 ) {
 	if requested == "demo" {
 		return requested, nil, nil
+	}
+	// Automated Gemini runs must never load a personal key from .env or the shell. The browser
+	// supplies only the origin of the mock it started. Manual provider selection is separate.
+	if requested == "gemini" && os.Getenv("CHAT_LIVE_TEST_NAME") != "" {
+		return requested, map[string]string{geminiFixtureURL: os.Getenv(geminiFixtureURL)}, nil
 	}
 	environment, err := loadProviderEnvironment(directory)
 	if err != nil {
@@ -160,15 +169,38 @@ func providerConfig(provider string, environment map[string]string) (*models.Con
 	return nil, fmt.Errorf("unknown provider %q", provider)
 }
 
-func providerModel(provider string, delay time.Duration, environment map[string]string) (
+func providerModel(
+	provider string, delay time.Duration, environment map[string]string, test string,
+) (
 	func() gent.Model, error,
 ) {
 	if provider == "demo" {
 		return func() gent.Model { return &demoModel{delay: delay} }, nil
 	}
+	if provider == "gemini" && test != "" {
+		// Test traffic can use only the pinned fixture and this synthetic key. A missing fixture
+		// must fail before the adapter can select its production endpoint or read a configured key.
+		origin := environment[geminiFixtureURL]
+		client, err := liveclient.NewFixture(provider, "fixture", test, origin)
+		if err != nil {
+			return nil, err
+		}
+		config := &models.Config{Model: "fixture", APIKey: liveclient.GoogleFixtureKey,
+			BaseURL: origin, HTTPClient: &http.Client{Transport: client}}
+		return func() gent.Model { return client.Observe(models.NewGemini(config)) }, nil
+	}
 	config, err := providerConfig(provider, environment)
 	if err != nil {
 		return nil, err
+	}
+	observe := func(model liveclient.Adapter) gent.Model { return model }
+	if test != "" {
+		client, err := liveclient.New(provider, config.Model, test, nil)
+		if err != nil {
+			return nil, err
+		}
+		config.HTTPClient = &http.Client{Transport: client}
+		observe = client.Observe
 	}
 	switch provider {
 	case "openai", "xai":
@@ -180,14 +212,29 @@ func providerModel(provider string, delay time.Duration, environment map[string]
 			}
 		}
 		return func() gent.Model {
-			return models.NewResponses(&models.ResponsesConfig{Provider: provider,
-				BaseURL: baseURL, APIKey: config.APIKey, Model: config.Model})
+			return observe(models.NewResponses(&models.ResponsesConfig{Provider: provider,
+				BaseURL: baseURL, APIKey: config.APIKey, Model: config.Model,
+				HTTPClient: config.HTTPClient}))
 		}, nil
 	case "anthropic":
-		return func() gent.Model { return models.NewAnthropic(config) }, nil
+		return func() gent.Model { return observe(models.NewAnthropic(config)) }, nil
 	case "gemini":
-		return func() gent.Model { return models.NewGemini(config) }, nil
+		return func() gent.Model { return observe(models.NewGemini(config)) }, nil
 	default:
 		return nil, fmt.Errorf("unknown provider %q", provider)
+	}
+}
+
+// The live chat test saves its purpose with the scenario instructions. Later requests reuse that
+// prefix. The original customer prompts remain available for the native request and replay checks.
+func (app *application) identifyLiveScenarios() {
+	create := app.newSession
+	app.newSession = func(id scenarioId) (*scenarioSession, error) {
+		session, err := create(id)
+		if err != nil {
+			return nil, err
+		}
+		session.config.SystemPrompt = liveclient.Purpose + "\n\n" + session.config.SystemPrompt
+		return session, nil
 	}
 }

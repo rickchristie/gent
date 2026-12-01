@@ -111,7 +111,7 @@ func (b *Bridge) reply(record *gent.ToolCallRecord) sobek.Value {
 	parts := make([]any, len(reply.Parts()))
 	for i, part := range reply.Parts() {
 		view := b.part(part)
-		if _, ok := binaryPart(part); ok {
+		if _, ok := binaryMIME(part); ok {
 			b.bytes[view] = partPosition{record, i}
 		}
 		parts[i] = view
@@ -263,30 +263,32 @@ func ProgramParts(records []*gent.ToolCallRecord, steering gent.SteeringMessages
 		parts = append(parts, gent.TextPart(fmt.Sprintf("Tool %s (call %s):",
 			record.Name(), reply.ToolCallID())))
 		for i, part := range reply.Parts() {
-			binary, isBinary := binaryPart(part)
+			mime, isBinary := binaryMIME(part)
 			if !isBinary || (includeBytes != nil && includeBytes(record, i)) {
 				parts = append(parts, part)
 				continue
 			}
 			parts = append(parts, gent.TextPart(steering.Resolved().PTCBytesOmitted+
-				" MIME type: "+binary.MIMEType+"."))
+				" MIME type: "+mime+"."))
 		}
 	}
 	return parts
 }
 
-func binaryPart(part gent.ContentPart) (gent.BinaryContent, bool) {
+func binaryMIME(part gent.ContentPart) (string, bool) {
 	switch part := part.(type) {
 	case gent.BinaryContent:
-		return part, true
+		return part.MIMEType, true
 	case *gent.BinaryContent:
-		return *part, true
+		return part.MIMEType, true
+	case *gent.AttachmentRef:
+		return part.MIMEType, true
 	case gent.CachedContent:
-		return binaryPart(part.ContentPart)
+		return binaryMIME(part.ContentPart)
 	case *gent.CachedContent:
-		return binaryPart(part.ContentPart)
+		return binaryMIME(part.ContentPart)
 	}
-	return gent.BinaryContent{}, false
+	return "", false
 }
 
 func set(object *sobek.Object, name string, value any) {

@@ -124,7 +124,7 @@ func TestSavedMapRecoveryAndArchive(t *testing.T) {
 			recorder, runId, turnId := recordSavedMap(t, codecs, original)
 			compressed := false
 			for _, data := range recorder.batches {
-				compressed = v3Compressed(t, data) || compressed
+				compressed = documentCompressed(t, data, 4) || compressed
 			}
 			assert.Equal(t, test.input.compression == CodecCompressionSnappy, compressed)
 			view := NewRunView(runId)

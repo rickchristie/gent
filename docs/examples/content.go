@@ -2,8 +2,18 @@ package examples
 
 import (
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 )
+
+func mediaRunner(model gent.Model, files gent.AttachmentStore) *executor.Runner[string] {
+	// docs:start content-store
+	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
+		AttachmentStore: files,
+	})
+	// docs:end content-store
+	return runner
+}
 
 func mediaParts(png, pdf, audio, video []byte) ([]gent.ContentPart, error) {
 	// docs:start content-parts

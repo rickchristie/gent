@@ -8,6 +8,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -86,8 +87,9 @@ tool.forward(reply.parts.filter(p=>p.kind==="bytes")); console.log("computed val
 			var plan *gent.ToolPlan
 			loop := planTestLoop(chain,
 				[]*gent.ModelToolCallRequest{nativeCall(nativeCodeTool, string(raw))}, &plan)
+			files := tt.Files()
 			runner := executor.NewRunner[string](loop, &gent.Config{Codecs: codecs,
-				Recorder: store, ToolChain: chain})
+				Recorder: store, ToolChain: chain, AttachmentStore: files})
 			execCtx, err := runner.NewExecutionContext(context.Background(), "program")
 			require.NoError(t, err)
 			defer execCtx.Release()
@@ -96,7 +98,7 @@ tool.forward(reply.parts.filter(p=>p.kind==="bytes")); console.log("computed val
 			require.NotNil(t, store.accepted)
 			assert.Equal(t, []gent.ContentPart{
 				gent.TextPart("Tool fetch (call " + execCtx.ContextId() + ":tool:2):"),
-				gent.PDFPart([]byte("%PDF-test")), gent.TextPart(`<output>
+				tt.FileRef(execCtx.RunId(), "application/pdf", []byte("%PDF-test")), gent.TextPart(`<output>
 computed value
 </output>`),
 			}, store.accepted.Response().Parts())
@@ -107,7 +109,7 @@ computed value
 			var resumed *gent.ToolPlan
 			freshLoop := planTestLoop(freshChain, nil, &resumed)
 			freshRunner, fresh := restoreToolTest(t, freshLoop, &gent.Config{Codecs: freshCodecs,
-				Recorder: freshStore, ToolChain: freshChain}, store.runStateSnapshot)
+				Recorder: freshStore, ToolChain: freshChain, AttachmentStore: files}, store.runStateSnapshot)
 			_, found, err := fresh.CheckpointState("gent:program")
 			require.NoError(t, err)
 			require.False(t, found)

@@ -189,6 +189,10 @@ func (execCtx *ExecutionContext) RecoverTool(plan *ToolPlan, recover ToolRecover
 	if execCtx.Context().Err() != nil {
 		return nil, false, execCtx.Context().Err()
 	}
+	response, err := execCtx.attachments(false).toolRecovery(response)
+	if err != nil {
+		return nil, false, err
+	}
 	returned, err := execCtx.SnapshotDiagnostic(response)
 	if err != nil {
 		return nil, false, err

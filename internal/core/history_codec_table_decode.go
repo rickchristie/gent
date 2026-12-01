@@ -55,6 +55,10 @@ func (decoder *valueDecoder) documentV3(indexed savedJSONValue) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decoder.readTypedTables(dataValue)
+}
+
+func (decoder *valueDecoder) readTypedTables(dataValue savedJSONValue) (any, error) {
 	reader := tableReader{registry: decoder.CodecRegistry}
 	root, err := reader.read(dataValue)
 	if err != nil {

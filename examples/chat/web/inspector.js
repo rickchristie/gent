@@ -198,6 +198,13 @@ export function createInspector(request, notify) {
       savedData = result;
       explorer = createRunExplorer(byId('run-explorer'), {
         kind: tab, json: result.decoded, encoded: result.encoded,
+      }, {
+        async fetchAttachment(ref, signal) {
+          const query = new URLSearchParams({runId: result.runId, id: ref.id});
+          const file = await fetch('/api/attachment?' + query, {signal});
+          if (!file.ok) throw new Error('Cannot read this attachment (HTTP ' + file.status + ').');
+          return file.blob();
+        },
       });
       dataMeta();
     } catch (error) {

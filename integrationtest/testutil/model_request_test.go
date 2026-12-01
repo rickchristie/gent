@@ -67,17 +67,6 @@ func TestCreateModel_HTTPRequest(t *testing.T) {
   "tools": []
 }`,
 		}},
-		{"Google", input{"gemini-4-argon"}, expected{
-			url: "https://generativelanguage.googleapis.com/v1beta/models/" +
-				"gemini-4-argon:streamGenerateContent?alt=sse",
-			authKey: "X-Goog-Api-Key", auth: "gemini-key",
-			err: `Post "https://generativelanguage.googleapis.com/v1beta/models/` +
-				`gemini-4-argon:streamGenerateContent?alt=sse": request captured`,
-			body: `{
-  "contents": [{"role": "user", "parts": [{"text": "Hello"}]}],
-  "generationConfig": {"temperature": 1, "thinkingConfig": {"includeThoughts": true}}
-}`,
-		}},
 		{"Anthropic", input{"claude-fable-5-1"}, expected{
 			url:     "https://api.anthropic.com/v1/messages",
 			authKey: "X-Api-Key", auth: "anthropic-key", version: "2023-06-01",
@@ -94,7 +83,6 @@ func TestCreateModel_HTTPRequest(t *testing.T) {
 
 	t.Setenv(envKeyXAI, "xai-key")
 	t.Setenv(envKeyOpenAI, "openai-key")
-	t.Setenv(envKeyGemini, "gemini-key")
 	t.Setenv(envKeyAnthropic, "anthropic-key")
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

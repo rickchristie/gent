@@ -18,6 +18,7 @@ import (
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/rickchristie/gent/models"
 	"github.com/rickchristie/gent/search"
 	"github.com/rickchristie/gent/toolchain"
@@ -142,16 +143,12 @@ type ModelOption struct {
 }
 
 // API base URLs for model providers.
-const (
-	baseURLXAI    = "https://api.x.ai/v1"
-	baseURLGemini = "https://generativelanguage.googleapis.com/v1beta"
-)
+const baseURLXAI = "https://api.x.ai/v1"
 
 // Environment variable keys for API authentication.
 const (
 	envKeyXAI       = "GENT_TEST_XAI_KEY"
 	envKeyOpenAI    = "GENT_TEST_OPENAI_KEY"
-	envKeyGemini    = "GENT_TEST_GEMINI_KEY"
 	envKeyAnthropic = "GENT_TEST_ANTHROPIC_KEY"
 )
 
@@ -167,10 +164,6 @@ var AvailableModels = []ModelOption{
 		EnvKey: envKeyOpenAI,
 	},
 	{
-		Label: "Google gemini-4-argon", Name: gent.ModelGoogleGemini4Argon,
-		EnvKey: envKeyGemini, BaseURL: baseURLGemini,
-	},
-	{
 		Label: "Anthropic claude-fable-5-1", Name: gent.ModelAnthropicClaude51Fable,
 		EnvKey: envKeyAnthropic,
 	},
@@ -184,6 +177,10 @@ func CreateModel(
 ) (gent.Model, error) {
 	if modelName == "" {
 		modelName = DefaultModelName
+	}
+	// Never use a real Gemini key or send a Google model through the legacy gateway fallback.
+	if liveclient.IsGeminiModel(modelName) {
+		return nil, fmt.Errorf("model %q uses local fixtures only in Gent tests", modelName)
 	}
 
 	// Find model config.
@@ -209,23 +206,26 @@ func CreateModel(
 		)
 	}
 
-	httpClient := &http.Client{}
+	name := strings.TrimSuffix(strings.TrimPrefix(opt.EnvKey, "GENT_TEST_"), "_KEY")
+	client, err := liveclient.New(name, modelName, "RunScenario", nil)
+	if err != nil {
+		return nil, err
+	}
+	httpClient := &http.Client{Transport: client}
 
 	if opt.EnvKey == envKeyOpenAI || opt.EnvKey == envKeyXAI {
 		provider, baseURL := "openai", "https://api.openai.com/v1"
 		if opt.EnvKey == envKeyXAI {
 			provider, baseURL = "xai", baseURLXAI
 		}
-		return models.NewResponses(&models.ResponsesConfig{Provider: provider, BaseURL: baseURL,
-			APIKey: apiKey, Model: modelName, HTTPClient: httpClient}), nil
+		return client.Observe(models.NewResponses(&models.ResponsesConfig{Provider: provider,
+			BaseURL: baseURL, APIKey: apiKey, Model: modelName, HTTPClient: httpClient})), nil
 	}
 
 	config := &models.Config{APIKey: apiKey, Model: modelName, HTTPClient: httpClient}
 	switch opt.EnvKey {
 	case envKeyAnthropic:
-		return models.NewAnthropic(config), nil
-	case envKeyGemini:
-		return models.NewGemini(config), nil
+		return client.Observe(models.NewAnthropic(config)), nil
 	default:
 		return nil, fmt.Errorf("unsupported provider for model %q", modelName)
 	}
@@ -482,7 +482,7 @@ func RunScenario(
 	}
 	task := &gent.Task{
 		Instructions: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem,
-			scenario.SystemPrompt+"\n\n"+scenario.CriticalRules)},
+			liveclient.Purpose+"\n\n"+scenario.SystemPrompt+"\n\n"+scenario.CriticalRules)},
 		Messages: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeHuman,
 			scenario.CustomerRequest)},
 	}

@@ -145,6 +145,7 @@ func TestRequestHookEditsToolMediaWithoutChangingSavedReply(t *testing.T) {
 	execCtx := newComponentContext(
 		t,
 		&Config{
+			AttachmentStore: testFiles(),
 			Hooks: requestOwnershipHooks(
 				func(
 					request *ModelCallRequest,
@@ -152,7 +153,8 @@ func TestRequestHookEditsToolMediaWithoutChangingSavedReply(t *testing.T) {
 					// The hook owns an editable request view. It can change nested content independently.
 					reply := request.Messages[0].Parts[0].(*ModelToolCallResponse)
 					reply.Parts()[0].(DataContent).Value().(map[string]any)["order"].(map[string]any)["id"] = "O2"
-					reply.Parts()[1].(BinaryContent).Data[0] = 9
+					assert.IsType(t, &AttachmentRef{}, reply.Parts()[1])
+					reply.Parts()[1] = PDFPart([]byte{9, 2, 3})
 				},
 			),
 		},

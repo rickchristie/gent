@@ -24,7 +24,7 @@ import (
 func TestNativeHTTP_ToolRoundTrip(t *testing.T) {
 	type input struct {
 		provider string
-		newModel func(string) (gent.Model, error)
+		newModel func(*httptest.Server) (gent.Model, error)
 	}
 	type expected struct{ path string }
 	type testCase struct {
@@ -33,13 +33,13 @@ func TestNativeHTTP_ToolRoundTrip(t *testing.T) {
 		expected expected
 	}
 	cases := []testCase{
-		{"vLLM", input{"vllm", func(url string) (gent.Model, error) {
+		{"vLLM", input{"vllm", func(server *httptest.Server) (gent.Model, error) {
 			return models.NewVLLM(&models.Config{APIKey: "test-key", Model: "wire-test",
-				BaseURL: url + "/v1"}), nil
+				BaseURL: server.URL + "/v1", HTTPClient: server.Client()}), nil
 		}}, expected{"/v1/chat/completions"}},
-		{"Anthropic", input{"anthropic", func(url string) (gent.Model, error) {
+		{"Anthropic", input{"anthropic", func(server *httptest.Server) (gent.Model, error) {
 			return models.NewAnthropic(&models.Config{APIKey: "test-key", Model: "wire-test",
-				BaseURL: url + "/v1"}), nil
+				BaseURL: server.URL + "/v1", HTTPClient: server.Client()}), nil
 		}}, expected{"/v1/messages"}},
 	}
 	for _, test := range cases {
@@ -68,7 +68,7 @@ func TestNativeHTTP_ToolRoundTrip(t *testing.T) {
 				assert.NoError(t, err)
 			}))
 			defer server.Close()
-			client, err := test.input.newModel(server.URL)
+			client, err := test.input.newModel(server)
 			if !assert.NoError(t, err) {
 				return
 			}

@@ -48,9 +48,14 @@ const (
 func (execCtx *ExecutionContext) PublishOutputValidation(
 	stage OutputValidationStage, name string, accepted bool, steering []ContentPart, err error,
 ) {
+	parts, _, fileErr := execCtx.attachments(false).parts(steering)
+	if fileErr != nil {
+		execCtx.stopRecording(fileErr)
+		return
+	}
 	execCtx.publish(&OutputValidationEvent{
 		BaseEvent: BaseEvent{EventName: EventNameOutputValidation}, Stage: stage, Name: name,
-		Accepted: accepted, Steering: CloneContentParts(steering), Error: err,
+		Accepted: accepted, Steering: CloneContentParts(parts), Error: err,
 	})
 }
 

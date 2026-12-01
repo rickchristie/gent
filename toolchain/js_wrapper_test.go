@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -42,7 +43,8 @@ func TestProgramAutomaticResultsAndForwarding(t *testing.T) {
 			if test.input.forward {
 				code += `tool.forward(reply.parts.filter(p=>p.kind==="bytes"));`
 			}
-			runToolScenario(t, wrapper, &gent.Config{}, func(execCtx *gent.ExecutionContext) {
+			config := &gent.Config{AttachmentStore: tt.Files()}
+			runToolScenario(t, wrapper, config, func(execCtx *gent.ExecutionContext) {
 				records, err := executeTestCode(wrapper, execCtx, code, testFormat())
 				if !assert.NoError(t, err) {
 					return
@@ -52,9 +54,9 @@ func TestProgramAutomaticResultsAndForwarding(t *testing.T) {
 				var data []any
 				for _, part := range outer.Response().Parts() {
 					switch value := part.(type) {
-					case gent.BinaryContent:
+					case *gent.AttachmentRef:
 						bytes++
-						assert.Equal(t, []byte("%PDF-saved"), value.Data)
+						assert.Equal(t, tt.FileRef(execCtx.RunId(), "application/pdf", []byte("%PDF-saved")), value)
 					case gent.DataContent:
 						data = append(data, value.Value())
 					case gent.TextContent:
@@ -74,7 +76,8 @@ func TestProgramAutomaticResultsAndForwarding(t *testing.T) {
 					}
 					innerCount++
 					record := after.Output.(*gent.ToolCallRecord)
-					assert.Equal(t, gent.PDFPart([]byte("%PDF-saved")), record.Response().Parts()[1])
+					ref := tt.FileRef(execCtx.RunId(), "application/pdf", []byte("%PDF-saved"))
+					assert.Equal(t, ref, record.Response().Parts()[1])
 					assert.Equal(t, gent.TextPart("Check the receipt."), record.Response().Parts()[2])
 				}
 				assert.Equal(t, 1, innerCount)

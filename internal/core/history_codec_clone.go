@@ -126,6 +126,11 @@ func (r *CodecRegistry) cloneStruct(
 ) (reflect.Value, bool, error) {
 	result := reflect.New(v.Type()).Elem()
 	for i, field := range fields {
+		if field.runtime {
+			// The private dictionary is immutable for the complete batch's lifetime.
+			result.Addr().Interface().(*SaveBatch).texts = v.Interface().(SaveBatch).texts
+			continue
+		}
 		if field.private {
 			return reflect.Value{}, false, nil
 		}

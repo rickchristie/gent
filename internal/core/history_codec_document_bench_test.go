@@ -54,7 +54,9 @@ func BenchmarkSavedDocument(b *testing.B) {
 				}
 				return acceptTurnText(execCtx, "The accepted answer remains available next turn.")
 			}}
-			runner := NewRunner[string](loop, &Config{Codecs: codecs, Recorder: recorder})
+			runner := NewRunner[string](loop, &Config{
+				Codecs: codecs, Recorder: recorder, AttachmentStore: testFiles(),
+			})
 			execCtx, err := runner.NewExecutionContext(context.Background(), "codec benchmark")
 			if err != nil {
 				b.Fatal(err)

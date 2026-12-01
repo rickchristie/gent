@@ -80,45 +80,12 @@ func newBuiltinCodecRegistry() *CodecRegistry {
 		byType: map[reflect.Type]registeredValue{},
 		byId:   map[string]registeredValue{},
 	}
-	values := []any{false, "", int(0), int8(0), int16(0), int32(0), int64(0), uint(0), uint8(0),
-		uint16(0), uint32(0), uint64(0), float32(0), float64(0), json.Number(""), time.Duration(0),
-		ChatMessageType(""), RecordOrigin(""), RecordMetadataKey(""),
-		MessageContentMetadataKey(
-			"",
-		), TextContent{}, ImageURLContent{}, BinaryContent{},
-		ModelToolCallRequest{}, FunctionCall{}, CachedContent{},
-		CacheControl{},
-		ToolRecoveryResponse{}, ToolRecoveryStatus(""),
-		HistoryEntry{}, MessageContent{},
-		Task{},
-		ProviderContinuation{},
-		ModelCallResponse{},
-		ContentChoice{},
-		ModelCompletion{},
-		ModelRefusal{},
-		ModelStatus(""),
-		GenerationInfo{}, CallOptions{}, AssistantContent{}, AssistantContentType(""), ContentSource{},
-		ToolDefinition{}, FunctionDefinition{}, ToolChoice{}, FunctionReference{},
-		ModelMessage{}, ThinkingConfig{}, ThinkingMode(""), json.RawMessage{},
-		FormattedSection{}, time.Time{}}
-	for _, value := range values {
-		typ := reflect.TypeOf(value)
-		id := valueTypeId(typ)
+	for typ, id := range builtinWireNames {
 		r.add(registeredValue{id: id, version: 1, typ: typ})
 	}
-	registerFrameworkCodecs(r)
-	values = []any{HistoryEntryKind(""), ContextChangeKind(""), ExecutionPhase(""),
-		HistorySnapshot{}, HistoryChange{}, HistoryUpdate{}, CompactionRecord{}, ContextSelection{},
-		StateValue{}, RecordedEvent{}, SaveBatch{}, RunView{}, runViewData{}, runStateData{},
-		RuntimeState{}, ContextRuntime{}, historySource{},
-		Checkpoint{}, ContextCheckpoint{}, SavedCheckpointState{},
-		SavedOutcome{}, UserMessageRetentionEntry{}, UserMessageRetentionInput{},
-		UserMessageRetentionResult{},
-	}
-	for _, value := range values {
-		typ := reflect.TypeOf(value)
-		r.add(registeredValue{id: valueTypeId(typ), version: 1, typ: typ})
-	}
+	chunkCodec := streamChunkCodec{registry: r}
+	r.add(registeredValue{id: chunkCodec.Type(), version: chunkCodec.Version(),
+		typ: reflect.TypeFor[StreamChunk](), codec: chunkCodec})
 	registerToolStateCodecs(r)
 	registerRunViewCodec(r)
 	for _, value := range r.byType {
@@ -129,7 +96,9 @@ func newBuiltinCodecRegistry() *CodecRegistry {
 	return r
 }
 
-// Marshal preserves concrete content and metadata types in a self-contained JSON document.
+// Marshal preserves concrete content and metadata types in a versioned JSON document.
+// A batch can refer to text in its accepted prefix. A RunView defines all its own text.
+// Both preserve attachment descriptors without opening the application store.
 // Document-local type, layout, and shared-value tables remove repeated descriptions and values.
 // Large documents use lossless Snappy compression when it reduces their stored size. Use
 // WithCodecCompression(CodecCompressionNone) to keep all tables directly readable as JSON.
@@ -243,7 +212,7 @@ func (r *CodecRegistry) register(id string, version int, typ reflect.Type, codec
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if old, ok := r.registeredID(id); ok {
+	if old, ok := r.exactID(id); ok {
 		return fmt.Errorf("gent: codec %q already registered for %s", id, old.typ)
 	}
 	if old, ok := r.registeredType(typ); ok {
@@ -287,6 +256,16 @@ func (r *CodecRegistry) lookupId(id string) (registeredValue, bool) {
 }
 
 func (r *CodecRegistry) registeredID(id string) (registeredValue, bool) {
+	value, ok := r.exactID(id)
+	if !ok && id == rawJSONAliasV3 {
+		return r.exactID(rawJSONWireName)
+	}
+	return value, ok
+}
+
+// On older Go builds an application could register a name that later became an alias of
+// RawMessage. An explicit application binding always takes precedence over the v3 fallback.
+func (r *CodecRegistry) exactID(id string) (registeredValue, bool) {
 	value, ok := r.byId[id]
 	if !ok && r.builtin != nil {
 		value, ok = r.builtin.byId[id]
@@ -374,10 +353,29 @@ func (r *valueEncoder) encodeExpected(
 		return r.encodeExpected(v.Elem(), depth, expected)
 	}
 	registration, registered := r.lookupType(v.Type())
+	if r.cloning && v.Type() == reflect.TypeFor[*runTextRef]() {
+		// A detached batch still owns this reference. Clone does not need its accepted prefix.
+		ref := v.Interface().(*runTextRef)
+		return encoded(textTag(ref.pointer), ref.id)
+	}
+	if encoderTexts := r.texts; encoderTexts != nil {
+		if v.Type() == reflect.TypeFor[*runTextRef]() || !encoderTexts.resolving &&
+			expected == reflect.TypeFor[ContentPart]() && (v.Type() == reflect.TypeFor[TextContent]() ||
+			v.Type() == reflect.TypeFor[*TextContent]() && !v.IsNil()) {
+			return r.textPart(v, depth)
+		}
+	}
 	// Encoded payloads are already portable. Re-encoding each RawMessage byte through reflection
 	// would multiply streamed event sizes and obscure the versioned payload they contain.
 	if v.Type() == reflect.TypeFor[EncodedValue]() {
 		value := v.Interface().(EncodedValue)
+		if r.texts != nil {
+			var err error
+			value, err = r.texts.component(value, r.CodecRegistry)
+			if err != nil {
+				return encodingValue{}, err
+			}
+		}
 		if err := validateEncodedValueText(value); err != nil {
 			return encodingValue{}, err
 		}
@@ -466,6 +464,16 @@ func (r *valueEncoder) encodeExpected(
 		}
 		fields := make(map[string]encodingValue, registration.shape.valueCount)
 		for i, field := range registration.shape.fields {
+			if field.runtime {
+				if err := r.saveCloneBasis(fields, v); err != nil {
+					return encodingValue{}, err
+				}
+				continue
+			}
+			// New optional framework fields retain the exact historical receipt when absent.
+			if field.optional && v.Field(i).IsZero() {
+				continue
+			}
 			if field.private {
 				return encodingValue{}, fmt.Errorf(
 					"gent: unexported field %s.%s",
@@ -581,6 +589,9 @@ func (r *valueEncoder) typeNameAtDepth(t reflect.Type, depth int) (string, error
 		}
 	}
 	if value, ok := r.lookupType(t); ok {
+		if t == reflect.TypeFor[json.RawMessage]() && r.historicalRawJSON {
+			return rawJSONAliasV3, nil
+		}
 		return value.id, nil
 	}
 	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map ||
@@ -724,16 +735,29 @@ func (r *CodecRegistry) Clone(value any) (any, error) {
 			return result.Interface(), nil
 		}
 	}
+	if basis := batchTextBasis(value); basis != nil && basis.missing {
+		// A standalone detached batch is a run document. Its stored byte limit can be smaller
+		// than the temporary component representation. Check the actual document in that case.
+		data, err := r.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		decoder := valueDecoder{CodecRegistry: r, status: valueDecodeInvalid}
+		return decoder.document(data)
+	}
 	return r.cloneThroughCodec(value, 0)
 }
 
 func (r *CodecRegistry) cloneThroughCodec(value any, depth int) (any, error) {
 	// A codec-backed child keeps its position in the containing value. Restarting at zero
 	// could let Clone accept a value that a later Encode rejects at the same depth limit.
-	encoded, err := newValueEncoder(r).value(value, depth)
+	encoder := newValueEncoder(r)
+	encoder.cloning = true
+	encoded, err := encoder.value(value, depth)
 	if err != nil {
 		return nil, err
 	}
-	decoder := valueDecoder{CodecRegistry: r, status: valueDecodeInvalid}
+	decoder := valueDecoder{CodecRegistry: r, status: valueDecodeInvalid,
+		cloning: true, clone: encoder.clone}
 	return decoder.value(encoded, depth)
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {checkAttachmentPreview} from './browser-attachments.mjs';
 
 export async function checkChronology(page, expect, kind, decoded, live) {
   const explorer = page.getByRole('region', {name: 'Run data explorer'});
@@ -144,6 +145,7 @@ export async function checkFullscreen(page, expect, screenshot) {
 }
 
 export async function checkAdditionalEvidence(page, expect, json) {
+  await checkAttachmentPreview(page, expect);
   const view = JSON.parse(json);
   const start = view.activity.find(event => event.type === 'model_call_started');
   const finish = view.activity.find(event => event.type === 'model_call_finished');

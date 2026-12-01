@@ -1,0 +1,166 @@
+package multiturntest
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"testing"
+
+	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// A byte-valued output and the public event describe the same successful turn. Only the
+// consumer that asks for bytes should read them. Replay and Restore need no file service.
+func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
+	ctx := context.Background()
+	files := tt.Files()
+	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone))
+	recorder := &memoryRecorder{codecs: codecs}
+	model := tt.NewMockModel()
+	runner := executor.NewRunner(react.NewWithOutput(model, output.NewImageOutput()),
+		&gent.Config{Codecs: codecs, Recorder: recorder, AttachmentStore: files})
+	handle, err := runner.NewExecutionContext(ctx, "image output")
+	require.NoError(t, err)
+	defer handle.Release()
+	view := gent.NewRunView(handle.RunId())
+	var want [][]byte
+	var raw []json.RawMessage
+	for i := range 3 {
+		picture := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+		picture.SetNRGBA(1, 1, color.NRGBA{R: uint8(i + 1), G: 127, A: 255})
+		var buf bytes.Buffer
+		require.NoError(t, png.Encode(&buf, picture))
+		data := buf.Bytes()
+		want = append(want, data)
+		file := gent.BinaryContent{MIMEType: "image/png", Data: data}
+		encoded := base64.StdEncoding.EncodeToString(data)
+		item := json.RawMessage(` { "image" : "` + encoded + `", "exact" : "\u0061" } `)
+		if i == 2 {
+			// Base64 line breaks can have different JSON spellings. Keep these exact bytes.
+			item = json.RawMessage(`{"image":"` + encoded[:20] + `\r\n\r\n\r\n` + encoded[20:] + `"}`)
+		}
+		raw = append(raw, item)
+		model.AddRawResponse(&gent.ModelCallResponse{Choices: []*gent.ContentChoice{{
+			Completion: gent.ModelCompletion{Status: gent.ModelStatusAnswer},
+			Parts: []gent.ContentPart{&gent.AssistantContent{MessageId: "picture",
+				Type: gent.AssistantContentFinalAnswerCandidate, Content: []gent.ContentPart{file}}},
+			CandidateSource: &gent.ContentSource{MessageIds: []string{"picture"}},
+			Continuation: &gent.ProviderContinuation{Provider: "test",
+				Items: []json.RawMessage{item}},
+		}}})
+		first := len(recorder.batches)
+		value, result, err := runner.NewTurn(handle, gent.NewTask(gent.TextPart("Draw an image.")))
+		require.NoError(t, err)
+		assert.Equal(t, []gent.BinaryContent{file}, value)
+		ref := tt.FileRef(handle.RunId(), file.MIMEType, file.Data)
+		assert.Equal(t, []gent.ContentPart{ref}, result.Output)
+		reads := files.Reads()
+		for _, batch := range recorder.batches[first:] {
+			assert.Equal(t, 0, bytes.Count(batch, []byte(encoded)), "file in batch")
+			applyV3Batch(t, codecs, batch, view.Apply, gent.ApplyApplied)
+		}
+		state := recorder.states[len(recorder.states)-1]
+		assert.Equal(t, 0, bytes.Count(state, []byte(encoded)), "file in RunStateSnapshot")
+		load, err := codecs.UnmarshalRunState(state)
+		require.NoError(t, err)
+		require.Equal(t, gent.RunStateReady, load.Status)
+		restored, err := runner.Restore(ctx, load.State)
+		require.NoError(t, err)
+		require.Equal(t, gent.RestoreReady, restored.Status, restored.Detail)
+		assert.Equal(t, reads, files.Reads())
+		got, accepted, err := runner.GetLastTurnResult(restored.Context)
+		restored.Context.Release()
+		require.NoError(t, err)
+		assert.Equal(t, []gent.BinaryContent{file}, got)
+		assert.Equal(t, result, accepted)
+		assert.Equal(t, append(reads, [2]string{ref.RunId, ref.Id}), files.Reads())
+	}
+	archive, err := codecs.Marshal(view)
+	require.NoError(t, err)
+	var restored gent.RunView
+	require.NoError(t, codecs.Unmarshal(archive, &restored))
+	diagnostic, err := json.Marshal(&restored)
+	require.NoError(t, err)
+	var responses []*gent.ProviderContinuation
+	for _, event := range restored.Activity {
+		if call, ok := event.Payload.(*gent.AfterModelCallEvent); ok {
+			responses = append(responses, call.Response.Choices[0].Continuation)
+		}
+	}
+	require.Len(t, responses, len(raw))
+	for i, body := range want {
+		encoded := []byte(base64.StdEncoding.EncodeToString(body))
+		assert.Equal(t, 0, bytes.Count(archive, encoded), "file in saved RunView")
+		assert.Equal(t, 0, bytes.Count(diagnostic, encoded), "file in diagnostic JSON")
+		before := files.Reads()
+		items, err := responses[i].ReadItems(ctx, files)
+		require.NoError(t, err)
+		assert.Equal(t, []json.RawMessage{raw[i]}, items)
+		ref := tt.FileRef(handle.RunId(), "image/png", body)
+		if i == 2 {
+			ref = tt.FileRef(handle.RunId(), "application/json", raw[i])
+		}
+		assert.Equal(t, append(before, [2]string{ref.RunId, ref.Id}), files.Reads())
+		_, err = responses[i].ReadItems(ctx, tt.Files())
+		key := [2]string{ref.RunId, ref.Id}
+		assert.EqualError(t, err, fmt.Sprintf(
+			"gent: read test native item 0: gent: open attachment %q in run %q: missing file %q",
+			ref.Id, ref.RunId, key))
+	}
+}
+
+func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
+	ctx := context.Background()
+	files := tt.Files()
+	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone))
+	recorder := &memoryRecorder{codecs: codecs}
+	file := gent.BinaryContent{MIMEType: "application/pdf", Data: []byte("document for review")}
+	encoded := base64.StdEncoding.EncodeToString(file.Data)
+	raw := json.RawMessage(`{"source":"` + encoded + `"}`)
+	native := &gent.ProviderContinuation{Provider: "fixture", Items: []json.RawMessage{raw}}
+	refusal := &gent.ModelRefusal{Code: "unsupported", Content: []gent.ContentPart{file}}
+	model := tt.NewMockModel().AddRawResponse(&gent.ModelCallResponse{Choices: []*gent.ContentChoice{{
+		Completion:   gent.ModelCompletion{Status: gent.ModelStatusRefused, Refusal: refusal},
+		Continuation: native,
+	}}})
+	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
+		AttachmentStore: files, Codecs: codecs, Recorder: recorder,
+	})
+	handle, err := runner.NewExecutionContext(ctx, "refused file")
+	require.NoError(t, err)
+	defer handle.Release()
+	task := gent.NewTask(gent.TextPart("Review this."), file)
+	task.Messages = append([]*gent.ModelMessage{{Role: gent.ChatMessageTypeAI,
+		Parts: []gent.ContentPart{gent.TextPart("Earlier.")}, Continuation: native}}, task.Messages...)
+	_, result, err := runner.NewTurn(handle, task)
+	require.NoError(t, err)
+	ref := tt.FileRef(handle.RunId(), file.MIMEType, file.Data)
+	want := &gent.ModelRefusal{Code: "unsupported", Content: []gent.ContentPart{ref}}
+	assert.Equal(t, want, result.Refusal)
+	assert.Equal(t, gent.TerminationRefused, result.TerminationReason)
+	view := gent.NewRunView(handle.RunId())
+	for _, batch := range recorder.batches {
+		assert.Zero(t, bytes.Count(batch, []byte(encoded)))
+		applyV3Batch(t, codecs, batch, view.Apply, gent.ApplyApplied)
+	}
+	archive, err := codecs.Marshal(view)
+	require.NoError(t, err)
+	assert.Zero(t, bytes.Count(archive, []byte(encoded)))
+	source := view.History.Entries[0].Messages[0].Continuation
+	reads := files.Reads()
+	got, err := source.ReadItems(ctx, files)
+	require.NoError(t, err)
+	assert.Equal(t, []json.RawMessage{raw}, got)
+	assert.Equal(t, append(reads, [2]string{ref.RunId, ref.Id}), files.Reads())
+}

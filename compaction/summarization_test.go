@@ -471,7 +471,7 @@ Custom summarized` +
 				)
 			}
 
-			execCtx := tt.NewContext(t, &gent.Config{})
+			execCtx := tt.NewContext(t, &gent.Config{AttachmentStore: tt.Files()})
 			setTestRecords(t, execCtx, tc.input.scratchpad)
 
 			err := applyTestCompaction(execCtx, strategy)

@@ -10,21 +10,37 @@ reports construction errors through `Build`.
 
 ## Supply media bytes
 
+Give the Runner your file store. Use durable storage if a new worker must recover the run.
+
+{{example:content-store}}
+
 Use the preceding `parts` and valid file bytes named `png`, `pdf`, `audio`, and `video`:
 
 {{example:content-media}}
 
-Gent saves supplied bytes for recovery. Media helpers do not transcode files. Provider support is
-checked when preparing delivery. Unsupported media follows configured guidance.
+Gent writes each file before it accepts the task. A task with file bytes needs a store even when
+the Runner has no Recorder. A missing store or a failed write leaves the previous task intact.
+The model receives the original bytes in order. The selected adapter applies its media policy.
 
 ## Send the parts to the agent
 
-Use the `runner` and `execCtx` from [Hello World](/start/hello-world/). Pass the completed `parts`
-slice to the task:
+Create an execution context on the configured Runner as shown in [Hello World](/start/hello-world/).
+Pass the completed parts to the task.
 
 {{example:content-submit}}
 
 The selected model must support the supplied media. Check `result.Status` before using its answer.
+
+## Read one saved file
+
+`execCtx.Task()` returns the original text and ordered `*gent.AttachmentRef` values. History,
+instructions, subscriber events, and `ExecutionResult.Output` expose the same descriptors.
+Inspection performs zero file reads. A typed output that promises image bytes returns those bytes.
+
+Use `files.Open(ctx, ref)` for one file and close its reader after use. A descriptor contains
+`RunId`, `Id`, `MIMEType`, and `SizeBytes`. Key the store by both IDs. A repeated Put of the
+same bytes must succeed. Keep the file while any retained batch, archive, or worker can refer to it.
+A hosted preview endpoint must check the viewer's access to that run before opening the file.
 
 ## Supply an image URL
 

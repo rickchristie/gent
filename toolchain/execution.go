@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/jsonfields"
 	"github.com/rickchristie/gent/schema"
 )
@@ -195,6 +196,11 @@ func safeConversionDetails(err error) string {
 func buildCallRecord(execCtx *gent.ExecutionContext, call *parsedCall, compiled *schema.Schema,
 	observation callObservation,
 ) (*gent.ToolCallRecord, error) {
+	response, err := core.StoreToolFiles(execCtx, observation.response)
+	if err != nil {
+		return nil, err
+	}
+	observation.response = response
 	returned, err := execCtx.SnapshotDiagnostic(observation.response)
 	if err != nil {
 		return nil, err
@@ -203,7 +209,6 @@ func buildCallRecord(execCtx *gent.ExecutionContext, call *parsedCall, compiled 
 	if err != nil {
 		return nil, err
 	}
-	response := observation.response
 	if observation.invalidDetails != "" {
 		response = &gent.ToolExecutionResponse{Status: gent.ToolInvalidArguments,
 			Instructions: observation.invalidDetails}

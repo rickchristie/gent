@@ -27,6 +27,8 @@ const explorer = createRunExplorer(document.querySelector('#saved-run'), {
   kind: 'state', // Use 'view' for RunView.
   json: recoveredJSON, // The exact string from Go json.Marshal.
   encoded: encodedJSON, // Optional exact CodecRegistry bytes, as a JSON string.
+}, {
+  fetchAttachment: (ref, signal) => api.getRunAttachment(ref.runId, ref.id, signal),
 });
 
 // Replace the data at a later accepted savepoint. No worker is started.
@@ -46,8 +48,14 @@ The encoded string is optional when only recovered diagnostic JSON is available.
 states that no encoded data was supplied. The standalone page accepts a second file for encoded
 bytes. Loading a new recovered file clears the previous encoded file to prevent a stale pair.
 
-The optional third argument accepts `onSelect({kind, path, value})`. `path` is a JSON Pointer into
-the diagnostic document. `value` is read-only data owned by this instance. Use the callback to
+The optional `fetchAttachment(ref, signal)` callback returns a `Promise<Blob>`. Both inspectors
+show the saved MIME type and size with zero file reads. Selecting **Open file** reads only the
+selected file. The host checks access to `ref.runId` before it serves `ref.id`. Return a failed
+promise if the file is unavailable. Changing the selection or closing the explorer aborts the read
+and releases its object URL. Omit the callback for a metadata-only viewer.
+
+The optional third argument also accepts `onSelect({kind, path, value})`. `path` is a JSON Pointer
+into the diagnostic document. `value` is read-only data owned by this instance. Use the callback to
 connect a separate source panel. Do not change the value. The built-in Source fields disclosure
 already shows the selected record, including fields that have no special renderer.
 

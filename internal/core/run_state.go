@@ -130,7 +130,7 @@ func (state *RunState) LastAppliedEventSequenceNumber() uint64 {
 // A successful Apply takes ownership of retained values; those values must remain read-only.
 // Older unknown receipts require proof from application storage. RunState keeps only the latest.
 func (state *RunState) Apply(batch *SaveBatch, codecs *CodecRegistry) (*ApplyStateResult, error) {
-	result, err := state.checkBatch(batch, codecs)
+	batch, result, err := state.readBatch(batch, codecs)
 	if result != nil || err != nil {
 		return result, err
 	}
@@ -143,7 +143,7 @@ func (state *RunState) Apply(batch *SaveBatch, codecs *CodecRegistry) (*ApplySta
 }
 
 func (state *RunState) checkBatch(
-	batch *SaveBatch, codecs *CodecRegistry,
+	batch *SaveBatch, encoder *valueEncoder,
 ) (*ApplyStateResult, error) {
 	invalid := func(detail string) (*ApplyStateResult, error) {
 		return &ApplyStateResult{Status: ApplyInvalid, Detail: detail}, nil
@@ -177,7 +177,6 @@ func (state *RunState) checkBatch(
 			return invalid(err.Error())
 		}
 	}
-	encoder := newValueEncoder(codecs)
 	digest, err := batchDigest(batch, encoder)
 	if err != nil {
 		switch encoder.status {

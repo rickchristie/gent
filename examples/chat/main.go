@@ -27,7 +27,8 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	factory, err := providerModel(selected, *delay, environment)
+	liveTest := os.Getenv("CHAT_LIVE_TEST_NAME")
+	factory, err := providerModel(selected, *delay, environment, liveTest)
 	if err != nil {
 		return err
 	}
@@ -43,6 +44,9 @@ func serve() error {
 		}
 	}()
 	app := newApplication(ctx, factory, selected, embedder)
+	if liveTest != "" && selected != "demo" {
+		app.identifyLiveScenarios()
+	}
 	listener, err := net.Listen("tcp", *address)
 	if err != nil {
 		return err

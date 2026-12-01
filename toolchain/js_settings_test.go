@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -68,7 +69,7 @@ tool.call({tool:"consume",args:{id:reply.parts[0].data.id}});`
 				return toolTestDone(execCtx)
 			}}
 			runner, ctx, store := newToolTestRun(t, context.Background(), loop, &gent.Config{
-				ToolChain: wrapper, SteeringMessages: &steering})
+				AttachmentStore: tt.Files(), ToolChain: wrapper, SteeringMessages: &steering})
 			_, _, err := runner.NewTurn(ctx, gent.NewTask(gent.TextPart("Process typed numbers.")))
 			if !assert.NoError(t, err) {
 				return
@@ -90,7 +91,8 @@ tool.call({tool:"consume",args:{id:reply.parts[0].data.id}});`
 			}
 			assert.Equal(t, test.expected, actual)
 			if actual.status == gent.ToolExecuted {
-				assert.Equal(t, gent.PDFPart([]byte("%PDF-fixture")), records[0].Response().Parts()[2])
+				ref := tt.FileRef(ctx.RunId(), "application/pdf", []byte("%PDF-fixture"))
+				assert.Equal(t, ref, records[0].Response().Parts()[2])
 			}
 			// Completed records need neither the old wrapper nor its typed input registrations.
 			// Current settings belong to the new Runner; they are not restored configuration.

@@ -104,6 +104,7 @@ type ContextRuntime struct {
 // Use CodecRegistry.Marshal for portable JSON that preserves concrete content and metadata types.
 // Use SaveBatch.ShouldCaptureRunStateSnapshot to choose when to save optional recovery state.
 type SaveBatch struct {
+	texts *runTextBasis `gent:"runtime"`
 	// SchemaVersion identifies this request's saved format and must equal RunSchemaVersion.
 	SchemaVersion int `json:"schemaVersion"`
 
@@ -305,7 +306,12 @@ func (run *executionRun) accept(ctx context.Context, input *SaveBatch) (*SaveBat
 	// Pending payloads and sequence numbers are frozen before live delivery. Copy their envelopes
 	// without changing the identities already seen by subscribers.
 	events := input.Events
+	prefix, err := view.replay.textPrefix(run.codecs)
+	if err != nil {
+		return nil, err
+	}
 	batch := &SaveBatch{
+		texts:                       &runTextBasis{prefix: prefix},
 		SchemaVersion:               RunSchemaVersion,
 		RunId:                       view.RunId,
 		PreviousEventSequenceNumber: view.LastAppliedEventSequenceNumber,
@@ -335,11 +341,13 @@ func (run *executionRun) accept(ctx context.Context, input *SaveBatch) (*SaveBat
 		checkpoint.EventSequenceNumber = batch.Events[len(batch.Events)-1].EventSequenceNumber
 		batch.Checkpoint = &checkpoint
 	}
-	var err error
-	batch.BatchId, err = BatchDigest(batch, run.codecs)
+	encoder := newValueEncoder(run.codecs)
+	batch.BatchId, err = batchDigest(batch, encoder)
 	if err != nil {
 		return nil, err
 	}
+	// A retained batch needs only the identities it actually reused from its prefix.
+	batch.texts = &runTextBasis{external: encoder.texts.reused}
 	return run.save(ctx, view, batch)
 }
 
@@ -393,12 +401,18 @@ func (run *executionRun) save(
 	run.working = retainedHistory(run.working, candidate.Checkpoint)
 	run.root.lastOutcome = candidate.LastOutcome
 	run.mu.Unlock()
+	if point := batch.Checkpoint; point != nil && (point.Phase == PhaseCompactionCompleted ||
+		point.Phase == PhaseTerminal || point.Phase == PhaseInitial) {
+		run.files.retain(&candidate, false)
+	}
 	run.failed = nil
 	return batch, nil
 }
 
 // BatchDigest includes typed values, so distinct numeric or custom content types cannot share
 // an identity merely because ordinary JSON would render them alike.
+// For a v4 batch the preimage includes its references and local text definitions. Checking
+// an exact retry never needs an earlier batch or an attachment read.
 // It returns a SHA-256 hexadecimal digest of the request with BatchId cleared. Supply the run's
 // codec registry for custom types; omitting it uses the default registry. Gent uses this digest
 // as BatchId, and Apply recomputes it before accepting a new request or an exact duplicate.
@@ -410,6 +424,31 @@ func BatchDigest(batch *SaveBatch, registries ...*CodecRegistry) (string, error)
 }
 
 func batchDigest(batch *SaveBatch, encoder *valueEncoder) (string, error) {
+	if batch.texts != nil {
+		encoder.texts = newRunTexts(batch.texts)
+		encoder.texts.limit, _ = encoder.expandedLimits()
+		return encodedBatchDigest(batch, encoder)
+	}
+	digest, err := encodedBatchDigest(batch, encoder)
+	if err != nil || batch.BatchId == "" || digest == batch.BatchId {
+		return digest, err
+	}
+	// Verify the actual data under each released v3 declaration. Trusting the saved ID alone
+	// would let a caller edit an accepted event and still present it as an exact retry.
+	legacy := newValueEncoder(encoder.CodecRegistry)
+	legacy.historicalRawJSON = true
+	old, err := encodedBatchDigest(batch, legacy)
+	if err != nil {
+		encoder.status = legacy.status
+		return "", err
+	}
+	if old == batch.BatchId {
+		return old, nil
+	}
+	return digest, nil
+}
+
+func encodedBatchDigest(batch *SaveBatch, encoder *valueEncoder) (string, error) {
 	copy := *batch
 	copy.BatchId = ""
 	// Receipt identity uses the complete typed value, independent of storage tables or sharing.
@@ -420,9 +459,19 @@ func batchDigest(batch *SaveBatch, encoder *valueEncoder) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(value)
+	var payload any = value
+	if encoder.texts != nil {
+		payload = struct {
+			Batch encodingValue
+			Texts map[string]string
+		}{value, encoder.texts.definitions}
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
+	}
+	if encoder.texts != nil && encoder.texts.missing {
+		encoder.receipt = data
 	}
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:]), nil

@@ -2,11 +2,13 @@ package models
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -16,11 +18,11 @@ type liveProvider struct {
 }
 
 func liveProviders() []liveProvider {
+	// CRITICAL: Gemini and Vertex AI are fixture-only. Adding them here could endanger the
+	// maintainer's account. Use fixtureModel and the Google test constraints in AGENTS.md.
 	return []liveProvider{
 		{"OpenAI", "OPENAI", gent.ModelOpenAIGPT54Mini, false, true},
 		{"Anthropic", "ANTHROPIC", gent.ModelAnthropicClaude46Sonnet, false, false},
-		{"Gemini", "GEMINI", gent.ModelGoogleGemini25Flash, false, true},
-		{"VertexAI", "VERTEXAI", "gemini-3.8-flash", false, true},
 		{"xAI", "XAI", gent.ModelXAIGrok43, false, true},
 		{"DeepSeek", "DEEPSEEK", "deepseek-flash", false, false},
 		{"OpenRouter", "OPENROUTER", "", false, true},
@@ -69,23 +71,9 @@ func readLiveConfig(provider liveProvider, getenv func(string) string, image boo
 	return config, true, nil
 }
 
-type liveSettings struct {
-	Config
-	vertex *VertexAIConfig
-}
-
-func liveConfig(t *testing.T, provider liveProvider, image bool) liveSettings {
+func liveConfig(t *testing.T, provider liveProvider, image bool) Config {
 	t.Helper()
-	var config liveSettings
-	var enabled bool
-	var err error
-	if provider.prefix == "VERTEXAI" {
-		var vertex VertexAIConfig
-		vertex, enabled, err = readLiveVertexConfig(provider, os.Getenv, image)
-		config = liveSettings{Config: Config{Model: vertex.Model}, vertex: &vertex}
-	} else {
-		config.Config, enabled, err = readLiveConfig(provider, os.Getenv, image)
-	}
+	config, enabled, err := readLiveConfig(provider, os.Getenv, image)
 	if !assert.NoError(t, err) {
 		t.FailNow()
 	}
@@ -95,45 +83,46 @@ func liveConfig(t *testing.T, provider liveProvider, image bool) liveSettings {
 	return config
 }
 
-func newLiveModel(t *testing.T, provider liveProvider, settings *liveSettings) gent.Model {
+func newLiveModel(t *testing.T, provider liveProvider, settings *Config) gent.Model {
 	t.Helper()
-	config := &settings.Config
+	config := *settings
+	base := liveModelTransport
+	if config.HTTPClient != nil && config.HTTPClient.Transport != nil {
+		base = config.HTTPClient.Transport
+	}
+	client, err := liveclient.New(provider.name, config.Model, t.Name(), base)
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	config.HTTPClient = &http.Client{Transport: client}
+	var model liveclient.Adapter
 	switch provider.prefix {
 	case "OPENAI", "XAI":
 		name, endpoint := "openai", "https://api.openai.com/v1"
 		if provider.prefix == "XAI" {
 			name, endpoint = "xai", "https://api.x.ai/v1"
 		}
-		resolved := providerConfig(config, endpoint)
-		return NewResponses(&ResponsesConfig{Provider: name, BaseURL: resolved.BaseURL,
+		resolved := providerConfig(&config, endpoint)
+		model = NewResponses(&ResponsesConfig{Provider: name, BaseURL: resolved.BaseURL,
 			APIKey: resolved.APIKey, Model: resolved.Model, HTTPClient: resolved.HTTPClient})
 	case "ANTHROPIC":
-		return NewAnthropic(config)
-	case "GEMINI":
-		return NewGemini(config)
-	case "VERTEXAI":
-		vertex := *settings.vertex
-		vertex.HTTPClient = config.HTTPClient
-		model, err := NewVertexAI(&vertex)
-		if !assert.NoError(t, err) {
-			t.FailNow()
-		}
-		return model
+		model = NewAnthropic(&config)
 	case "DEEPSEEK":
-		return NewDeepSeek(config)
+		model = NewDeepSeek(&config)
 	case "OPENROUTER":
-		return NewOpenRouter(config)
+		model = NewOpenRouter(&config)
 	case "VLLM":
-		return NewVLLM(config)
+		model = NewVLLM(&config)
 	case "OLLAMA":
-		return NewOllama(config)
+		model = NewOllama(&config)
 	case "LLAMACPP":
-		return NewLlamaCpp(config)
+		model = NewLlamaCpp(&config)
 	case "SGLANG":
-		return NewSGLang(config)
+		model = NewSGLang(&config)
 	default:
 		panic("unknown live provider")
 	}
+	return client.Observe(model)
 }
 
 func TestLiveConfig(t *testing.T) {

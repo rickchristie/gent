@@ -8,6 +8,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/format"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -24,7 +25,8 @@ func TestMediaScript(t *testing.T) {
 			Parts: []gent.ContentPart{gent.PNGPart(bytes)}}, nil
 	}).MustBuild()
 	chain := programmatic(toolchain.New().RegisterTool(tool))
-	runCheck(t, &gent.Config{ToolChain: chain}, func(execCtx *gent.ExecutionContext) error {
+	config := &gent.Config{ToolChain: chain, AttachmentStore: tt.Files()}
+	runCheck(t, config, func(execCtx *gent.ExecutionContext) error {
 		args, err := json.Marshal(map[string]string{"code": mediaScript})
 		if err != nil {
 			return err
@@ -41,7 +43,7 @@ func TestMediaScript(t *testing.T) {
 		assert.Equal(t, gent.ToolExecuted, record.Execution().Status)
 		assert.Equal(t, []gent.ContentPart{
 			gent.TextPart("Tool receipt (call " + execCtx.ContextId() + ":tool:2):"),
-			gent.PNGPart(bytes), gent.TextPart(`<output>
+			tt.FileRef(execCtx.RunId(), "image/png", bytes), gent.TextPart(`<output>
 Receipt ready.
 </output>`),
 		}, record.Response().Parts())

@@ -21,7 +21,7 @@ func validateAssistantItem(item *AssistantContent, provider bool) error {
 
 func validateAssistantInner(part ContentPart) error {
 	switch part := part.(type) {
-	case TextContent, *TextContent, BinaryContent, *BinaryContent,
+	case TextContent, *TextContent, *runTextRef, BinaryContent, *BinaryContent, *AttachmentRef,
 		ImageURLContent, *ImageURLContent, DataContent, *DataContent:
 		return nil
 	case CachedContent:

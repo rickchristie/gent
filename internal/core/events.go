@@ -58,6 +58,7 @@ type ExecutionResult struct {
 	Status            ExecutionStatus
 	TurnId            string
 	TerminationReason TerminationReason
+	// Output contains ordered references to files. The Runner supplies bytes in T when required.
 	Output            []ContentPart
 	Refusal           *ModelRefusal
 	ExceededLimit     *LimitExceeded

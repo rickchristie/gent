@@ -76,13 +76,6 @@ func addFrameworkValueCodec[T any](
 }
 
 func registerToolStateCodecs(r *CodecRegistry) {
-	for _, value := range []any{modelToolResponseData{}, toolCallRecordData{},
-		ToolExecutionResponse{}, ToolRecoveryResponse{}, ToolSearchTrace{},
-		ToolStatus(""), ToolResponseKind(""),
-		ToolRecoveryStatus(""), SteeringMessages{}, PTCIntegerMode("")} {
-		typ := reflect.TypeOf(value)
-		r.add(registeredValue{id: valueTypeId(typ), version: 1, typ: typ})
-	}
 	addFrameworkValueCodec(
 		r,
 		func(

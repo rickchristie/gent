@@ -126,7 +126,7 @@ func TestLiveProviderCancellation(t *testing.T) {
 		t.Run(provider.name, func(t *testing.T) {
 			config := liveConfig(t, provider, false)
 			t.Parallel()
-			tr := &cancellationTransport{base: http.DefaultTransport}
+			tr := &cancellationTransport{base: liveModelTransport}
 			config.HTTPClient = &http.Client{Transport: tr}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()

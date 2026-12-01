@@ -15,6 +15,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -195,7 +196,10 @@ func TestProvidersImageCorrectionAndOfflineRestore(t *testing.T) {
 			if !assert.NoError(t, err) {
 				return
 			}
-			delivery := []gent.ContentPart{images[0], images[1]}
+			var delivery []gent.ContentPart
+			for _, file := range images {
+				delivery = append(delivery, tt.FileRef(execCtx.RunId(), file.MIMEType, file.Data))
+			}
 			assert.Equal(t, images, value)
 			assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),
 				TerminationReason: gent.TerminationSuccess,
@@ -211,7 +215,8 @@ func TestProvidersImageCorrectionAndOfflineRestore(t *testing.T) {
 			})}
 			for range 2 {
 				runner, restoredCtx := restoreModelExecution(t, context.Background(),
-					react.NewWithOutput(fixtureModel(test.input.provider, client), newOutput()), nil, saved)
+					react.NewWithOutput(fixtureModel(test.input.provider, client), newOutput()),
+					&gent.Config{AttachmentStore: execCtx.Config().AttachmentStore}, saved)
 				restored, metadata, err := runner.GetLastTurnResult(restoredCtx)
 				assert.NoError(t, err)
 				assert.Equal(t, images, restored)

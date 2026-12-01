@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -20,12 +21,14 @@ func TestLiveProviderHistory(t *testing.T) {
 			t.Parallel()
 			model := newLiveModel(t, provider, &config)
 			t.Run("AssistantHistory", func(t *testing.T) {
-				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				base := liveclient.WithTestName(t.Context(), t.Name())
+				ctx, cancel := context.WithTimeout(base, time.Minute)
 				defer cancel()
 				checkLiveAssistantHistory(t, ctx, model)
 			})
 			t.Run("RepeatedCompaction", func(t *testing.T) {
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				base := liveclient.WithTestName(t.Context(), t.Name())
+				ctx, cancel := context.WithTimeout(base, 2*time.Minute)
 				defer cancel()
 				secret := make([]byte, 12)
 				if _, err := rand.Read(secret); !assert.NoError(t, err) {

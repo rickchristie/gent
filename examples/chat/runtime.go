@@ -100,6 +100,7 @@ func (app *application) runner(recorder gent.Recorder,
 	model := app.model()
 	return executor.NewRunner(newAgent(model, app.provider), &gent.Config{
 		Codecs: app.store.codecs, Recorder: recorder, ToolChain: session.tools,
+		AttachmentStore: app.store,
 		Limits: []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations,
 			Scope: gent.LimitTurn, MaxValue: session.config.MaxIterations}},
 		Hooks: session.hooks(),

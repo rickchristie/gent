@@ -6,13 +6,14 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { build, docs } from '../build.mjs';
 import { createDocsServer } from '../serve.mjs';
+import { startLocalBrowserNetwork } from '../../scripts/test-browser-network.mjs';
 
 const temporary = await mkdtemp(path.join(tmpdir(), 'gent-docs-browser-'));
 const moved = path.join(temporary, 'moved site', 'gent');
 const output = path.join(docs, 'dist');
 const screenshots = path.join(docs, 'screenshots');
 const servers = [];
-let browser;
+let browser, network;
 
 async function start(basePath) {
   const server = await createDocsServer(output, { basePath });
@@ -30,8 +31,19 @@ try {
   await mkdir(screenshots, { recursive: true });
   const root = await start('/');
   const nested = await start('/gent/');
-  browser = await chromium.launch({ headless: true,
+  // Even an external link or redirect in an example must not send the browser to a Google API.
+  network = await startLocalBrowserNetwork();
+  browser = await chromium.launch({ headless: true, proxy: network.proxy,
     executablePath: process.env.CHROMIUM_PATH || undefined });
+  // Use a reserved name, not a Google URL. Require the local denial, not an incidental DNS error.
+  const probe = await browser.newPage();
+  try {
+    const denied = await probe.goto('http://gent-browser-test.invalid/');
+    assert.equal(denied.status(), 403);
+    assert.equal(await denied.text(), 'External HTTP is disabled in Gent browser tests.');
+  } finally {
+    await probe.close();
+  }
   const modes = [
     { name: 'file', base: pathToFileURL(output + path.sep).href },
     { name: 'root', base: root },
@@ -175,6 +187,7 @@ try {
   try {
     if (browser) await browser.close();
   } finally {
+    await network?.close();
     await Promise.all(servers.filter((server) => server.listening).map((server) =>
       new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());

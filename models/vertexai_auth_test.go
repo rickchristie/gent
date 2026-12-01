@@ -23,8 +23,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// Use a generated test key. Verify the signature and claims at the token HTTP boundary so a
-// placeholder bearer token cannot pass the service account tests.
+// Use a generated key and an in-memory token exchange. Never use personal Google credentials.
+// Verify the signature and claims so a placeholder bearer token cannot pass these tests.
 func vertexTestCredentials(t *testing.T) ([]byte, *rsa.PublicKey) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)

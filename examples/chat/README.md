@@ -46,10 +46,10 @@ instructions; neither case selects a provider automatically.
 
 The supported example selections are openai, anthropic, gemini, and xai. Each uses
 `GENT_TEST_<PROVIDER>_MODEL` and `GENT_TEST_<PROVIDER>_KEY`. Use an uppercase provider name. These
-settings match the framework's live tests. An empty model selects the same default: GPT-5.4
-Mini, Claude Sonnet 4.6, Gemini 2.5 Flash, or Grok 4.3. The optional `_URL` setting overrides the
-endpoint. Credentials never enter browser data. The example does not select an unconfigured remote
-provider or download a local model automatically.
+settings apply when you run the example yourself. Automated Gemini tests use a local fixture.
+An empty model selects GPT-5.4 Mini, Claude Sonnet 4.6, Gemini 2.5 Flash, or Grok 4.3. `_URL`
+sets the endpoint. Credentials never enter browser data. The example does not select an unconfigured
+remote provider or download a local model automatically.
 
 For remote providers, policy search uses the same local multilingual model as the integration tests.
 If it is not installed, run these commands once from the repository root:
@@ -341,7 +341,11 @@ Exercise the same browser flow against a real model configured in the project `.
 CHAT_TEST_PROVIDER=openai node tests/browser.mjs
 ```
 
-Remote checks make paid model calls. Deterministic tests cover failures and interruption; the live
+OpenAI, Anthropic, and xAI browser checks make paid model calls. `CHAT_TEST_PROVIDER=gemini`
+always starts the local Gemini fixture with a test key, even when `.env` has Google credentials.
+See the [Google provider test policy](../../development/releasing.md#google-provider-test-policy).
+
+Deterministic tests cover failures and interruption. The live
 flow proves that the configured endpoint accepts retained conversation input and native evidence.
 The live flow compares complete answers and each tool outcome by identity with the accepted
 archive. It checks earlier prompts in later effective requests. It does not require a model to
@@ -352,7 +356,7 @@ paths. A failed browser check also saves available state and server logs before 
 `TestLiveChatScenarios` also runs each full investigation through HTTP/SSE, checks progress and
 accepted output, and compares both recovery paths. See the
 [integration guide](../../integrationtest/README.md) for provider commands. The release gate runs
-these tests for all configured chat providers.
+`TestGeminiChatScenarios` with the same checks against the local Gemini service.
 
 ## Release exclusion
 

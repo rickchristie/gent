@@ -29,6 +29,13 @@ type valueEncoder struct {
 	buffers      map[string]json.RawMessage
 	typeNames    map[reflect.Type]string
 	declarations map[reflect.Type]string
+	cloning      bool
+	clone        *cloneBatchBases
+	// Reproduce the alternate spelling only when verifying an existing v3 receipt.
+	historicalRawJSON bool
+	texts             *runTexts
+	// Only an unresolved tail needs its checked receipt bytes for the following replay step.
+	receipt []byte
 }
 
 type savedValueEncoder interface {
@@ -58,6 +65,7 @@ func (encoder *valueEncoder) value(value any, depth int) (EncodedValue, error) {
 func (encoder *valueEncoder) valueExpected(
 	value any, depth int, expected reflect.Type,
 ) (EncodedValue, error) {
+	before := encoder.clone.overhead()
 	result, err := encoder.encodeExpected(reflect.ValueOf(value), depth, expected)
 	if err != nil {
 		return EncodedValue{}, err
@@ -69,12 +77,28 @@ func (encoder *valueEncoder) valueExpected(
 			return EncodedValue{}, err
 		}
 	}
+	size := len(data) - (encoder.clone.overhead() - before)
 	return EncodedValue{Type: result.Type, DeclaredType: result.DeclaredType,
-		Version: result.Version, Data: data}, encoder.checkEncodedSize(len(data))
+		Version: result.Version, Data: data}, encoder.checkEncodedSize(size)
+}
+
+func (encoder *valueEncoder) documentValue(value any) (encodingValue, error) {
+	switch value.(type) {
+	case SaveBatch, *SaveBatch:
+		if basis := batchTextBasis(value); basis != nil {
+			encoder.texts = newRunTexts(basis)
+		}
+	case RunView, *RunView, runStateData:
+		encoder.texts = newRunTexts(&runTextBasis{})
+	}
+	if encoder.texts != nil {
+		encoder.texts.limit, _ = encoder.expandedLimits()
+	}
+	return encoder.encode(reflect.ValueOf(value), 0)
 }
 
 func (encoder *valueEncoder) marshal(value any) ([]byte, error) {
-	encoded, err := encoder.encode(reflect.ValueOf(value), 0)
+	encoded, err := encoder.documentValue(value)
 	if err != nil {
 		return nil, err
 	}

@@ -3,7 +3,6 @@ package gent
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 )
 
@@ -39,6 +38,8 @@ func UsefulSteering(parts []ContentPart) bool {
 			useful = useful || (part.MIMEType != "" && len(part.Data) > 0)
 		case *BinaryContent:
 			useful = useful || (part.MIMEType != "" && len(part.Data) > 0)
+		case *AttachmentRef:
+			useful = useful || (part.MIMEType != "" && part.SizeBytes > 0)
 		case ImageURLContent:
 			useful = useful || part.URL != ""
 		case *ImageURLContent:
@@ -86,19 +87,7 @@ func OutputValue[T any](execCtx *ExecutionContext) (T, error) {
 	if value == nil {
 		return zero, errors.New("gent: execution has no accepted typed value")
 	}
-	decoded, err := execCtx.Codecs().Decode(*value)
-	if err != nil {
-		return zero, err
-	}
-	if decoded == nil && reflect.TypeFor[T]().Kind() == reflect.Interface {
-		return zero, nil
-	}
-	result, ok := decoded.(T)
-	if !ok {
-		return zero, fmt.Errorf(
-			"gent: saved output has type %T, expected %s", decoded, reflect.TypeFor[T]())
-	}
-	return result, nil
+	return readOutput[T](execCtx, *value, false)
 }
 
 // SetAcceptedValue stores the owned value that accompanies the next successful terminal save.

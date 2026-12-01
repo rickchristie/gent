@@ -12,6 +12,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -110,7 +111,8 @@ func TestVertexAIImageContractOverridesMetadata(t *testing.T) {
 						Status:            gent.ExecutionFinished,
 						TurnId:            execCtx.TurnId(),
 						TerminationReason: test.expected.reason,
-						Output:            []gent.ContentPart{test.expected.image},
+						Output: []gent.ContentPart{tt.FileRef(execCtx.RunId(), test.expected.image.MIMEType,
+							test.expected.image.Data)},
 					},
 					result,
 				)

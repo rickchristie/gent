@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -42,7 +43,8 @@ func TestLiveProviderConcurrentCalls(t *testing.T) {
 			for _, test := range cases {
 				t.Run(test.name, func(t *testing.T) {
 					t.Parallel()
-					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+					base := liveclient.WithTestName(t.Context(), t.Name())
+					ctx, cancel := context.WithTimeout(base, time.Minute)
 					defer cancel()
 					request := gent.NewModelCallRequest([]*gent.ModelMessage{
 						gent.TextParts(gent.ChatMessageTypeHuman,
@@ -86,8 +88,7 @@ func TestLiveProviderImageInput(t *testing.T) {
 		return
 	}
 	for _, provider := range liveProviders() {
-		if provider.prefix != "OPENAI" && provider.prefix != "ANTHROPIC" &&
-			provider.prefix != "GEMINI" && provider.prefix != "VERTEXAI" && provider.prefix != "XAI" {
+		if provider.prefix != "OPENAI" && provider.prefix != "ANTHROPIC" && provider.prefix != "XAI" {
 			continue
 		}
 		t.Run(provider.name, func(t *testing.T) {

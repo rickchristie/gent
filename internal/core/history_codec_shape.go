@@ -21,6 +21,8 @@ type codecField struct {
 	typ      reflect.Type
 	private  bool
 	callback bool
+	optional bool
+	runtime  bool
 }
 
 func newCodecShape(typ reflect.Type) *codecShape {
@@ -32,8 +34,11 @@ func newCodecShape(typ reflect.Type) *codecShape {
 	for i := range typ.NumField() {
 		field := typ.Field(i)
 		callback := field.Type.Kind() == reflect.Func && field.Tag.Get("json") == "-"
+		// Only Gent can add optional storage fields. Application field tags keep v3 semantics.
+		optional := typ == reflect.TypeFor[ProviderContinuation]() && field.Tag.Get("gent") == "optional"
+		runtime := typ == reflect.TypeFor[SaveBatch]() && field.Tag.Get("gent") == "runtime"
 		shape.fields[i] = codecField{name: field.Name, typ: field.Type,
-			private: field.PkgPath != "", callback: callback}
+			private: field.PkgPath != "", callback: callback, optional: optional, runtime: runtime}
 		if !callback {
 			shape.valueCount++
 		}
@@ -47,7 +52,7 @@ func (encoder *valueEncoder) declaredFieldType(typ reflect.Type) string {
 	if name, ok := encoder.declarations[typ]; ok {
 		return name
 	}
-	name := encoder.CodecRegistry.declaredFieldType(typ)
+	name := encoder.CodecRegistry.fieldTypeName(typ, encoder.historicalRawJSON)
 	if encoder.declarations == nil {
 		encoder.declarations = make(map[reflect.Type]string)
 	}

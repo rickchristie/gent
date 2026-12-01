@@ -43,6 +43,7 @@ func (app *application) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /api/events", app.handleEvents)
 	mux.HandleFunc("GET /api/inspect", app.handleInspect)
+	mux.HandleFunc("GET /api/attachment", app.handleAttachment)
 	files, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		panic(err)
@@ -51,7 +52,7 @@ func (app *application) routes() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; "+
-			"base-uri 'none'; frame-ancestors 'none'")
+			"img-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'")
 		// This local example has no accounts. Reject cross-origin browser writes so another
 		// website cannot use the user's configured model credentials through this server.
 		if r.Method == http.MethodPost {
@@ -141,7 +142,7 @@ func (app *application) handleAction(w http.ResponseWriter, r *http.Request) {
 // Only a missing run returns 404. A failed restore must keep its URL so the application can
 // repair saved data or configuration instead of treating accepted history as absent.
 func (app *application) requireRun(w http.ResponseWriter, runId string) bool {
-	if _, exists := app.store.read(runId); exists {
+	if app.store.hasRun(runId) {
 		return true
 	}
 	writeJSON(w, 404, map[string]string{"detail": "Conversation not found."})

@@ -26,6 +26,7 @@ type memoryStore struct {
 	codecs *gent.CodecRegistry
 	values map[string][]byte
 	runs   map[string]*savedRun
+	files  map[[2]string][]byte
 }
 
 type savedRun struct {
@@ -58,6 +59,7 @@ func (store *memoryStore) clear() {
 	defer store.mu.Unlock()
 	clear(store.values)
 	clear(store.runs)
+	clear(store.files)
 }
 
 func (store *memoryStore) claim(runId string) *memoryRecorder {
@@ -143,6 +145,14 @@ func (writer *memoryRecorder) commit(ctx context.Context, batch *gent.SaveBatch,
 		run.tail = len(run.batches)
 	}
 	return nil
+}
+
+// A file preview needs the run's access check. It does not need the list of saved batches.
+func (store *memoryStore) hasRun(runId string) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	_, exists := store.runs[runId]
+	return exists
 }
 
 func (store *memoryStore) read(runId string) (*storedBytes, bool) {

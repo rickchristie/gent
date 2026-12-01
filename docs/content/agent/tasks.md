@@ -21,6 +21,10 @@ The task variants below use this same call. Substitute `withInstructions`, `keep
 Gent fixes task input when it admits the turn. The first user prompt and later prompts enter
 compactable history. System instructions stay outside compaction.
 
+`execCtx.Task()` can inspect the original submission after compaction. It returns file
+references in their submitted positions and performs zero file reads. Configure an attachment
+store before submitting file bytes. [Supply media bytes](/agent/content/#supply-media-bytes).
+
 ## Keep or clear the prefix
 
 {{example:task-prefix}}

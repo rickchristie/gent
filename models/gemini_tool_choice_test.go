@@ -139,6 +139,7 @@ func TestGeminiToolChoiceWithJSONOutput(t *testing.T) {
 				if model == "" {
 					model = "gemini-2.5-flash"
 				}
+				// Test both wire formats in memory. Neither adapter needs a real Gemini key.
 				config := &Config{Model: model, HTTPClient: client}
 				var adapter gent.Model = NewGemini(config)
 				if provider == "vertexai" {

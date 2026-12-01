@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestManagedRequestCopiesMediaOnlyForMutableHooks(t *testing.T) {
+func TestManagedRequestsReadStoredFilesAfterHooks(t *testing.T) {
 	type input struct{ hooks *gent.Hooks }
 	type expected struct {
 		shared bool
@@ -21,16 +21,18 @@ func TestManagedRequestCopiesMediaOnlyForMutableHooks(t *testing.T) {
 		expected expected
 	}
 	cases := []testCase{
-		{"no hooks", input{}, expected{true, []byte{1, 2, 3}}},
-		{"empty hooks", input{&gent.Hooks{}}, expected{true, []byte{1, 2, 3}}},
+		{"no hooks", input{}, expected{false, []byte{1, 2, 3}}},
+		{"empty hooks", input{&gent.Hooks{}}, expected{false, []byte{1, 2, 3}}},
 		{"tool hook only", input{&gent.Hooks{BeforeToolCall: func(context.Context,
 			*gent.BeforeToolCallEvent) error {
 			return nil
 		}}},
-			expected{true, []byte{1, 2, 3}}},
+			expected{false, []byte{1, 2, 3}}},
 		{"mutable request hook", input{&gent.Hooks{BeforeModelCall: func(_ context.Context,
 			event *gent.BeforeModelCallEvent) error {
-			event.Request.Messages[0].Parts[0].(gent.BinaryContent).Data[0] = 9
+			ref := event.Request.Messages[0].Parts[0].(*gent.AttachmentRef)
+			assert.Equal(t, tt.FileRef(ref.RunId, "application/pdf", []byte{1, 2, 3}), ref)
+			event.Request.Messages[0].Parts[0] = gent.PDFPart([]byte{9, 2, 3})
 			return nil
 		}}},
 			expected{false, []byte{9, 2, 3}}},
@@ -38,7 +40,7 @@ func TestManagedRequestCopiesMediaOnlyForMutableHooks(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			data := []byte{1, 2, 3}
-			execCtx := tt.NewContext(t, &gent.Config{Hooks: test.input.hooks})
+			execCtx := tt.NewContext(t, &gent.Config{Hooks: test.input.hooks, AttachmentStore: tt.Files()})
 			var actual expected
 			model := checkpointModel(func(_ context.Context, request *gent.ModelCallRequest) (
 				gent.Stream, error,

@@ -1,0 +1,700 @@
+{
+  "bindings": [
+    "/bool",
+    "/float32",
+    "/float64",
+    "/int",
+    "/int16",
+    "/int32",
+    "/int64",
+    "/int8",
+    "/string",
+    "/uint",
+    "/uint16",
+    "/uint32",
+    "/uint64",
+    "/uint8",
+    "@/AfterExecutionEvent",
+    "@/AfterIterationEvent",
+    "@/AfterModelCallEvent",
+    "@/AfterToolCallEvent",
+    "@/AgentLoopResult",
+    "@/AssistantContent",
+    "@/AssistantContentType",
+    "@/BaseEvent",
+    "@/BeforeExecutionEvent",
+    "@/BeforeIterationEvent",
+    "@/BeforeModelCallEvent",
+    "@/BeforeToolCallEvent",
+    "@/BinaryContent",
+    "@/CacheControl",
+    "@/CachedContent",
+    "@/CallOptions",
+    "@/ChatMessageType",
+    "@/Checkpoint",
+    "@/CommonEvent",
+    "@/CompactionEvent",
+    "@/CompactionRecord",
+    "@/ContentChoice",
+    "@/ContentSource",
+    "@/ContextChangeKind",
+    "@/ContextCheckpoint",
+    "@/ContextRuntime",
+    "@/ContextSelection",
+    "@/DataContent",
+    "@/EncodedValue",
+    "@/EntryId",
+    "@/ErrorEvent",
+    "@/ExecutionPhase",
+    "@/ExecutionResult",
+    "@/ExecutionStatus",
+    "@/FormattedSection",
+    "@/FunctionCall",
+    "@/FunctionDefinition",
+    "@/FunctionReference",
+    "@/GenerationInfo",
+    "@/HistoryChange",
+    "@/HistoryEntry",
+    "@/HistoryEntryKind",
+    "@/HistoryRevision",
+    "@/HistorySnapshot",
+    "@/HistoryUpdate",
+    "@/ImageURLContent",
+    "@/Limit",
+    "@/LimitExceeded",
+    "@/LimitExceededEvent",
+    "@/LimitScope",
+    "@/LimitType",
+    "@/LoopAction",
+    "@/MessageContent",
+    "@/MessageContentMetadataKey",
+    "@/ModelCallRequest",
+    "@/ModelCallResponse",
+    "@/ModelCompletion",
+    "@/ModelMessage",
+    "@/ModelRefusal",
+    "@/ModelStatus",
+    "@/ModelToolCallRequest",
+    "@/ModelToolCallResponse",
+    "@/OutputValidationEvent",
+    "@/OutputValidationStage",
+    "@/PTCIntegerMode",
+    "@/ParseErrorEvent",
+    "@/ParseErrorType",
+    "@/PlannedToolCall",
+    "@/ProviderContinuation",
+    "@/RecordMetadataKey",
+    "@/RecordOrigin",
+    "@/RecordedEvent",
+    "@/RunView",
+    "@/RuntimeState",
+    "@/SaveBatch",
+    "@/SavedCheckpointState",
+    "@/SavedOutcome",
+    "@/SavedToolCall",
+    "@/StatKey",
+    "@/StateValue",
+    "@/SteeringMessages",
+    "@/StreamChunk",
+    "@/Task",
+    "@/TerminationReason",
+    "@/TextContent",
+    "@/ThinkingConfig",
+    "@/ThinkingMode",
+    "@/ToolCallRecord",
+    "@/ToolChoice",
+    "@/ToolDefinition",
+    "@/ToolExecutionResponse",
+    "@/ToolPlan",
+    "@/ToolRecoveryResponse",
+    "@/ToolRecoveryStatus",
+    "@/ToolResponseKind",
+    "@/ToolSearchTrace",
+    "@/ToolStatus",
+    "@/UserMessageRetentionEntry",
+    "@/UserMessageRetentionInput",
+    "@/UserMessageRetentionResult",
+    "@/historySource",
+    "@/modelToolResponseData",
+    "@/runStateData",
+    "@/runViewData",
+    "@/toolCallRecordData",
+    "encoding/json/Number",
+    "encoding/json/RawMessage",
+    "time/Duration",
+    "time/Time"
+  ],
+  "fields": {
+    "@/AfterExecutionEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Duration": "time/Duration",
+      "Error": "/error",
+      "Output": "[]@/ContentPart",
+      "Refusal": "*@/ModelRefusal",
+      "TerminationReason": "@/TerminationReason"
+    },
+    "@/AfterIterationEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Duration": "time/Duration",
+      "Error": "/error",
+      "Result": "*@/AgentLoopResult"
+    },
+    "@/AfterModelCallEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Duration": "time/Duration",
+      "Error": "/error",
+      "InputTokens": "/int",
+      "Model": "/string",
+      "ModelCallId": "/string",
+      "OutputTokens": "/int",
+      "Provider": "/string",
+      "Request": "*@/ModelCallRequest",
+      "Response": "*@/ModelCallResponse",
+      "StreamId": "/string",
+      "StreamTopicId": "/string"
+    },
+    "@/AfterToolCallEvent": {
+      "Args": "interface {}",
+      "BaseEvent": "@/BaseEvent",
+      "Duration": "time/Duration",
+      "Error": "/error",
+      "Output": "interface {}",
+      "ToolCallId": "/string",
+      "ToolName": "/string"
+    },
+    "@/AgentLoopResult": {
+      "Action": "@/LoopAction",
+      "ContentSource": "*@/ContentSource",
+      "Refusal": "*@/ModelRefusal",
+      "Result": "[]@/ContentPart",
+      "TerminationReason": "@/TerminationReason",
+      "Value": "*@/EncodedValue"
+    },
+    "@/AssistantContent": {
+      "Content": "[]@/ContentPart",
+      "MessageId": "/string",
+      "Type": "@/AssistantContentType"
+    },
+    "@/BaseEvent": {
+      "AttemptId": "/string",
+      "ContextId": "/string",
+      "EventName": "/string",
+      "EventSequenceNumber": "/uint64",
+      "Iteration": "/int",
+      "Source": "/string",
+      "Timestamp": "time/Time"
+    },
+    "@/BeforeExecutionEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Name": "/string"
+    },
+    "@/BeforeIterationEvent": {
+      "BaseEvent": "@/BaseEvent"
+    },
+    "@/BeforeModelCallEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Model": "/string",
+      "ModelCallId": "/string",
+      "Provider": "/string",
+      "Request": "*@/ModelCallRequest",
+      "StreamId": "/string",
+      "StreamTopicId": "/string",
+      "ToolSearches": "[]*@/ToolSearchTrace"
+    },
+    "@/BeforeToolCallEvent": {
+      "Args": "interface {}",
+      "BaseEvent": "@/BaseEvent",
+      "ToolCallId": "/string",
+      "ToolName": "/string"
+    },
+    "@/BinaryContent": {
+      "Data": "[]/uint8",
+      "MIMEType": "/string"
+    },
+    "@/CacheControl": {
+      "Duration": "time/Duration",
+      "Type": "/string"
+    },
+    "@/CachedContent": {
+      "CacheControl": "*@/CacheControl",
+      "ContentPart": "@/ContentPart"
+    },
+    "@/CallOptions": {
+      "CandidateCount": "/int",
+      "FrequencyPenalty": "/float64",
+      "ImageMIMETypes": "[]/string",
+      "ImageMaxFileSizeBytes": "/int64",
+      "ImageMaxHeight": "/int",
+      "ImageMaxWidth": "/int",
+      "JSONMode": "/bool",
+      "MaxLength": "/int",
+      "MaxTokens": "/int",
+      "Metadata": "map[/string]interface {}",
+      "MinLength": "/int",
+      "Model": "/string",
+      "N": "/int",
+      "PresencePenalty": "/float64",
+      "RepetitionPenalty": "/float64",
+      "ResponseMIMEType": "/string",
+      "ResponseModalities": "[]/string",
+      "ResponseSchema": "map[/string]interface {}",
+      "Seed": "/int",
+      "SteeringMessages": "@/SteeringMessages",
+      "StopWords": "[]/string",
+      "Temperature": "*/float64",
+      "ToolChoice": "interface {}",
+      "Tools": "[]*@/ToolDefinition",
+      "TopK": "/int",
+      "TopP": "*/float64"
+    },
+    "@/Checkpoint": {
+      "Contexts": "[]@/ContextCheckpoint",
+      "EventSequenceNumber": "/uint64",
+      "LastOutcome": "*@/SavedOutcome",
+      "Outcome": "*@/SavedOutcome",
+      "Phase": "@/ExecutionPhase",
+      "ResumePhase": "@/ExecutionPhase",
+      "Revision": "@/HistoryRevision",
+      "RunId": "/string",
+      "SchemaVersion": "/int"
+    },
+    "@/CommonEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Data": "interface {}",
+      "Description": "/string"
+    },
+    "@/CompactionEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Duration": "time/Duration",
+      "ScratchpadLengthAfter": "/int",
+      "ScratchpadLengthBefore": "/int"
+    },
+    "@/CompactionRecord": {
+      "Active": "[]@/EntryId",
+      "Error": "*@/SavedError",
+      "InputIds": "[]@/EntryId",
+      "ModelCallIds": "[]/string",
+      "Strategy": "/string",
+      "SummaryIds": "[]@/EntryId"
+    },
+    "@/ContentChoice": {
+      "CandidateSource": "*@/ContentSource",
+      "Completion": "@/ModelCompletion",
+      "Continuation": "*@/ProviderContinuation",
+      "Parts": "[]@/ContentPart"
+    },
+    "@/ContentSource": {
+      "MessageIds": "[]/string",
+      "ModelCallId": "/string",
+      "StreamId": "/string",
+      "StreamTopicId": "/string"
+    },
+    "@/ContextCheckpoint": {
+      "Active": "[]@/EntryId",
+      "AttemptId": "/string",
+      "CompletedIteration": "/int",
+      "ContextId": "/string",
+      "Extensions": "map[/string]@/SavedCheckpointState",
+      "Instructions": "[]*@/ModelMessage",
+      "Iteration": "/int",
+      "Name": "/string",
+      "Runtime": "@/ContextRuntime",
+      "StartedAt": "time/Time",
+      "State": "map[/string]@/EncodedValue",
+      "Task": "@/EncodedValue",
+      "TurnId": "/string",
+      "TurnOpen": "/bool"
+    },
+    "@/ContextRuntime": {
+      "ContextId": "/string",
+      "Counters": "map[/string]/int64",
+      "ExceededLimit": "*@/Limit",
+      "Gauges": "map[/string]/float64",
+      "Iteration": "/int",
+      "NextModelCall": "/uint64",
+      "NextToolCall": "/uint64",
+      "TurnCounterBaselines": "map[/string]/int64"
+    },
+    "@/ContextSelection": {
+      "Active": "[]@/EntryId",
+      "ContextId": "/string"
+    },
+    "@/EncodedValue": {
+      "Data": "encoding/json/RawMessage",
+      "DeclaredType": "/string",
+      "Type": "/string",
+      "Version": "/int"
+    },
+    "@/ErrorEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Error": "/error"
+    },
+    "@/ExecutionResult": {
+      "CancellationCause": "*@/SavedError",
+      "ExceededLimit": "*@/LimitExceeded",
+      "Output": "[]@/ContentPart",
+      "Refusal": "*@/ModelRefusal",
+      "Status": "@/ExecutionStatus",
+      "TerminationReason": "@/TerminationReason",
+      "TurnId": "/string"
+    },
+    "@/FormattedSection": {
+      "Children": "[]@/FormattedSection",
+      "Content": "/string",
+      "Name": "/string"
+    },
+    "@/FunctionCall": {
+      "Arguments": "/string",
+      "Name": "/string"
+    },
+    "@/FunctionDefinition": {
+      "Description": "/string",
+      "Name": "/string",
+      "OutputSchema": "map[/string]interface {}",
+      "Parameters": "interface {}",
+      "Strict": "/bool"
+    },
+    "@/FunctionReference": {
+      "Name": "/string"
+    },
+    "@/GenerationInfo": {
+      "CacheWriteInputTokens": "/int",
+      "CachedInputTokens": "/int",
+      "Duration": "time/Duration",
+      "InputTokens": "/int",
+      "OutputTokens": "/int",
+      "ProviderRequestId": "/string",
+      "ProviderResponseId": "/string",
+      "RawGenerationInfo": "map[/string]interface {}",
+      "ReasoningTokens": "/int",
+      "ResponseModel": "/string",
+      "ResponseServiceTier": "/string",
+      "TimeToFirstContent": "time/Duration",
+      "TotalTokens": "/int"
+    },
+    "@/HistoryChange": {
+      "AppendedEntries": "[]*@/HistoryEntry",
+      "CustomState": "[]@/StateValue",
+      "PreviousRevision": "@/HistoryRevision",
+      "Reason": "@/ContextChangeKind",
+      "Revision": "@/HistoryRevision",
+      "Selections": "[]@/ContextSelection"
+    },
+    "@/HistoryEntry": {
+      "AttemptId": "/string",
+      "Compaction": "*@/CompactionRecord",
+      "ContextId": "/string",
+      "CreatedAt": "time/Time",
+      "ExpireAfterIteration": "/int",
+      "Id": "@/EntryId",
+      "Iteration": "/int",
+      "Kind": "@/HistoryEntryKind",
+      "Messages": "[]*@/MessageContent",
+      "Metadata": "map[@/RecordMetadataKey]interface {}",
+      "ModelCallId": "/string",
+      "Order": "/uint64",
+      "Origin": "@/RecordOrigin",
+      "Replaces": "[]@/EntryId",
+      "RunId": "/string",
+      "ToolCallIds": "[]/string"
+    },
+    "@/HistorySnapshot": {
+      "Changes": "[]@/HistoryChange",
+      "Entries": "[]*@/HistoryEntry",
+      "Revision": "@/HistoryRevision"
+    },
+    "@/HistoryUpdate": {
+      "Active": "[]@/EntryId",
+      "AppendedEntries": "[]*@/HistoryEntry",
+      "Compaction": "*@/CompactionRecord",
+      "CustomState": "[]@/StateValue",
+      "ExpectedDraftRevision": "/uint64",
+      "Reason": "@/ContextChangeKind"
+    },
+    "@/ImageURLContent": {
+      "Detail": "/string",
+      "URL": "/string"
+    },
+    "@/Limit": {
+      "Key": "@/StatKey",
+      "MaxValue": "/float64",
+      "Scope": "@/LimitScope",
+      "Type": "@/LimitType"
+    },
+    "@/LimitExceeded": {
+      "CurrentValue": "/float64",
+      "Limit": "*@/Limit",
+      "MatchedKey": "@/StatKey"
+    },
+    "@/LimitExceededEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "CurrentValue": "/float64",
+      "Limit": "@/Limit",
+      "MatchedKey": "@/StatKey"
+    },
+    "@/MessageContent": {
+      "Continuation": "*@/ProviderContinuation",
+      "Metadata": "map[@/MessageContentMetadataKey]interface {}",
+      "Parts": "[]@/ContentPart",
+      "Role": "@/ChatMessageType"
+    },
+    "@/ModelCallRequest": {
+      "ActiveEntryIds": "[]@/EntryId",
+      "Messages": "[]*@/ModelMessage",
+      "OptionCaptureComplete": "/bool",
+      "OptionCaptureNotes": "[]/string",
+      "Options": "@/CallOptions",
+      "SelectionRevision": "@/HistoryRevision"
+    },
+    "@/ModelCallResponse": {
+      "Choices": "[]*@/ContentChoice",
+      "Info": "*@/GenerationInfo"
+    },
+    "@/ModelCompletion": {
+      "ProviderReason": "/string",
+      "Refusal": "*@/ModelRefusal",
+      "Status": "@/ModelStatus"
+    },
+    "@/ModelMessage": {
+      "Continuation": "*@/ProviderContinuation",
+      "Parts": "[]@/ContentPart",
+      "Role": "@/ChatMessageType"
+    },
+    "@/ModelRefusal": {
+      "Code": "/string",
+      "Content": "[]@/ContentPart"
+    },
+    "@/ModelToolCallRequest": {
+      "FunctionCall": "*@/FunctionCall",
+      "ID": "/string",
+      "Type": "/string"
+    },
+    "@/OutputValidationEvent": {
+      "Accepted": "/bool",
+      "BaseEvent": "@/BaseEvent",
+      "Error": "/error",
+      "Name": "/string",
+      "Stage": "@/OutputValidationStage",
+      "Steering": "[]@/ContentPart"
+    },
+    "@/ParseErrorEvent": {
+      "BaseEvent": "@/BaseEvent",
+      "Error": "/error",
+      "ErrorType": "@/ParseErrorType",
+      "RawContent": "/string"
+    },
+    "@/PlannedToolCall": {
+      "Args": "map[/string]interface {}",
+      "Id": "/string",
+      "ModelCallID": "/string",
+      "ModelName": "/string",
+      "Name": "/string",
+      "RawArguments": "/string"
+    },
+    "@/ProviderContinuation": {
+      "Items": "[]encoding/json/RawMessage",
+      "Provider": "/string"
+    },
+    "@/RecordedEvent": {
+      "AttemptId": "/string",
+      "ContextId": "/string",
+      "EventName": "/string",
+      "EventSequenceNumber": "/uint64",
+      "Iteration": "/int",
+      "ModelCallId": "/string",
+      "Payload": "interface {}",
+      "RunId": "/string",
+      "ToolCallId": "/string",
+      "Ts": "time/Time",
+      "TurnId": "/string",
+      "Type": "/string"
+    },
+    "@/RunView": {
+      "Activity": "[]*@/RecordedEvent",
+      "Batches": "map[/string]/string",
+      "Checkpoint": "*@/Checkpoint",
+      "History": "@/HistorySnapshot",
+      "LastAppliedEventSequenceNumber": "/uint64",
+      "RunId": "/string",
+      "Runtime": "@/RuntimeState",
+      "SchemaVersion": "/int"
+    },
+    "@/RuntimeState": {
+      "Allocation": "/uint64",
+      "Contexts": "[]@/ContextRuntime"
+    },
+    "@/SaveBatch": {
+      "BatchId": "/string",
+      "Checkpoint": "*@/Checkpoint",
+      "Events": "[]*@/RecordedEvent",
+      "PreviousEventSequenceNumber": "/uint64",
+      "RunId": "/string",
+      "Runtime": "@/RuntimeState",
+      "SchemaVersion": "/int"
+    },
+    "@/SavedCheckpointState": {
+      "Type": "/string",
+      "Value": "@/EncodedValue",
+      "Version": "/int"
+    },
+    "@/SavedError": {
+      "Causes": "[]*@/SavedError",
+      "Codes": "[]/string",
+      "Message": "/string"
+    },
+    "@/SavedOutcome": {
+      "CompletedAt": "time/Time",
+      "Result": "*@/ExecutionResult",
+      "Value": "*@/EncodedValue"
+    },
+    "@/SavedToolCall": {
+      "Args": "map[/string]interface {}",
+      "AttemptId": "/string",
+      "Id": "/string",
+      "Input": "@/EncodedValue",
+      "Name": "/string"
+    },
+    "@/StateValue": {
+      "ContextId": "/string",
+      "Name": "/string",
+      "Value": "@/EncodedValue"
+    },
+    "@/SteeringMessages": {
+      "ImageURLLoadFailed": "/string",
+      "InvalidArguments": "/string",
+      "PTCBytesOmitted": "/string",
+      "RecoveryCompleted": "/string",
+      "RecoveryError": "/string",
+      "RecoveryNotStarted": "/string",
+      "RecoveryUnresolved": "/string",
+      "ToolBlocked": "/string",
+      "ToolError": "/string",
+      "ToolUnavailable": "/string",
+      "UnsupportedMedia": "/string"
+    },
+    "@/StreamChunk": {
+      "Content": "[]@/ContentPart",
+      "SourceMessageIds": "[]/string"
+    },
+    "@/Task": {
+      "Instructions": "[]*@/ModelMessage",
+      "Messages": "[]*@/ModelMessage"
+    },
+    "@/TextContent": {
+      "Text": "/string"
+    },
+    "@/ThinkingConfig": {
+      "BudgetTokens": "/int",
+      "InterleaveThinking": "/bool",
+      "Mode": "@/ThinkingMode",
+      "ReturnThinking": "/bool",
+      "StreamThinking": "/bool"
+    },
+    "@/ToolChoice": {
+      "Function": "*@/FunctionReference",
+      "Type": "/string"
+    },
+    "@/ToolDefinition": {
+      "Function": "*@/FunctionDefinition",
+      "Type": "/string"
+    },
+    "@/ToolExecutionResponse": {
+      "Instructions": "/string",
+      "Parts": "[]@/ContentPart",
+      "Status": "@/ToolStatus"
+    },
+    "@/ToolPlan": {
+      "AttemptId": "/string",
+      "Calls": "[]@/PlannedToolCall",
+      "CheckpointKey": "/string",
+      "NextCall": "/int",
+      "ReadyCall": "*@/SavedToolCall",
+      "Results": "[]*@/ToolCallRecord",
+      "State": "@/EncodedValue",
+      "Version": "/int"
+    },
+    "@/ToolRecoveryResponse": {
+      "Execution": "*@/ToolExecutionResponse",
+      "Instructions": "/string",
+      "Parts": "[]@/ContentPart",
+      "Status": "@/ToolRecoveryStatus"
+    },
+    "@/ToolSearchTrace": {
+      "Duration": "time/Duration",
+      "Error": "/error",
+      "Flow": "/string",
+      "Names": "[]/string",
+      "Query": "/string",
+      "QueryType": "/string"
+    },
+    "@/UserMessageRetentionEntry": {
+      "EntryId": "@/EntryId",
+      "Message": "*@/ModelMessage",
+      "MessageIndex": "/int",
+      "Truncated": "/bool"
+    },
+    "@/UserMessageRetentionInput": {
+      "EarlierContentOmitted": "/bool",
+      "Marker": "/string",
+      "MaxBytes": "/int",
+      "Messages": "[]*@/UserMessageRetentionEntry"
+    },
+    "@/UserMessageRetentionResult": {
+      "EarlierContentOmitted": "/bool",
+      "Messages": "[]*@/UserMessageRetentionEntry",
+      "RetainedBytes": "/int"
+    },
+    "@/historySource": {
+      "ContextId": "/string",
+      "Order": "/uint64"
+    },
+    "@/modelToolResponseData": {
+      "ExecutionStatus": "@/ToolStatus",
+      "Kind": "@/ToolResponseKind",
+      "Name": "/string",
+      "Parts": "[]@/ContentPart",
+      "RecoveryStatus": "@/ToolRecoveryStatus",
+      "ToolCallID": "/string"
+    },
+    "@/runStateData": {
+      "Checkpoint": "*@/Checkpoint",
+      "EventSequenceNumber": "/uint64",
+      "Evidence": "[]*@/RecordedEvent",
+      "History": "@/HistorySnapshot",
+      "HistoryOrder": "/uint64",
+      "HistorySources": "map[@/EntryId]@/historySource",
+      "LastBatchId": "/string",
+      "LastOutcome": "*@/SavedOutcome",
+      "RunId": "/string",
+      "Runtime": "@/RuntimeState",
+      "SchemaVersion": "/int"
+    },
+    "@/runViewData": {
+      "Activity": "[]*@/RecordedEvent",
+      "Batches": "map[/string]/string",
+      "Checkpoint": "*@/Checkpoint",
+      "History": "@/HistorySnapshot",
+      "LastAppliedEventSequenceNumber": "/uint64",
+      "RunId": "/string",
+      "Runtime": "@/RuntimeState",
+      "SchemaVersion": "/int",
+      "State": "*@/runStateData"
+    },
+    "@/toolCallRecordData": {
+      "Args": "map[/string]interface {}",
+      "AttemptID": "/string",
+      "DiscoveredTools": "[]/string",
+      "Error": "*@/EncodedValue",
+      "Execution": "*@/ToolExecutionResponse",
+      "Input": "*@/EncodedValue",
+      "Kind": "@/ToolResponseKind",
+      "Name": "/string",
+      "RawArguments": "/string",
+      "Recovery": "*@/ToolRecoveryResponse",
+      "Response": "*@/ModelToolCallResponse",
+      "ReturnedRecovery": "*@/EncodedValue",
+      "ReturnedResult": "*@/EncodedValue",
+      "ToolCallID": "/string"
+    }
+  }
+}

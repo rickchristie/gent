@@ -84,7 +84,7 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 			"accepted output"); result != nil || err != nil {
 			return result, err
 		}
-		if _, err := runner.outcomeValue(execCtx.Codecs(), state.data.LastOutcome); err != nil {
+		if _, err := runner.outcomeValue(execCtx, state.data.LastOutcome, true); err != nil {
 			return &RestoreResult{Status: RestoreIncompatible, Detail: err.Error()}, nil
 		}
 	}
@@ -121,6 +121,11 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 		end: runtime.NextModelCall, eventSequenceNumber: state.data.EventSequenceNumber,
 		iteration: saved.Iteration}
 	run := execCtx.run
+	run.files.setTask(task)
+	run.files.retain(&state.data, true)
+	if execCtx.config.AttachmentStore == nil {
+		run.legacyFiles = legacyFileIDs(&state.data, task)
+	}
 	run.id, run.historyOrder = state.RunId(), state.data.HistoryOrder
 	run.view = state.projection()
 	run.view.Activity, run.view.replay = state.data.Evidence, state

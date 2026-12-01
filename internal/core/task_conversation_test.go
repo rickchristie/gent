@@ -111,7 +111,8 @@ func TestNewTurnAcceptsCompleteConversationContext(t *testing.T) {
 				}
 				return acceptTurnText(execCtx, "Done")
 			}}
-			runner := NewRunner[string](loop, &Config{Codecs: codecs, Recorder: store})
+			config := &Config{Codecs: codecs, Recorder: store, AttachmentStore: testFiles()}
+			runner := NewRunner[string](loop, config)
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {
 				return
@@ -147,7 +148,9 @@ func TestNewTurnAcceptsCompleteConversationContext(t *testing.T) {
 			defer restored.Context.Release()
 			loaded, err := restored.Context.Task()
 			assert.NoError(t, err)
-			assert.Equal(t, task, loaded)
+			submitted, err := execCtx.Task()
+			assert.NoError(t, err)
+			assert.Equal(t, submitted, loaded)
 		})
 	}
 }

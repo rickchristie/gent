@@ -67,10 +67,14 @@ func TestCodecCompression(t *testing.T) {
 
 // Check the saved representation itself. Enabling compression can still produce plain tables.
 func v3Compressed(t *testing.T, data []byte) bool {
+	return documentCompressed(t, data, 3)
+}
+
+func documentCompressed(t *testing.T, data []byte, version int) bool {
 	t.Helper()
 	var document savedDocument
 	if !assert.NoError(t, json.Unmarshal(data, &document)) ||
-		!assert.Equal(t, 3, document.FormatVersion) || !assert.NotEmpty(t, document.Data) {
+		!assert.Equal(t, version, document.FormatVersion) || !assert.NotEmpty(t, document.Data) {
 		t.FailNow()
 	}
 	switch document.Data[0] {
@@ -79,7 +83,7 @@ func v3Compressed(t *testing.T, data []byte) bool {
 	case '"':
 		return true
 	default:
-		t.Fatalf("unexpected v3 data %s", document.Data)
+		t.Fatalf("unexpected saved data %s", document.Data)
 		return false
 	}
 }

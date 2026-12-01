@@ -36,6 +36,8 @@ type executionRun struct {
 	root                    *ExecutionContext
 	components              map[string]CheckpointState
 	extensions              map[string]SavedCheckpointState
+	legacyFiles             map[string]bool
+	files                   runFileIndex
 }
 
 func randomIdentity() string {
@@ -114,6 +116,8 @@ func (execCtx *ExecutionContext) stopRecording(err error) error {
 	}
 }
 
+// Task returns the original accepted task. Its ordered file references need no store reads.
+// A released v3 task can still contain the inline bytes that its writer saved.
 func (execCtx *ExecutionContext) Task() (*Task, error) {
 	execCtx.mu.RLock()
 	saved := execCtx.savedTask
@@ -124,6 +128,7 @@ func (execCtx *ExecutionContext) Task() (*Task, error) {
 // History returns a read-only view of accepted history. Entries and payloads must not be changed.
 // Later appends use new selection slices, so the retained view stays valid. It contains only
 // retained execution history. Replay the stored batches into RunView to inspect the full archive.
+// Both views expose new-format file references without reading the underlying files.
 func (execCtx *ExecutionContext) History() HistorySnapshot {
 	execCtx.run.mu.RLock()
 	defer execCtx.run.mu.RUnlock()
@@ -220,6 +225,11 @@ func (execCtx *ExecutionContext) UpdateHistory(update HistoryUpdate) error {
 			return errors.New("gent: nil history entry")
 		}
 	}
+	entries, err := execCtx.attachments(false).history(update.AppendedEntries)
+	if err != nil {
+		return err
+	}
+	update.AppendedEntries = entries
 	for _, state := range update.CustomState {
 		if state.ContextId != execCtx.ContextId() || state.Name == "" {
 			return errors.New("gent: invalid custom state identity")

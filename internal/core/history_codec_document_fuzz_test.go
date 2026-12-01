@@ -59,3 +59,48 @@ func FuzzSavedDocument(f *testing.F) {
 		assert.Equal(t, value, restored)
 	})
 }
+
+// Change the authenticated v4 body so random input reaches its text dictionary, typed root,
+// expansion limits, and table reader. Reuse the stored data only after it passes all checks.
+func FuzzRunDocument(f *testing.F) {
+	codecs := NewCodecRegistry(WithCodecCompression(CodecCompressionNone),
+		WithCodecLimits(CodecLimits{MaxEncodedBytes: 32 << 10, MaxExpandedBytes: 128 << 10,
+			MaxExpandedValues: 8192, MaxBinaryBytes: 16 << 10}))
+	seed, err := codecs.MarshalRunState(NewRunState("fixture"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	var doc savedDocument
+	if err := json.Unmarshal(seed, &doc); err != nil {
+		f.Fatal(err)
+	}
+	f.Add([]byte(doc.Data))
+	f.Add([]byte(`{"texts":{"missing":"unverified text"},"tables":{}}`))
+	f.Fuzz(func(t *testing.T, body []byte) {
+		if len(body) > 16<<10 || !json.Valid(body) {
+			return
+		}
+		// The envelope uses the supplied body verbatim, including its JSON whitespace.
+		var wire []byte
+		wire = append(wire, `{"formatVersion":4,"data":`...)
+		wire = append(wire, body...)
+		wire = append(wire, `,"digest":"`...)
+		wire = append(wire, v4Digest(body)...)
+		wire = append(wire, '"', '}')
+		loaded, err := codecs.UnmarshalRunState(wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.Status != RunStateReady {
+			assert.Nil(t, loaded.State)
+			return
+		}
+		written, err := codecs.MarshalRunState(loaded.State)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := codecs.UnmarshalRunState(written)
+		assert.NoError(t, err)
+		assert.Equal(t, loaded, again)
+	})
+}

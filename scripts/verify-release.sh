@@ -66,6 +66,8 @@ GOBIN="$REPORT_DIR/bin" go install ./cmd/gent
 "$REPORT_DIR/bin/gent" model list >"$REPORT_DIR/cli-models.log"
 printf 'PASS release packages and CLI\n'
 
+# CRITICAL: envrun lists only eligible live providers. Never add Gemini or Vertex AI here,
+# including when credentials are available. Both Google adapters run in the local fixture suites.
 "${ENV_RUN[@]}" -list >"$REPORT_DIR/providers.txt" 2>"$REPORT_DIR/unconfigured.txt"
 cat "$REPORT_DIR/unconfigured.txt"
 mapfile -t providers <"$REPORT_DIR/providers.txt"
@@ -83,6 +85,12 @@ while IFS= read -r name; do
 done <<<"$live_list"
 [[ "${#live_tests[@]}" -gt 0 ]] || { printf 'No live tests found.\n' >&2; exit 1; }
 
+# Each feature starts a fresh process. Use one private directory per gate so those processes
+# share the provider cooldown and successful requests remain traceable after go test exits.
+export GENT_LIVE_REPORT_DIR
+GENT_LIVE_REPORT_DIR="$(mktemp -d "$REPORT_DIR/live-requests.XXXXXX")"
+export GENT_LIVE_VERSION="${GENT_LIVE_VERSION:-${1:-dev}}"
+
 live_provider() {
 	local provider="$1" pattern="${1//./\\.}" name scenario
 	for name in "${live_tests[@]}"; do
@@ -91,7 +99,7 @@ live_provider() {
 			-run "^${name}$/^${pattern}$" -count=1 -timeout 300s
 	done
 	case "$provider" in
-		OpenAI|Anthropic|Gemini|xAI)
+		OpenAI|Anthropic|xAI)
 			for scenario in airline ecommerce; do
 				printf 'Checking chat HTTP/SSE: %s/%s\n' "$provider" "$scenario"
 				"${ENV_RUN[@]}" -provider "$provider" -- go -C examples/chat test \
@@ -101,7 +109,7 @@ live_provider() {
 	if [[ "$provider" == xAI ]]; then
 		"${ENV_RUN[@]}" -provider xAI -- go test ./models \
 			-run '^TestStreaming' -count=1 -timeout 300s
-		"${ENV_RUN[@]}" -provider xAI -- go test ./integrationtest/airline \
+		"${ENV_RUN[@]}" -provider xAI -- go test -p 1 ./integrationtest/airline \
 			./integrationtest/ecommerce -count=1 -timeout 300s
 	fi
 }
@@ -127,11 +135,11 @@ done
 browser_provider=""
 for provider in "${providers[@]}"; do
 	case "$provider" in
-		OpenAI|Anthropic|Gemini|xAI) browser_provider="$provider"; break ;;
+		OpenAI|Anthropic|xAI) browser_provider="$provider"; break ;;
 	esac
 done
 [[ -n "$browser_provider" ]] || {
-	printf 'The live chat browser needs OpenAI, Anthropic, Gemini, or xAI configuration.\n' >&2
+	printf 'The live chat browser needs OpenAI, Anthropic, or xAI configuration.\n' >&2
 	exit 1
 }
 CHAT_TEST_PROVIDER="${browser_provider,,}" "${ENV_RUN[@]}" -provider "$browser_provider" \

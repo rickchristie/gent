@@ -1,8 +1,10 @@
 package multiturntest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/rickchristie/gent"
@@ -12,6 +14,7 @@ import (
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type eachIterationCompaction struct{}
@@ -25,6 +28,64 @@ func (eachIterationCompaction) ShouldCompact(
 	return true, nil
 }
 func (eachIterationCompaction) NotifyCompacted(*gent.ExecutionContext) error { return nil }
+
+func TestDiscardedTextCanBeSubmittedAfterSnapshotOnlyRestore(t *testing.T) {
+	ctx := context.Background()
+	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone))
+	save := &memoryRecorder{codecs: codecs}
+	old := strings.Repeat("Original evidence. ", 512)
+	model, summary := tt.NewMockModel(), tt.NewMockModel().WithName("summary")
+	for range 3 {
+		model.AddResponse("Done.", 10, 2)
+		summary.AddResponse("Summary.", 10, 2)
+	}
+	retain := &gent.UserMessageRetentionConfig{MaxBytes: 6, TruncationMarker: "!"}
+	strategy := compaction.NewSummarization(summary, format.NewXML()).WithUserMessageRetention(retain)
+	config := &gent.Config{Codecs: codecs, Recorder: save,
+		CompactionTrigger: eachIterationCompaction{}, CompactionStrategy: strategy}
+	runner := executor.NewRunner(react.NewAgent(model), config)
+	handle, err := runner.NewExecutionContext(ctx, "discarded text")
+	require.NoError(t, err)
+	defer handle.Release()
+	for _, prompt := range []string{old, "Later task."} {
+		answer, result, err := runner.NewTurn(handle, gent.NewTask(gent.TextPart(prompt)))
+		require.NoError(t, err)
+		require.Equal(t, gent.ExecutionFinished, result.Status)
+		assert.Equal(t, "Done.", answer)
+	}
+	last := save.states[len(save.states)-1]
+	require.Zero(t, bytes.Count(last, []byte(old)), "execution must release the old body")
+	// A new worker receives only these bytes. Its recorder has no earlier batches.
+	tail := &memoryRecorder{codecs: codecs}
+	config.Recorder = tail
+	fresh := executor.NewRunner(react.NewAgent(model), config)
+	worker, err := fresh.Restore(ctx, v3State(t, codecs, last))
+	require.NoError(t, err)
+	require.Equal(t, gent.RestoreReady, worker.Status)
+	defer worker.Context.Release()
+	answer, result, err := fresh.NewTurn(worker.Context, gent.NewTask(gent.TextPart(old)))
+	require.NoError(t, err)
+	require.Equal(t, gent.ExecutionFinished, result.Status)
+	assert.Equal(t, "Done.", answer)
+	require.Equal(t, 1, bytes.Count(tail.batches[0], []byte(old)))
+	view, full := gent.NewRunView(handle.RunId()), gent.NewRunState(handle.RunId())
+	for _, group := range [][][]byte{save.batches, tail.batches} {
+		for _, wire := range group {
+			applyV3Batch(t, codecs, wire, full.Apply, gent.ApplyApplied)
+			applyV3Batch(t, codecs, wire, view.Apply, gent.ApplyApplied)
+		}
+	}
+	fromFull, err := codecs.MarshalRunState(full)
+	require.NoError(t, err)
+	assert.Equal(t, tail.states[len(tail.states)-1], fromFull)
+	var originals []string
+	for _, entry := range view.History.Entries {
+		if entry.Origin == gent.RecordUserInput {
+			originals = append(originals, gent.ContentText(entry.Messages[0].Parts))
+		}
+	}
+	assert.Equal(t, []string{old, "Later task.", old}, originals)
+}
 
 func TestRetainedUsersSurviveCompactionAndRestoration(t *testing.T) {
 	model := tt.NewMockModel().AddResponse("First answer", 10, 2).AddResponse("Second answer", 20, 2)

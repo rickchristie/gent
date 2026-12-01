@@ -51,6 +51,7 @@ type tableLayoutKey struct {
 	hasItems     bool
 	hasContent   bool
 	hasSources   bool
+	optional     string
 }
 
 type tableLiteralMemory struct {
@@ -119,10 +120,10 @@ func (encoder *valueEncoder) marshalDocument(value encodingValue) ([]byte, error
 	}
 	builder.selectShared(root)
 	builder.assignShared()
-	return builder.document(root)
+	return builder.document(root, encoder.texts)
 }
 
-func (builder *tableBuilder) document(root int) ([]byte, error) {
+func (builder *tableBuilder) document(root int, texts *runTexts) ([]byte, error) {
 	// Append already validated nodes directly. Passing these buffers through json.Marshal
 	// again would scan and copy the complete saved data at each outer envelope.
 	types, err := json.Marshal(builder.types)
@@ -154,6 +155,9 @@ func (builder *tableBuilder) document(root int) ([]byte, error) {
 	data = append(data, `],"root":`...)
 	data = builder.appendValue(data, root, false)
 	data = append(data, '}')
+	if texts != nil {
+		return builder.registry.contentDocument(data, texts.definitions)
+	}
 	data = builder.registry.compressDocument(data)
 	result := make([]byte, 0, v3EnvelopeSize+len(data))
 	result = append(result, v3DocumentPrefix...)
@@ -263,6 +267,13 @@ func (builder *tableBuilder) envelope(value encodingValue) (int, error) {
 
 func (builder *tableBuilder) fields(name string, values map[string]encodingValue) (int, error) {
 	key := tableLayoutKey{kind: tableFieldsLayout, name: name}
+	// Only this framework record has a v4 extension. Other records keep their fixed v3
+	// layouts without another registry lookup on every encoded occurrence.
+	if name == gentWirePrefix+"ProviderContinuation" {
+		if _, present := values["FileItems"]; present {
+			key.optional = "FileItems"
+		}
+	}
 	id, err := builder.layout(key, func() []tableBuildField {
 		names := make([]string, 0, len(values))
 		for name := range values {

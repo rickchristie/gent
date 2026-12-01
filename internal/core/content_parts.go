@@ -47,6 +47,12 @@ func cloneContentPart(part ContentPart) ContentPart {
 	case *TextContent:
 		copy := *part
 		return &copy
+	case *AttachmentRef:
+		copy := *part
+		return &copy
+	case *runTextRef:
+		copy := *part
+		return &copy
 	case *ImageURLContent:
 		copy := *part
 		return &copy

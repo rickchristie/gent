@@ -24,6 +24,9 @@ type valueDecoder struct {
 	*CodecRegistry
 	status       valueDecodeStatus
 	documentRead bool
+	texts        *runTexts
+	cloning      bool
+	clone        *cloneBatchBases
 	strings      map[savedJSONValue]string
 }
 
@@ -34,8 +37,11 @@ type savedValueCodec interface {
 }
 
 func (decoder *valueDecoder) value(value EncodedValue, depth int) (any, error) {
-	if err := decoder.checkEncodedSize(len(value.Data)); err != nil {
-		return nil, err
+	// Clone already checked the complete component on write, excluding its private metadata.
+	if decoder.clone == nil {
+		if err := decoder.checkEncodedSize(len(value.Data)); err != nil {
+			return nil, err
+		}
 	}
 	data, err := indexSavedJSON(value.Data)
 	if err != nil {
@@ -46,7 +52,7 @@ func (decoder *valueDecoder) value(value EncodedValue, depth int) (any, error) {
 }
 
 func (decoder *valueDecoder) decodedValue(value decodingValue, depth int) (any, error) {
-	if !decoder.documentRead && value.Data.table == nil {
+	if decoder.clone == nil && !decoder.documentRead && value.Data.table == nil {
 		if err := decoder.checkEncodedSize(len(value.Data.bytes())); err != nil {
 			return nil, err
 		}

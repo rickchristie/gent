@@ -100,6 +100,11 @@ func (execCtx *ExecutionContext) GenerateContentStream(
 	if err := execCtx.Context().Err(); err != nil {
 		return nil, err
 	}
+	files := execCtx.attachments(true)
+	dispatch, err := files.request(request)
+	if err != nil {
+		return nil, fmt.Errorf("gent: prepare attachments for model call %q: %w", call.Id, err)
+	}
 	providerCtx, cancel := context.WithCancel(execCtx.Context())
 	providerCtx = modelcontext.WithRecorder(providerCtx, func(evidence map[string]any) error {
 		evidence["model_call_id"] = before.ModelCallId
@@ -111,30 +116,26 @@ func (execCtx *ExecutionContext) GenerateContentStream(
 		cancel()
 		return nil, err
 	}
-	provider, err := model.GenerateContentStream(providerCtx, request)
+	// The before event owns the effective request. Both it and the completed response have
+	// already passed file storage. Publishing the pair must not open those files again.
+	publishResponse := func(response *ModelCallResponse, elapsed time.Duration, cause error) {
+		opts := modelCallEventOptions{modelCallId: before.ModelCallId, streamId: before.StreamId,
+			streamTopicId: before.StreamTopicId, source: before.Source, provider: before.Provider}
+		event := newAfterModelCallEvent(before.Model, request, response, elapsed, cause, opts)
+		execCtx.publishWithEventIteration(event, &before.Iteration)
+	}
+	provider, err := model.GenerateContentStream(providerCtx, dispatch)
 	if err != nil {
 		producerDone()
 		cancel()
-		execCtx.PublishAfterModelCallForIteration(before.Iteration, before.Model, request, nil, 0, err,
-			WithModelCallId(
-				before.ModelCallId,
-			), WithModelStream(
-				before.StreamId,
-				before.StreamTopicId,
-			))
+		publishResponse(nil, 0, err)
 		return nil, errors.Join(err, execCtx.RecordingError())
 	}
 	if provider == nil {
 		producerDone()
 		cancel()
 		err := errors.New("gent: model adapter returned a nil stream")
-		execCtx.PublishAfterModelCallForIteration(before.Iteration, before.Model, request, nil, 0, err,
-			WithModelCallId(
-				before.ModelCallId,
-			), WithModelStream(
-				before.StreamId,
-				before.StreamTopicId,
-			))
+		publishResponse(nil, 0, err)
 		return nil, errors.Join(err, execCtx.RecordingError())
 	}
 	output := newStreamBufferWithClose(func() { cancel(); provider.Close() })
@@ -144,7 +145,15 @@ func (execCtx *ExecutionContext) GenerateContentStream(
 		defer producerDone()
 		defer cancel()
 		var recordingErr error
+		// A native continuation can include files from the dispatched request. Carry only
+		// their descriptors across the response boundary, never the request's read buffer.
+		saved := execCtx.attachments(false)
+		saved.known, saved.lengths = files.known, files.lengths
+		files.read = nil
 		for chunk := range provider.Chunks() {
+			if recordingErr == nil {
+				chunk.Content, _, recordingErr = saved.parts(chunk.Content)
+			}
 			if recordingErr == nil {
 				recordingErr = validateAssistantParts(chunk.Content, true)
 			}
@@ -171,16 +180,16 @@ func (execCtx *ExecutionContext) GenerateContentStream(
 
 		response, providerErr := provider.Response()
 		if response != nil && recordingErr == nil {
-			response, recordingErr = cloneOwned(execCtx.Codecs(), response)
+			response, recordingErr = saved.response(response)
+			if recordingErr == nil {
+				response, recordingErr = cloneOwned(execCtx.Codecs(), response)
+			}
 			if recordingErr == nil {
 				recordingErr = scopeResponseMessages(before, messagePrefix, response)
 			}
 		}
 		if recordingErr == nil {
-			execCtx.PublishAfterModelCallForIteration(before.Iteration, before.Model, request, response,
-				time.Since(started), providerErr, WithModelCallId(before.ModelCallId),
-				WithModelStream(before.StreamId, before.StreamTopicId),
-				WithModelCallSource(before.Source), WithModelProvider(before.Provider))
+			publishResponse(response, time.Since(started), providerErr)
 			recordingErr = execCtx.RecordingError()
 		}
 		if recordingErr != nil {

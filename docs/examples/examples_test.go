@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"io"
@@ -83,7 +84,19 @@ func (fixtureToken) Token(context.Context) (*auth.Token, error) {
 	return &auth.Token{Value: "fixture", Expiry: time.Now().Add(time.Hour)}, nil
 }
 
+// Build the documented adapters with dummy credentials. Never call Gemini or Vertex AI to test a
+// documentation example. Make any unexpected HTTP request fail locally.
 func TestProviderConstruction(t *testing.T) {
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		t.Errorf("unexpected HTTP request during provider construction: %s", r.Method)
+		err := errors.New("provider construction must not use the network")
+		if r.Body != nil {
+			err = errors.Join(err, r.Body.Close())
+		}
+		return nil, err
+	})
 	type input struct {
 		make func(string, string) gent.Model
 	}

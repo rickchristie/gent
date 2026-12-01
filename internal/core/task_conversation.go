@@ -2,7 +2,6 @@ package gent
 
 import (
 	"fmt"
-	"reflect"
 	"sort"
 	"strings"
 )
@@ -36,8 +35,7 @@ func validateTaskConversation(messages []*ModelMessage) error {
 func validateTaskPart(role ChatMessageType, part ContentPart, pending map[string]string,
 	seen map[string]bool,
 ) error {
-	if part == nil || (reflect.ValueOf(part).Kind() == reflect.Pointer &&
-		reflect.ValueOf(part).IsNil()) {
+	if nilContentPart(part) {
 		return fmt.Errorf("content part is nil")
 	}
 	switch part := part.(type) {

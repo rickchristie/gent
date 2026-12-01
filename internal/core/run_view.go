@@ -34,7 +34,7 @@ func (view *RunView) Apply(batch *SaveBatch, codecs *CodecRegistry) (*ApplyState
 		return &ApplyStateResult{Status: ApplyInvalid,
 			Detail: "gent: archive identity or cursor changed outside Apply"}, nil
 	}
-	result, err := state.checkBatch(batch, codecs)
+	batch, result, err := state.readBatch(batch, codecs)
 	if err != nil {
 		return nil, err
 	}

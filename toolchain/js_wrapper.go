@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
-
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/schema"
 	"github.com/rickchristie/gent/toolchain/jsruntime"
 )
@@ -117,6 +117,9 @@ func (w *JsToolChainWrapper) executeCode(execCtx *gent.ExecutionContext, code st
 			}
 		}
 		records, err := w.executeProgramCalls(execCtx, calls, textFormat)
+		if err == nil {
+			records, err = core.ProgramToolResults(execCtx, records)
+		}
 		if err != nil {
 			callErr = err
 		}

@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 )
 
 // StreamOutputConfig configures how streaming output is displayed.
@@ -126,7 +128,13 @@ func createXAIModel(modelName string) (gent.Model, error) {
 		return nil, fmt.Errorf("GENT_TEST_XAI_KEY environment variable not set")
 	}
 
-	return NewXAI(apiKey, modelName), nil
+	client, err := liveclient.New("xai", modelName, "xAI streaming", liveModelTransport)
+	if err != nil {
+		return nil, err
+	}
+	return client.Observe(NewResponses(&ResponsesConfig{Provider: "xai",
+		BaseURL: "https://api.x.ai/v1", APIKey: apiKey, Model: modelName,
+		HTTPClient: &http.Client{Transport: client}})), nil
 }
 
 // RunStreamingBasic tests basic streaming functionality with a simple prompt.
@@ -141,7 +149,7 @@ func RunStreamingBasic(ctx context.Context, w io.Writer, config StreamOutputConf
 		gent.NewModelCallRequest([]*gent.ModelMessage{
 			gent.TextParts(
 				gent.ChatMessageTypeHuman,
-				"Write 3 paragraphs of a creative dark fantasy story",
+				liveclient.Purpose+"\n\nWrite 3 paragraphs of a creative dark fantasy story",
 			),
 		}),
 	)

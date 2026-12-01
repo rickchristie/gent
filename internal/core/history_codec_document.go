@@ -31,6 +31,8 @@ func (decoder *valueDecoder) document(data []byte) (any, error) {
 	switch version {
 	case savedDocumentV3:
 		return decoder.documentV3(object)
+	case 4:
+		return decoder.documentV4(object)
 	default:
 		decoder.status = valueDecodeIncompatible
 		return nil, fmt.Errorf("gent: unsupported saved document version %d", version)

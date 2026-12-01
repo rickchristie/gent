@@ -14,6 +14,7 @@ import (
 type Config struct {
 	ToolChain          ToolChain
 	Recorder           Recorder
+	AttachmentStore    AttachmentStore
 	Codecs             *CodecRegistry
 	Subscribers        []*SubscriberRegistration
 	Hooks              *Hooks

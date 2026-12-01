@@ -5,6 +5,10 @@ Subscribers only observe read-only evidence. Persistent loop changes belong in L
 
 {{example:hooks-model}}
 
+File parts in the request are `*gent.AttachmentRef` values. A text edit performs zero file
+reads. A Hook that needs one file can open it through the application's attachment store.
+Gent resolves files in the effective request when it dispatches the model call.
+
 ## Normalize tool input
 
 This handler uses the `lookupInput` type from the tool's definition:

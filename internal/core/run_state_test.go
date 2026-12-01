@@ -222,6 +222,12 @@ func TestRunViewReconstructsFullArchiveAndOldReceipts(t *testing.T) {
 	var entries []*HistoryEntry
 	var changes []HistoryChange
 	var checkpoint *Checkpoint
+	// This fixture submits the task once. Its later detached checkpoints refer to that text.
+	// Compare the archive against the admitted task that those references must reconstruct.
+	submitted, err := codecs.Encode(NewTask(TextPart("Review the changing plan.")))
+	if !assert.NoError(t, err) {
+		return
+	}
 	var runtime RuntimeState
 	receipts := map[string]string{}
 	for _, data := range batches {
@@ -248,6 +254,7 @@ func TestRunViewReconstructsFullArchiveAndOldReceipts(t *testing.T) {
 	assert.Equal(t, HistorySnapshot{Revision: checkpoint.Revision,
 		Entries: entries, Changes: changes}, view.History)
 	assert.Equal(t, events, view.Activity)
+	checkpoint.Contexts[0].Task = submitted
 	assert.Equal(t, checkpoint, view.Checkpoint)
 	assert.Equal(t, runtime, view.Runtime)
 	assert.Equal(t, receipts, view.Batches)

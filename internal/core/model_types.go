@@ -18,6 +18,9 @@ type ModelMessage struct {
 type ProviderContinuation struct {
 	Provider string
 	Items    []json.RawMessage
+	// FileItems describes native items with external file bodies. ReadItems reconstructs just
+	// this response. Items keeps each original index and uses a nil slot for a referenced item.
+	FileItems map[int]*NativeFileItem `json:"fileItems,omitempty" gent:"optional"`
 }
 
 type ChatMessageType string

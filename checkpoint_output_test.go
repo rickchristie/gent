@@ -12,6 +12,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -46,6 +47,7 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 		t.Run(
 			test.name,
 			func(t *testing.T) {
+				files := tt.Files()
 				store := &contentStore{codecs: gent.NewCodecRegistry(), reached: make(chan struct{}),
 					release: make(chan struct{}), accept: true}
 				if test.input.loseAcknowledgment {
@@ -91,12 +93,13 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 					context.Background(),
 					loop,
 					&gent.Config{
-						Codecs:   store.codecs,
+						AttachmentStore: files, Codecs: store.codecs,
 						Recorder: store,
 						Subscribers: []*gent.SubscriberRegistration{
 							{Subscriber: observer, Delivery: gent.SubscriberLive}},
 					},
 				)
+				savedParts := []gent.ContentPart{tt.FileRef(execCtx.RunId(), "image/png", imageFile.Bytes())}
 				done := make(chan execution, 1)
 				go func() {
 					value, result, err := runner.NewTurn(execCtx,
@@ -107,7 +110,7 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 				preview := checkpointReceive(t, previews)
 				assert.Equal(
 					t,
-					wantContent,
+					savedParts,
 					gent.AssistantParts(
 						preview.Content,
 						gent.AssistantContentFinalAnswerCandidate,
@@ -123,7 +126,7 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 				completed := checkpointReceive(t, done)
 				assert.ErrorIs(t, completed.err, test.expected.err)
 				wantResult := &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),
-					TerminationReason: gent.TerminationSuccess, Output: wantContent}
+					TerminationReason: gent.TerminationSuccess, Output: savedParts}
 				published := acceptedContent(observer.recorded())
 				if test.expected.published {
 					assert.Equal(t, wantValue, completed.value)
@@ -131,7 +134,7 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 					if assert.Len(t, published, 1) {
 						assert.Equal(
 							t,
-							wantContent,
+							savedParts,
 							gent.AssistantParts(
 								published[0].Content,
 								gent.AssistantContentFinalAnswer,
@@ -147,7 +150,7 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 					t,
 					loop,
 					&gent.Config{
-						Codecs: store.codecs,
+						Codecs: store.codecs, AttachmentStore: files,
 					},
 					store.runStateSnapshot,
 				)

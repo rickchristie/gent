@@ -2,7 +2,6 @@ package gent
 
 import (
 	"encoding/json"
-	"reflect"
 	"strconv"
 )
 
@@ -11,7 +10,7 @@ import (
 // compression must not allow larger live queues. Component codec and expansion checks still run.
 func (registry *CodecRegistry) uncompressedSize(value any) (int, error) {
 	encoder := newValueEncoder(registry)
-	encoded, err := encoder.encode(reflect.ValueOf(value), 0)
+	encoded, err := encoder.documentValue(value)
 	if err != nil {
 		return 0, err
 	}
@@ -28,7 +27,18 @@ func (registry *CodecRegistry) uncompressedSize(value any) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	size := v3EnvelopeSize + builder.dataSize(root, len(types))
+	bodySize := builder.dataSize(root, len(types))
+	if encoder.texts != nil {
+		defs, err := json.Marshal(encoder.texts.definitions)
+		if err != nil {
+			return 0, err
+		}
+		bodySize, err = registry.contentBodySize(bodySize, len(defs))
+		if err != nil {
+			return 0, err
+		}
+	}
+	size := v3EnvelopeSize + bodySize
 	return size, registry.checkEncodedSize(size)
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/schema"
 	"github.com/stretchr/testify/assert"
@@ -232,7 +233,7 @@ func TestOutputCorrectionSurvivesCompactionAndRestore(t *testing.T) {
 						gent.TextParts(gent.ChatMessageTypeHuman, "Answer now."),
 					}}
 				model := &contentModel{replies: correctionReplies("bad", "wrong", "ok")}
-				config := &gent.Config{Codecs: store.codecs, Recorder: store,
+				config := &gent.Config{Codecs: store.codecs, Recorder: store, AttachmentStore: tt.Files(),
 					CompactionTrigger: alwaysCompact{}, CompactionStrategy: discardHistory{}}
 				agent := react.NewWithOutput(model, correctionOutput())
 				runner, execCtx := newTestExecution(t, worker, agent, config)

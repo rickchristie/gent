@@ -120,12 +120,39 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 		)
 	}
 	switch value.Type {
+	case textValueTag, textPointerTag:
+		if r.texts == nil && !r.cloning {
+			return reflect.Value{}, errors.New("gent: run text reference outside a v4 document")
+		}
+		var id string
+		if err := tableString(value.Data, &id); err != nil {
+			return reflect.Value{}, err
+		}
+		if !validContentID(id) {
+			return reflect.Value{}, fmt.Errorf("gent: invalid run text ID %q", id)
+		}
+		if r.cloning && r.texts == nil {
+			return reflect.ValueOf(&runTextRef{id: id, pointer: value.Type == textPointerTag}), nil
+		}
+		_, present := r.texts.local[id]
+		if !r.texts.resolving && !present {
+			r.texts.missing = true
+			return reflect.ValueOf(&runTextRef{id: id, pointer: value.Type == textPointerTag}), nil
+		}
+		text, err := r.texts.resolve(id)
+		if value.Type == textPointerTag {
+			return reflect.ValueOf(&TextContent{Text: text}), err
+		}
+		return reflect.ValueOf(TextContent{Text: text}), err
 	case "bytes":
 		data, err := r.decodeBytes(value.Data.bytes())
 		return reflect.ValueOf(data), err
 	case "encoded-value":
 		var saved EncodedValue
 		err := json.Unmarshal(value.Data.bytes(), &saved)
+		if err == nil && r.texts != nil {
+			saved, err = r.texts.component(saved, r.CodecRegistry)
+		}
 		return reflect.ValueOf(saved), err
 	case "raw-json-bytes":
 		var data []byte
@@ -205,12 +232,18 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 	if err != nil {
 		return reflect.Value{}, err
 	}
+	if r.clone != nil && registration.typ == reflect.TypeFor[SaveBatch]() {
+		if err := r.clone.restore(result.Addr().Interface().(*SaveBatch), fields); err != nil {
+			return reflect.Value{}, err
+		}
+	}
 	for name, field := range fields {
 		target := result.FieldByName(name)
 		if !target.IsValid() || !target.CanSet() {
 			continue
 		}
-		if field.DeclaredType != r.declaredFieldType(target.Type()) {
+		if field.DeclaredType != r.declaredFieldType(target.Type()) &&
+			field.DeclaredType != r.fieldTypeName(target.Type(), true) {
 			r.status = valueDecodeIncompatible
 			return reflect.Value{}, fmt.Errorf("gent: changed declared type for %s.%s", value.Type, name)
 		}
@@ -396,6 +429,13 @@ func (r *valueDecoder) decodeContainer(value decodingValue, depth int,
 // Named types retain identity while their exported fields can evolve. Container declarations
 // remain exact. In particular, replacing string with any must not pass by assignability alone.
 func (r *CodecRegistry) declaredFieldType(t reflect.Type) string {
+	return r.fieldTypeName(t, false)
+}
+
+func (r *CodecRegistry) fieldTypeName(t reflect.Type, historicalRawJSON bool) string {
+	if historicalRawJSON && t == reflect.TypeFor[json.RawMessage]() {
+		return rawJSONAliasV3
+	}
 	if registration, ok := r.lookupType(t); ok && t.Name() != "" {
 		return registration.id
 	}
@@ -406,13 +446,14 @@ func (r *CodecRegistry) declaredFieldType(t reflect.Type) string {
 	case reflect.Struct:
 		return "struct"
 	case reflect.Pointer:
-		return "*" + r.declaredFieldType(t.Elem())
+		return "*" + r.fieldTypeName(t.Elem(), historicalRawJSON)
 	case reflect.Slice:
-		return "[]" + r.declaredFieldType(t.Elem())
+		return "[]" + r.fieldTypeName(t.Elem(), historicalRawJSON)
 	case reflect.Array:
-		return fmt.Sprintf("[%d]%s", t.Len(), r.declaredFieldType(t.Elem()))
+		return fmt.Sprintf("[%d]%s", t.Len(), r.fieldTypeName(t.Elem(), historicalRawJSON))
 	case reflect.Map:
-		return "map[" + r.declaredFieldType(t.Key()) + "]" + r.declaredFieldType(t.Elem())
+		return "map[" + r.fieldTypeName(t.Key(), historicalRawJSON) + "]" +
+			r.fieldTypeName(t.Elem(), historicalRawJSON)
 	default:
 		return t.String()
 	}

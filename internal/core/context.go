@@ -802,7 +802,22 @@ func (execCtx *ExecutionContext) PublishBeforeModelCall(
 		StreamId:      options.streamId,
 		StreamTopicId: options.streamTopicId,
 	}
-	execCtx.publish(event)
+	// Hooks can inspect and replace individual files. Give them references before any model
+	// read, and store files added by a Hook before the effective request reaches observers.
+	files := execCtx.attachments(false)
+	var err error
+	event.Request, err = files.request(request)
+	if err != nil {
+		execCtx.stopRecording(err)
+		return event
+	}
+	execCtx.publishConfigured(event, nil, func() error {
+		if event.Request == nil {
+			return fmt.Errorf("gent: missing effective model request")
+		}
+		event.Request, err = files.request(event.Request)
+		return err
+	})
 	return event
 }
 
@@ -818,7 +833,7 @@ func (execCtx *ExecutionContext) PublishAfterModelCall(
 ) *AfterModelCallEvent {
 	options := applyModelCallEventOptions(opts)
 	event := newAfterModelCallEvent(model, request, response, duration, err, options)
-	execCtx.publish(event)
+	execCtx.publishModelResponse(event, nil)
 	return event
 }
 
@@ -836,8 +851,24 @@ func (execCtx *ExecutionContext) PublishAfterModelCallForIteration(
 ) *AfterModelCallEvent {
 	options := applyModelCallEventOptions(opts)
 	event := newAfterModelCallEvent(model, request, response, duration, err, options)
-	execCtx.publishWithEventIteration(event, &iteration)
+	execCtx.publishModelResponse(event, &iteration)
 	return event
+}
+
+func (execCtx *ExecutionContext) publishModelResponse(event *AfterModelCallEvent, iteration *int) {
+	files := execCtx.attachments(false)
+	var err error
+	if event.Request != nil {
+		event.Request, err = files.request(event.Request)
+	}
+	if err == nil && event.Response != nil {
+		event.Response, err = files.response(event.Response)
+	}
+	if err != nil {
+		execCtx.stopRecording(err)
+		return
+	}
+	execCtx.publishWithEventIteration(event, iteration)
 }
 
 func newAfterModelCallEvent(

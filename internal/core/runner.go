@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"time"
 )
 
@@ -97,7 +96,7 @@ func (runner *Runner[T]) NewTurn(
 			panic(failure)
 		}
 	}()
-	owned, err := prepareTask(execCtx.Codecs(), task)
+	owned, err := execCtx.prepareTask(task)
 	if err != nil {
 		return value, nil, fmt.Errorf("gent: validate NewTurn input for run %q: %w", execCtx.RunId(), err)
 	}
@@ -169,29 +168,23 @@ func (runner *Runner[T]) GetLastTurnResult(execCtx *ExecutionContext) (
 	if outcome == nil {
 		return value, nil, nil
 	}
-	value, err = runner.outcomeValue(execCtx.Codecs(), outcome)
+	value, err = runner.outcomeValue(execCtx, outcome, false)
 	if err != nil {
 		return value, nil, err
 	}
 	return value, outcome.Result, nil
 }
 
-func (runner *Runner[T]) outcomeValue(codecs *CodecRegistry, outcome *SavedOutcome) (T, error) {
+func (runner *Runner[T]) outcomeValue(
+	execCtx *ExecutionContext, outcome *SavedOutcome, inspect bool,
+) (T, error) {
 	var zero T
 	if outcome.Result.TerminationReason != TerminationSuccess {
 		return zero, nil
 	}
-	decoded, err := codecs.Decode(*outcome.Value)
+	value, err := readOutput[T](execCtx, *outcome.Value, inspect)
 	if err != nil {
 		return zero, fmt.Errorf("gent: read accepted output for turn %q: %w", outcome.Result.TurnId, err)
-	}
-	if decoded == nil && reflect.TypeFor[T]().Kind() == reflect.Interface {
-		return zero, nil
-	}
-	value, ok := decoded.(T)
-	if !ok {
-		return zero, fmt.Errorf("gent: saved output for turn %q is %T; Runner requires %v",
-			outcome.Result.TurnId, decoded, reflect.TypeFor[T]())
 	}
 	return value, nil
 }
@@ -244,6 +237,13 @@ func (runner *Runner[T]) execute(execCtx *ExecutionContext) (T, *ExecutionResult
 			return zero, nil, fmt.Errorf("gent: Loop.Next %T returned nil in run %q turn %q",
 				runner.loop, execCtx.RunId(), execCtx.TurnId())
 		}
+		// The caller can receive the typed output already produced by the loop. Save the
+		// referenced form for future reads without opening the same file again at completion.
+		produced := step.Value
+		step, err = execCtx.saveStepFiles(step)
+		if err != nil {
+			return zero, nil, fmt.Errorf("gent: save output files for turn %q: %w", execCtx.TurnId(), err)
+		}
 		execCtx.PublishAfterIteration(step, time.Since(started))
 		// A pause after Next must resume at the next iteration, not enter the completed call
 		// again with an already consumed allowance. Save this position with the pause itself.
@@ -256,7 +256,7 @@ func (runner *Runner[T]) execute(execCtx *ExecutionContext) (T, *ExecutionResult
 			return zero, result, err
 		}
 		if step.Action == LATerminate {
-			return runner.finish(execCtx, step)
+			return runner.finish(execCtx, step, produced)
 		}
 		if step.Action != LAContinue {
 			return zero, nil, fmt.Errorf("gent: Loop.Next returned unknown action %q", step.Action)
@@ -267,7 +267,9 @@ func (runner *Runner[T]) execute(execCtx *ExecutionContext) (T, *ExecutionResult
 	}
 }
 
-func (runner *Runner[T]) finish(execCtx *ExecutionContext, step *AgentLoopResult) (
+func (runner *Runner[T]) finish(execCtx *ExecutionContext, step *AgentLoopResult,
+	produced *EncodedValue,
+) (
 	T, *ExecutionResult, error,
 ) {
 	var zero T
@@ -290,8 +292,8 @@ func (runner *Runner[T]) finish(execCtx *ExecutionContext, step *AgentLoopResult
 	default:
 		return zero, nil, fmt.Errorf("gent: invalid terminal loop reason %q", step.TerminationReason)
 	}
-	outcome := &SavedOutcome{Value: execCtx.acceptedValue, Result: execCtx.result}
-	value, err := runner.outcomeValue(execCtx.Codecs(), outcome)
+	outcome := &SavedOutcome{Value: produced, Result: execCtx.result}
+	value, err := runner.outcomeValue(execCtx, outcome, false)
 	if err != nil {
 		return zero, nil, err
 	}

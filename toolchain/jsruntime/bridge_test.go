@@ -263,6 +263,19 @@ func TestBridgeByteForwarding(t *testing.T) {
 	}
 }
 
+func TestInterruptedProgramOmitsReferencedFiles(t *testing.T) {
+	ref := &gent.AttachmentRef{RunId: "run", Id: "file", MIMEType: "application/pdf", SizeBytes: 42}
+	parts := []gent.ContentPart{gent.TextPart("Saved."), gent.CachedContent{ContentPart: ref}}
+	record := bridgeRecord(t, gent.ToolResponseExecution, &gent.ToolExecutionResponse{
+		Status: gent.ToolExecuted}, nil, parts)
+	// A restored program has no live selections. Keep the original reply for the archive.
+	got := ProgramParts([]*gent.ToolCallRecord{record}, gent.SteeringMessages{
+		PTCBytesOmitted: "File omitted."}, nil)
+	assert.Equal(t, []gent.ContentPart{gent.TextPart("Tool lookup (call provider):"),
+		parts[0], gent.TextPart("File omitted. MIME type: application/pdf.")}, got)
+	assert.Equal(t, parts, record.Response().Parts())
+}
+
 func TestBridgeParallelOrderAndPrivateFailure(t *testing.T) {
 	rt := New(DefaultConfig())
 	RegisterToolBridge(rt, func(calls []*gent.ModelToolCallRequest) ([]*gent.ToolCallRecord, error) {

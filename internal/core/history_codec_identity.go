@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+// Go 1.27 can define json.RawMessage as an alias of jsontext.Value. Both names occurred in
+// released v3 files. The saved name belongs to Gent and must survive a Go toolchain upgrade.
+const rawJSONWireName = "encoding/json/RawMessage"
+const rawJSONAliasV3 = "encoding/json/jsontext/Value"
+
 // These names describe values or types without a registry binding. Reject them before changing
 // either map: a collision can make accepted state unreadable or change an unrelated container's
 // type. Reserve the full derived-type prefixes, including names with incomplete syntax. Keep this
@@ -21,9 +26,19 @@ func reservedCodecName(id string) bool {
 // Framework wire names belong to the public API. Moving its implementation must not expose an
 // internal package path or change the meaning of saved type identities.
 func valueTypeId(typ reflect.Type) string {
-	path := typ.PkgPath()
-	if path == "github.com/rickchristie/gent/internal/core" {
-		path = "github.com/rickchristie/gent"
+	if id, ok := builtinWireNames[typ]; ok {
+		return id
 	}
-	return path + "/" + typ.Name()
+	// These types have stable field declarations but use special value representations.
+	switch typ {
+	case reflect.TypeFor[ContentPart]():
+		return gentWirePrefix + "ContentPart"
+	case reflect.TypeFor[SavedError]():
+		return gentWirePrefix + "SavedError"
+	}
+	// Preserve the v3 default for an additional type registered from the core package.
+	if typ.PkgPath() == "github.com/rickchristie/gent/internal/core" {
+		return gentWirePrefix + typ.Name()
+	}
+	return typ.PkgPath() + "/" + typ.Name()
 }

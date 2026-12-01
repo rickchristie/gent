@@ -130,7 +130,7 @@ func TestCheckpointErrorRepresentation(t *testing.T) {
 				execCtx.Release()
 				compressed := false
 				for _, data := range recorder.batches {
-					compressed = v3Compressed(t, data) || compressed
+					compressed = documentCompressed(t, data, 4) || compressed
 				}
 				assert.Equal(t, compression == CodecCompressionSnappy, compressed)
 				for _, path := range []string{"full batches", "RunStateSnapshot plus tail",

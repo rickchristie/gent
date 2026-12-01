@@ -6,13 +6,17 @@ import (
 	"time"
 )
 
-func prepareTask(codecs *CodecRegistry, task *Task) (*Task, error) {
+func (execCtx *ExecutionContext) prepareTask(task *Task) (*Task, error) {
 	if err := validateTask(task); err != nil {
 		return nil, err
 	}
 	// Input freezing is required: callers can keep their task after NewTurn returns. The saved
 	// instructions and history must not change when those caller-owned values change later.
-	return cloneOwned(codecs, task)
+	saved, err := execCtx.attachments(false).task(task)
+	if err != nil {
+		return nil, err
+	}
+	return cloneOwned(execCtx.Codecs(), saved)
 }
 
 func validateTask(task *Task) error {
@@ -87,6 +91,7 @@ func (execCtx *ExecutionContext) admitTurn(task *Task) error {
 	execCtx.currentToolPlan, execCtx.boundToolPlans = nil, nil
 	execCtx.run.mu.Unlock()
 	execCtx.modelReplay = modelReplay{}
+	execCtx.run.files.setTask(task)
 	if err := execCtx.appendTaskRecords(task.Messages); err != nil {
 		return err
 	}
@@ -95,7 +100,8 @@ func (execCtx *ExecutionContext) admitTurn(task *Task) error {
 }
 
 // Instructions returns the accepted effective system prefix. This slice and all reachable
-// values are read-only. A later NewTurn can replace the prefix; compaction cannot change it.
+// values are read-only. A later NewTurn can replace the prefix. Reading it opens no attachments.
+// Compaction preserves the prefix.
 func (execCtx *ExecutionContext) Instructions() []*ModelMessage {
 	execCtx.mu.RLock()
 	defer execCtx.mu.RUnlock()

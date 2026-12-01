@@ -29,6 +29,11 @@ Create the execution context and call NewTurn as shown in [Hello World](/start/h
 The configured recorder receives saves from NewTurn and Continue, including the accepted task and
 completed answer. Keep it on the Config used for [restoration](/storage/restore/) too.
 
+The first batch defines the submitted prompt. Later batches can refer to text already present
+at their accepted cursor. Each batch can be decoded and its receipt checked on its own. Apply it
+to the matching RunState or RunView to read the earlier content. A RunStateSnapshot includes all
+text needed to resume. File contents stay in the attachment store throughout replay.
+
 ## Accept a retry
 
 `BatchId` identifies the exact batch contents. It is not an ordinal. An identical accepted retry

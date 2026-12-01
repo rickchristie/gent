@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {startLocalBrowserNetwork} from '../../../scripts/test-browser-network.mjs';
+import {startGeminiFixture} from './gemini-browser-fixture.mjs';
 import {execFileSync, spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -21,14 +23,17 @@ const binary = join(folder, 'chat');
 const shots = process.env.CHAT_TEST_OUTPUT_DIR ||
   fileURLToPath(new URL('../screenshots/', import.meta.url));
 await mkdir(shots, {recursive: true});
-const provider = process.env.CHAT_TEST_PROVIDER || 'demo';
+const provider = (process.env.CHAT_TEST_PROVIDER || 'demo').toLowerCase();
 const live = provider !== 'demo';
-let child, browser, currentURL, currentRunId;
+let child, browser, currentURL, currentRunId, geminiFixture, network;
 let logs = '';
 const errors = [];
 
 async function start() {
-  child = spawn(binary, ['-addr', '127.0.0.1:0', '-provider', provider], {env: process.env});
+  child = spawn(binary, ['-addr', '127.0.0.1:0', '-provider', provider], {
+    env: {...process.env, ...geminiFixture?.environment,
+      CHAT_LIVE_TEST_NAME: live ? `chat/browser/${provider}` : ''},
+  });
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Server start timeout: ${logs}`)), 15000);
     child.stderr.on('data', chunk => {
@@ -54,9 +59,13 @@ try {
   execFileSync('go', ['build', '-o', binary, '.'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)), env: process.env,
   });
+  // Gemini is always a test-owned local server, including when the caller exports a real key.
+  if (provider === 'gemini') geminiFixture = await startGeminiFixture();
   const url = await start();
   currentURL = url;
-  browser = await chromium.launch({headless: true, args: ['--no-sandbox'],
+  // Only the Go test harness can select an eligible live provider. The browser uses local HTTP.
+  network = await startLocalBrowserNetwork();
+  browser = await chromium.launch({headless: true, proxy: network.proxy, args: ['--no-sandbox'],
     executablePath: process.env.CHROME_PATH || '/opt/google/chrome/chrome'});
   const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
   page.on('pageerror', error => errors.push(error.message));
@@ -404,10 +413,12 @@ try {
   await page.locator('#prompt').press('L');
   await expect(page.locator('#prompt')).toHaveValue('Line one\nL');
   await page.goto('about:blank');
+  await geminiFixture?.verify(shots);
   assert.deepEqual(errors, []);
   await checkChatTranscript(browser, url, expect, shots, errors);
   if (!live) await checkConversations(page, url, expect, shots);
   await page.goto('about:blank');
+  await geminiFixture?.verify(shots);
   assert.deepEqual(errors, []);
   await stop();
   const fresh = await start();
@@ -448,8 +459,10 @@ try {
     assert.notEqual(new URL(page.url()).searchParams.get('run'), runId);
     await expect(page.locator('.message.user')).toHaveText('Keep this draft after restart.');
   }
+  await geminiFixture?.verify(shots);
   assert.deepEqual(errors, []);
-  console.log(`PASS ${provider}: shared scenarios, streaming text, nested tool groups, ` +
+  const label = geminiFixture ? 'Gemini local fixture' : provider;
+  console.log(`PASS ${label}: shared scenarios, streaming text, nested tool groups, ` +
     (!live ? 'chat history, background work, reset, draft retention, ' : '') +
     'retained input, ' +
     'both replay paths, chronology, full-screen control, working indicator, ' +
@@ -483,8 +496,13 @@ try {
   console.error('Server log', logs);
   throw error;
 } finally {
-  await browser?.close();
+  try {
+    await browser?.close();
+  } finally {
+    await network?.close();
+  }
   await stop();
+  await geminiFixture?.close(shots);
   await rm(folder, {recursive: true, force: true});
   if (errors.length) console.error(errors);
 }

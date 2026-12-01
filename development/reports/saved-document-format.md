@@ -3,6 +3,67 @@
 Storage v3 is the permanent compatibility baseline approved on 2026-11-24. It keeps the type
 tables, record layouts, shared values, and lossless compression from the development formats.
 
+## Run documents in v4
+
+The v4 writer uses the same permanent version discriminator. Its `data` is an object with
+`texts` and `tables`, or the Snappy encoding of that object. The integrity digest covers
+`gent-saved-document:4`, a newline, and the exact JSON bytes of `data`. Each text definition is
+keyed by the SHA-256 of its UTF-8 bytes. Equal bodies share a definition. Every occurrence keeps
+its role, order, and source. Both native and structured content keep their concrete types.
+
+A batch receipt covers its typed fields and its local definitions. A later batch can use text
+already retained at the preceding accepted cursor. Checking its receipt uses only the batch.
+Applying it resolves the references from that prefix before changing accepted state. A complete
+RunView and a RunStateSnapshot each supply their own text. If execution has discarded a body,
+a later turn that supplies it again can define it again. Compaction never removes archive history.
+
+File bytes have a separate lifetime. The run stores a descriptor scoped to its RunId. A read
+for a model request or a typed byte result checks the size and digest. Diagnostic reads and
+replay need no file service. Reading one native response reconstructs its original JSON bytes,
+including whitespace and escapes, and opens only files for that response.
+
+V3 documents, original receipts, and inline files retain their historical behavior. Framework
+type names are fixed independently of Go package paths. The reader accepts both historical
+declarations of `json.RawMessage`, including inside a field or container. Application registrations
+continue to own their names. The following sections describe the v3 format retained by the reader.
+
+### Four-file measurement
+
+One mock-provider turn received a text prompt, three images, and a PDF in order. The four
+original files totaled 3,555,362 bytes. Both writers used their default compression policy.
+
+| Stored bytes | v0.10.1, storage v3 | Storage v4 |
+| --- | ---: | ---: |
+| Three complete batches | 23,756,832 | 23,115 |
+| Optional terminal RunStateSnapshot | 9,499,323 | 7,493 |
+| Separate file objects | 0 | 3,555,362 |
+
+Counting the file objects once, the three batches and files used 3,578,477 bytes, 84.9% less
+than the v3 batches. Each model request still carried all four original files. This measurement
+counts stored bytes for this input. It excludes database indexes and provider transport overhead.
+
+### Codec time and allocations
+
+The existing three-turn document benchmark also measures encoding and decoding. The table gives
+the median of three alternating runs of v0.10.1 and v4 on Go 1.24.10, an AMD Ryzen 7 5800HS,
+with `GOMAXPROCS=2` and a 200 ms benchmark interval. Time is elapsed milliseconds per operation.
+Allocated bytes include temporary values. These operations exclude attachment-store I/O.
+
+| Input | Document | Operation | v3 ms | v4 ms | v3 allocated bytes | v4 allocated bytes |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Media | RunStateSnapshot | Encode | 6.39 | 1.83 | 1,546,927 | 309,006 |
+| Media | RunStateSnapshot | Decode | 12.37 | 2.64 | 1,680,195 | 563,487 |
+| Media | RunView | Encode | 13.64 | 6.56 | 2,836,644 | 1,355,764 |
+| Media | RunView | Decode | 35.22 | 7.66 | 4,819,958 | 1,497,666 |
+| Text | RunStateSnapshot | Encode | 1.55 | 1.68 | 303,702 | 336,721 |
+| Text | RunStateSnapshot | Decode | 2.27 | 2.47 | 566,838 | 572,093 |
+| Text | RunView | Encode | 6.00 | 6.48 | 1,316,106 | 1,405,901 |
+| Text | RunView | Decode | 7.41 | 6.94 | 1,510,595 | 1,494,017 |
+
+In the text case the complete RunStateSnapshot grew from 6,573 to 6,861 bytes. The RunView
+grew from 10,969 to 11,301 bytes. The v4 dictionary and its IDs have a storage cost. Its
+cross-batch saving applies when later batches can refer to text already present in the run.
+
 ## Storage boundary
 
 `CodecRegistry.Marshal` writes a versioned JSON document for SaveBatch, RunView, or a registered

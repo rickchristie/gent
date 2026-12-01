@@ -128,20 +128,21 @@ func (b *PartsBuilder) Build() ([]ContentPart, error) {
 	return b.parts, nil
 }
 
+func nilContentPart(part ContentPart) bool {
+	value := reflect.ValueOf(part)
+	return !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil()
+}
+
 // ValidateContentParts rejects native call traffic inside tool content. Cached content retains
 // the same restriction. This checks the framework contract, not the author's output schema.
 func ValidateContentParts(parts []ContentPart) error {
 	for i, part := range parts {
-		if part == nil {
-			return fmt.Errorf("gent: part %d is nil", i)
-		}
-		value := reflect.ValueOf(part)
-		if value.Kind() == reflect.Pointer && value.IsNil() {
+		if nilContentPart(part) {
 			return fmt.Errorf("gent: part %d is nil", i)
 		}
 		switch p := part.(type) {
 		case TextContent, *TextContent, ImageURLContent, *ImageURLContent,
-			BinaryContent, *BinaryContent, DataContent, *DataContent:
+			BinaryContent, *BinaryContent, *AttachmentRef, *runTextRef, DataContent, *DataContent:
 		case CachedContent:
 			if err := ValidateContentParts([]ContentPart{p.ContentPart}); err != nil {
 				return err

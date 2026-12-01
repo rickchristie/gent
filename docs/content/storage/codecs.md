@@ -63,6 +63,10 @@ Subscriber payloads equal to their accepted archive values. JSON methods keep pr
 methods. Ordinary immutable scalars still use cheap direct copies.
 See [Restore and Continue](/storage/restore/) for the Ready, Invalid, and Incompatible branches.
 
+Cloning a `SaveBatch` keeps its original receipt, including when it is an element of a map or
+slice. The copy owns its mutable events. If the original batch refers to text in an earlier
+batch, apply the copy to the same accepted prefix to read that text.
+
 Distinct pointer keys can contain equal values. Gent keeps every map entry and uses saved keys and
 values to define a stable order. It does not use pointer addresses. The same data must produce the
 same batch receipt before and after loading, including keys inside structs, arrays, or interfaces.
@@ -110,10 +114,11 @@ See [Execution control and failures](/run/control/).
 Use `Marshal` and `Unmarshal` for SaveBatch and RunView. For a RunStateSnapshot, call
 `MarshalRunState` or `UnmarshalRunState`. Each JSON document contains its format version, integrity
 digest, type names, record layouts, and values. Repeated typed values can use references inside
-that same document.
-Loading does not need a dictionary from another file or process. Large documents use lossless Snappy
+that same document. A v4 batch can also refer to a text body in its accepted prefix. Apply it
+to the matching RunState or RunView. A complete RunView or RunStateSnapshot defines its own text.
+Loading any of these documents performs zero attachment reads. Large documents use lossless Snappy
 compression when the final JSON is at least one eighth smaller. Documents below 8 KiB and documents
-without that saving keep plain tables. The v3 reader accepts both representations.
+without that saving keep plain tables. Both run document readers accept plain and compressed data.
 
 For directly readable tables, create the registry with
 `gent.WithCodecCompression(gent.CodecCompressionNone)`. Compression is a storage choice. It does not
@@ -138,8 +143,11 @@ Every later Gent release must read those batches, RunStateSnapshots, and archive
 accepted state with your usual calls. Use Continue for an unfinished task or NewTurn after a
 completed turn. You can append new batches to the same run. Existing receipts stay valid.
 
-Every document has a top-level integer `formatVersion`. V3 stores plain tables as an object or a
-Snappy block as a base64 string in `data`. The run schema and component versions are independent.
+Every document has a top-level integer `formatVersion`. The v4 writer adds run text definitions
+and file references. V3 stores inline content. Its reader preserves the original receipts and
+can use historical files without a new store. A new task that supplies file bytes needs a store.
+Standalone component documents retain their v3 representation. The run schema and component
+versions are independent.
 Gent reads its old types and representations. Your application supplies compatible readers for its
 own custom data and the recovery binding for any unfinished tool operation. A provider can still
 decline a new request that uses expired provider context.

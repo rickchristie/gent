@@ -9,6 +9,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -113,6 +114,9 @@ func modelTestConfig[T any](t testing.TB, loop gent.Loop[T], config *gent.Config
 		if !assert.NoError(t, config.ToolChain.RegisterCodecs(config.Codecs)) {
 			t.FailNow()
 		}
+	}
+	if config.AttachmentStore == nil {
+		config.AttachmentStore = tt.Files()
 	}
 	if config.Recorder == nil {
 		config.Recorder = &modelTestStore{codecs: config.Codecs}

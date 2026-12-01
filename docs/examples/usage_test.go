@@ -8,6 +8,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -346,7 +347,7 @@ func TestTaskSubmissionExamples(t *testing.T) {
 
 func TestContentSubmissionExample(t *testing.T) {
 	model := &scriptModel{Answer: "Ready."}
-	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{})
+	runner := mediaRunner(model, tt.Files())
 	execCtx, err := runner.NewExecutionContext(context.Background(), "parts")
 	if !assert.NoError(t, err) {
 		return
@@ -356,6 +357,7 @@ func TestContentSubmissionExample(t *testing.T) {
 	if !assert.NoError(t, err) {
 		return
 	}
+	parts = append(parts, gent.PDFPart([]byte("%PDF-sample")))
 	answer, result, err := submitParts(runner, execCtx, parts)
 	assert.NoError(t, err)
 	assert.Equal(t, "Ready.", answer)

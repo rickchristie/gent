@@ -28,3 +28,13 @@ outside the archive guarantee. Loading the archive must not run models, tools, o
 See [Save batches](/storage/save-batches/) for accepted savepoints and
 [Restore and Continue](/storage/restore/) for recovery. For related contracts, see
 [Compaction](/run/compaction/) and [Ownership and concurrency](/operate/ownership/).
+## Inspect provider files
+
+Original prompts and effective requests expose ordered text and attachment references. Replaying
+a batch, opening a RunView, or reading an event performs zero file reads. For one preview, open
+the selected descriptor with the run's attachment store.
+
+To inspect the original native JSON for one model response, select its
+`choice.Continuation` and call `items, err := choice.Continuation.ReadItems(ctx, files)`.
+Handle the returned error. A response with inline native items performs zero file reads.
+A response with referenced files reads only its own items and preserves their exact bytes.

@@ -146,6 +146,20 @@ Apply these constraints in priority order:
 1. Ensure reliable repeated use. Prevent race conditions, data races, and memory leaks.
 2. Minimize CPU and memory use without reducing reliability or performance.
 3. Prevent unnecessary work and delay. Maintain good performance.
+
+## Constraints for automated tests
+
+**CRITICAL: Never call live Google provider APIs or use real Gemini keys in Gent tests.**
+This includes the Gemini Developer API, Vertex AI, and Google authentication or token endpoints.
+Google suspended the Gent Cloud project. Further test traffic could put the maintainer's personal
+Google account or project at risk of another suspension or a ban. Google has not identified the
+request that triggered the suspension.
+
+Apply this rule to local tests, CI, release gates, examples, and browser tests. Use synthetic keys
+and tokens with an in-memory transport or an HTTP mock started by the test. Keep each HTTP request
+and redirect on that mock. Never use personal credentials, Application Default Credentials from the
+host, another project, or a model gateway for Google tests. Environment settings and require-all
+mode must never enable them. See the [Google provider test policy][google-test-policy].
 </critical_constraints>
 
 <codebase_architecture>
@@ -293,13 +307,18 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
   Root `./...` does not test those modules. See `development/releasing.md` for the release gate.
 
 **Release Verification**
-- Before releasing a version, run all required tests, including live tests for configured providers.
-- Load the configured API keys so live tests make real provider calls and use tokens or credits.
-  Fixture tests and skipped live tests do not verify provider behavior.
+
+- Report Gemini and Vertex AI as fixture-tested. Follow the
+  [constraints for automated tests](#constraints-for-automated-tests).
+- Before a release, run all required tests, including live tests for eligible configured providers.
+- Load keys only for eligible live providers. These tests make real calls and use tokens or
+  credits. Report remote results separately from fixture results.
 - Investigate each failure and fix its root cause. Do not weaken assertions or skip failing tests
   to obtain a pass. Run the affected checks again, then complete the required full suites.
 - Release only after all checks in the agreed release scope pass. Report missing configuration or
   unavailable providers before treating the release gate as complete.
+
+[google-test-policy]: development/releasing.md#google-provider-test-policy
 
 **Testing Stats & Limits**
 - Whenever we create new stats (`*ExecutionStats`), we need to create tests on:

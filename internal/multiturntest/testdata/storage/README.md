@@ -28,3 +28,25 @@ A fresh Runner recovered it, compacted history, paused, and later finished the s
 The tests load these bytes with fresh registries, verify historical receipts and recovery behavior,
 and execute with current code. Check the saved logical state and effects. A future writer can use
 different output bytes. To inspect the files, use `unzip -l v3.zip` and `unzip -p v3.zip NAME`.
+
+### Native JSON and mixed-format recovery
+
+`v3-native-go124.json` and `v3-native-go127.json` contain the same native response saved with
+v0.10.1. Go 1.24.10 and Go 1.27.3 gave its JSON field different declared type names.
+`v3-go124.zip` and `v3-go127.zip` hold complete turns written by that release on those compilers.
+`v4.zip` records the corresponding turn with the first content-reference writer on Go 1.24.10.
+
+Each ZIP contains a run ID and three triples of batch, RunStateSnapshot, and RunView. A local
+model accepted an imported assistant item with exact JSON bytes and returned a text answer.
+The tests verify the ZIP digests, original receipts, native bytes, each replay path, and execution
+of both Continue and NewTurn. Keep these files unchanged when adding a reader or a new writer.
+
+`v3-wire-identities.json` lists the 123 registered names and 413 exported field declarations
+observed with the v0.10.1 registry. The prefix `@/` expands to `github.com/rickchristie/gent/`.
+The two released toolchains differed only in the name for raw JSON and its declarations in
+`EncodedValue.Data` and `ProviderContinuation.Items`. Use this manifest to verify old names.
+
+`v4-files.zip` also contains a fixed PDF task, typed image output, and native JSON response.
+Only the separate fixture members hold the original files. Read the three saved positions with
+an empty attachment store. Supply only the output image to read the typed answer and the exact
+native response. The PDF must never be opened by these operations.

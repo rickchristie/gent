@@ -82,9 +82,12 @@ func TestSavedDocumentKeepsBatchReceipts(t *testing.T) {
 			}
 			copy := batch
 			copy.BatchId = ""
-			envelope, err := registry.Encode(&copy)
+			encoder := newValueEncoder(registry)
+			encoder.texts = newRunTexts(batch.texts)
+			envelope, err := encoder.encode(reflect.ValueOf(&copy), 0)
 			assert.NoError(t, err)
-			canonical, err := json.Marshal(envelope)
+			canonical, err := json.Marshal(map[string]any{"Batch": envelope,
+				"Texts": encoder.texts.definitions})
 			assert.NoError(t, err)
 			digest := sha256.Sum256(canonical)
 			assert.Equal(t, hex.EncodeToString(digest[:]), batch.BatchId)
@@ -164,21 +167,22 @@ func TestRunStateDocumentLoadResults(t *testing.T) {
 		expected expected
 	}
 	cases := []testCase{
-		{"unsupported format", input{func(value *savedDocument) { value.FormatVersion = 4 }},
+		{"unsupported format", input{func(value *savedDocument) { value.FormatVersion = 5 }},
 			expected{result: &RunStateLoadResult{Status: RunStateIncompatible,
-				Detail: "gent: unsupported saved document version 4"}}},
+				Detail: "gent: unsupported saved document version 5"}}},
 		{"changed table", input{func(value *savedDocument) {
 			value.Data = bytes.Replace(value.Data, []byte(`"run:document"`), []byte(`"run:changed"`), 1)
 		}}, expected{result: &RunStateLoadResult{Status: RunStateInvalid,
 			Detail: "gent: saved document digest mismatch"}}},
 		{"invalid state with valid integrity", input{func(value *savedDocument) {
 			value.Data = bytes.Replace(value.Data, []byte(`"run:document"`), []byte(`""`), 1)
-			value.Digest = v3DocumentDigest(value.Data)
+			value.Digest = v4Digest(value.Data)
 		}}, expected{result: &RunStateLoadResult{Status: RunStateInvalid,
 			Detail: "gent: saved run ID is empty"}}},
 		{"invalid reference with valid integrity", input{func(value *savedDocument) {
-			value.Data = json.RawMessage(`{"types":[],"layouts":[],"shared":[],"root":[-2,0]}`)
-			value.Digest = v3DocumentDigest(value.Data)
+			const broken = `{"texts":{},"tables":{"types":[],"layouts":[],"shared":[],"root":[-2,0]}}`
+			value.Data = json.RawMessage(broken)
+			value.Digest = v4Digest(value.Data)
 		}}, expected{result: &RunStateLoadResult{Status: RunStateInvalid,
 			Detail: "gent: invalid or forward shared reference"}}},
 	}
@@ -260,9 +264,9 @@ func TestRunStorageSharesVersionMarker(t *testing.T) {
 		expected expected
 	}
 	for _, test := range []testCase{
-		{"batch", input{batches[0]}, expected{3}},
-		{"RunStateSnapshot", input{encodeRunState(t, codecs, state)}, expected{3}},
-		{"archive", input{archive}, expected{3}},
+		{"batch", input{batches[0]}, expected{4}},
+		{"RunStateSnapshot", input{encodeRunState(t, codecs, state)}, expected{4}},
+		{"archive", input{archive}, expected{4}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var header struct {
@@ -293,8 +297,8 @@ func TestSavedDocumentVersionDispatch(t *testing.T) {
 			expected{RunStateIncompatible, "gent: unsupported saved document version 1"}},
 		{"compressed development format", input{`{"formatVersion":2,"data":"","digest":""}`},
 			expected{RunStateIncompatible, "gent: unsupported saved document version 2"}},
-		{"future payload and reordered header", input{`{"binary":"AA==","formatVersion":4}`},
-			expected{RunStateIncompatible, "gent: unsupported saved document version 4"}},
+		{"future payload and reordered header", input{`{"binary":"AA==","formatVersion":5}`},
+			expected{RunStateIncompatible, "gent: unsupported saved document version 5"}},
 		{"largest future version", input{`{"formatVersion":18446744073709551615}`},
 			expected{RunStateIncompatible, "gent: unsupported saved document version 18446744073709551615"}},
 		{"missing", input{`{"data":{},"digest":""}`}, expected{RunStateInvalid,
@@ -549,8 +553,8 @@ func TestSavedDocumentIntegrityAndTruncation(t *testing.T) {
 			return bytes.Replace(data, []byte(`95`), []byte(`96`), 1)
 		}}, expected{"gent: saved document digest mismatch"}},
 		{"version", input{func(data []byte) []byte {
-			return bytes.Replace(data, []byte(`"formatVersion":3`), []byte(`"formatVersion":4`), 1)
-		}}, expected{"gent: unsupported saved document version 4"}},
+			return bytes.Replace(data, []byte(`"formatVersion":3`), []byte(`"formatVersion":5`), 1)
+		}}, expected{"gent: unsupported saved document version 5"}},
 		{"truncated", input{func(data []byte) []byte { return data[:len(data)-1] }},
 			expected{"gent: invalid encoded JSON"}},
 	}

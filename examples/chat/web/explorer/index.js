@@ -2,10 +2,11 @@ import {element} from './dom.js';
 import {filterRows, readRunData} from './data.js';
 import {renderDetail, renderState} from './render.js';
 import {renderRaw} from './raw.js';
+import {attachmentList} from './attachments.js';
 
 // This component reads Gent diagnostic JSON, after Go has decoded and checked the saved bytes.
 // It has no network, chat, or registry dependency. Each instance owns only its host element.
-export function createRunExplorer(host, input, {onSelect = () => {}} = {}) {
+export function createRunExplorer(host, input, {onSelect = () => {}, fetchAttachment} = {}) {
   let data;
   let raw;
   let section = 'chronology';
@@ -58,7 +59,8 @@ export function createRunExplorer(host, input, {onSelect = () => {}} = {}) {
   const detail = element('div', 'ge-detail-pane');
   const listPane = element('div', 'ge-list-pane'); listPane.append(list, pages);
   const browser = element('div', 'ge-browser'); browser.append(listPane, detail);
-  root.append(heading, note, metrics, nav, controls, explanation, browser);
+  const files = attachmentList(fetchAttachment);
+  root.append(heading, note, metrics, files.node, nav, controls, explanation, browser);
   host.replaceChildren(root);
   search.addEventListener('input', () => { page = 0; selected = ''; renderRows(); });
   scope.addEventListener('change', () => { page = 0; selected = ''; renderRows(); });
@@ -154,6 +156,7 @@ export function createRunExplorer(host, input, {onSelect = () => {}} = {}) {
     const nextData = readRunData(nextInput);
     const changed = !data || data.kind !== nextData.kind || data.runId !== nextData.runId;
     data = nextData;
+    files.update(data.source, data.runId);
     raw = {json: nextInput.json, encoded: nextInput.encoded};
     if (changed) {
       section = 'chronology'; page = 0; selected = ''; search.value = '';
@@ -174,5 +177,5 @@ export function createRunExplorer(host, input, {onSelect = () => {}} = {}) {
     render();
   }
   update(input);
-  return {update, destroy() { root.remove(); }};
+  return {update, destroy() { files.clear(); root.remove(); }};
 }
