@@ -13,9 +13,10 @@ import (
 func TextPart(text string) ContentPart { return TextContent{Text: text} }
 
 // BytesPart supplies a file and its MIME type without conversion or format detection.
-// The part takes ownership of data; do not modify the buffer after submission. Gent saves
-// its bytes for recovery. Provider support is checked at delivery, with safe steering when
-// unsupported. Direct tool responses include bytes; PTC requires same-script tool.forward.
+// The part takes ownership of data. Leave the buffer unchanged after submission. The Runner
+// saves the bytes through Config.AttachmentStore and records an AttachmentRef. Provider support
+// is checked at delivery, with safe steering for unsupported media. Direct tool responses include
+// bytes. PTC requires same-script tool.forward.
 func BytesPart(mimeType string, data []byte) ContentPart {
 	return BinaryContent{MIMEType: mimeType, Data: data}
 }

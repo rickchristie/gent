@@ -30,6 +30,8 @@ go -C examples run ./history
 ```
 
 The documentation tests also compare full replay and RunStateSnapshot plus tail with fresh objects.
+To save a PDF and preview it after reopening the database, run the
+[SQLite attachment example](/start/attachment-store/#try-it-locally).
 
 ## Streaming chat
 

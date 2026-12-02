@@ -100,6 +100,15 @@ try {
       assert.equal(new URL(completeSource, page.url()).href,
         address('_source/examples/basics.go'));
 
+      await page.locator('main').getByRole('link',
+        { name: 'Implement an AttachmentStore', exact: true }).click();
+      await page.waitForURL(address('start/attachment-store/index.html'));
+      const put = page.locator('[data-example="attachment-put"] code');
+      assert.equal(await put.textContent(), manifest.examples['attachment-put'].code + '\n');
+      if (mode.name === 'root') {
+        await page.screenshot({ path: path.join(screenshots, 'attachment-store.png') });
+      }
+
       await page.keyboard.press('Control+k');
       await page.locator('#search-input').fill('RunState.Apply');
       await page.locator('#search-results a').first().waitFor();
@@ -128,10 +137,14 @@ try {
       await page.screenshot({ path: path.join(screenshots, `${mode.name}-tools.png`),
         fullPage: true });
       await page.setViewportSize({ width: 390, height: 844 });
-      for (const file of ['index.html', 'start/hello-world/index.html', 'agent/tools/index.html',
-        'storage/restore/index.html', 'reference/api/gent/index.html']) {
+      for (const file of ['index.html', 'start/hello-world/index.html',
+        'start/attachment-store/index.html', 'agent/tools/index.html', 'storage/restore/index.html',
+        'reference/api/gent/index.html']) {
         await load(file);
         await layout();
+        if (mode.name === 'root' && file === 'start/attachment-store/index.html') {
+          await page.screenshot({ path: path.join(screenshots, 'attachment-store-mobile.png') });
+        }
       }
       await load('start/hello-world/index.html');
       await page.getByRole('button', { name: 'Open navigation' }).click();

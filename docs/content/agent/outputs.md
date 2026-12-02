@@ -37,8 +37,10 @@ the attempt and follows [Execution control and failures](/run/control/).
 
 {{example:output-image}}
 
-Use this `out` with `react.NewWithOutput` and create the Runner in the same way. NewTurn returns
-`[]gent.BinaryContent`. Process the accepted image parts after checking the execution result.
+Use this `out` with `react.NewWithOutput`. Give the Runner an attachment store before running the
+turn. The typed answer from `NewTurn` contains the bytes in `[]gent.BinaryContent`.
+`ExecutionResult.Output` contains file references for display. Check the execution result before
+using the answer. [Implement an AttachmentStore](/start/attachment-store/).
 
 `ImageOutput` returns ordered PNG or JPEG parts. It checks complete files and decoded pixel limits.
 It does not repair or resize images. Select a provider and model that support the requested output.

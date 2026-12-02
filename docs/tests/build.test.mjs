@@ -93,7 +93,9 @@ test('navigation, public declarations, and search use the same source', () => {
   const content = filesUnder(path.join(docs, 'content')).map((name) =>
     path.relative(path.join(docs, 'content'), name).split(path.sep).join('/').replace(/\.md$/, ''));
   assert.deepEqual(teaching.toSorted(), content.toSorted());
-  assert.equal(teaching.length, 38);
+  assert.equal(teaching.length, 39);
+  assert.ok(navigation.groups.find((group) => group.title === 'Start')
+    .pages.some((page) => page.path === 'start/attachment-store'));
   assert.equal(teaching.every((route) => manifest.pages.some((item) => item.path === route)), true);
   const api = JSON.parse(read(path.join(output, 'api.json')));
   const keys = api.map((item) => `${item.package}/${item.name}`);

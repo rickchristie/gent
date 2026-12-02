@@ -1,0 +1,161 @@
+package examples
+
+import (
+	"bytes"
+	"database/sql"
+	"io"
+	"path/filepath"
+	"testing"
+	"testing/iotest"
+
+	"github.com/ncruces/go-sqlite3"
+	// docs:start attachment-driver
+	_ "github.com/ncruces/go-sqlite3/driver"
+	_ "github.com/ncruces/go-sqlite3/embed"
+	// docs:end attachment-driver
+	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func openAttachmentDB(t *testing.T, filename string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite3", filename)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	return db
+}
+
+func TestSQLiteAttachmentRun(t *testing.T) {
+	ctx := t.Context()
+	filename := filepath.Join(t.TempDir(), "attachments.db")
+	pdfBytes := []byte(`%PDF-1.4
+Report
+%%EOF`)
+	var ref *gent.AttachmentRef
+	if !t.Run("submit a PDF", func(t *testing.T) {
+		files, err := NewSQLiteFiles(ctx, openAttachmentDB(t, filename))
+		require.NoError(t, err)
+		model := &scriptModel{Answer: "Report received."}
+		runner := mediaRunner(model, files)
+		execCtx, err := runner.NewExecutionContext(ctx, "report")
+		require.NoError(t, err)
+		defer execCtx.Release()
+
+		// docs:start attachment-pdf
+		task := gent.NewTask(gent.TextPart("Summarize this report."), gent.PDFPart(pdfBytes))
+		answer, result, err := runner.NewTurn(execCtx, task)
+		// docs:end attachment-pdf
+		require.NoError(t, err)
+		assert.Equal(t, "Report received.", answer)
+		assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionFinished,
+			TurnId: execCtx.TurnId(), TerminationReason: gent.TerminationSuccess,
+			Output: []gent.ContentPart{gent.TextPart("Report received.")}}, result)
+		require.Len(t, model.Requests, 1)
+		assert.Equal(t, task.Messages, model.Requests[0].Messages)
+
+		saved, err := execCtx.Task()
+		require.NoError(t, err)
+		want := tt.FileRef(execCtx.RunId(), "application/pdf", pdfBytes)
+		require.Equal(t, gent.NewTask(gent.TextPart("Summarize this report."), want), saved)
+		ref = saved.Messages[0].Parts[1].(*gent.AttachmentRef)
+	}) {
+		return
+	}
+
+	// A new connection must serve the saved reference after the original store closes.
+	files, err := NewSQLiteFiles(ctx, openAttachmentDB(t, filename))
+	require.NoError(t, err)
+	var preview bytes.Buffer
+	require.NoError(t, copyAttachment(ctx, files, ref, &preview))
+	assert.Equal(t, pdfBytes, preview.Bytes())
+	reader, err := files.Open(ctx, &gent.AttachmentRef{RunId: "another-run", Id: ref.Id})
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+	assert.Nil(t, reader)
+}
+
+func TestSQLiteAttachmentRetries(t *testing.T) {
+	ctx := t.Context()
+	db := openAttachmentDB(t, filepath.Join(t.TempDir(), "attachments.db"))
+	files, err := NewSQLiteFiles(ctx, db)
+	require.NoError(t, err)
+
+	type input struct {
+		body []byte
+	}
+	type expected struct {
+		rows int
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	for _, test := range []testCase{
+		{"binary file", input{[]byte{0, 255, 128}}, expected{1}},
+		{"empty file", input{[]byte{}}, expected{1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ref := &gent.AttachmentRef{RunId: test.name, Id: "file",
+				SizeBytes: int64(len(test.input.body))}
+			const writers = 4
+			writes := make(chan error, writers)
+			for range writers {
+				go func() { writes <- files.Put(ctx, ref, bytes.NewReader(test.input.body)) }()
+			}
+			for range writers {
+				assert.NoError(t, <-writes)
+			}
+			var rows int
+			require.NoError(t, db.QueryRowContext(ctx,
+				"SELECT count(*) FROM gent_files WHERE run_id = ?", ref.RunId).Scan(&rows))
+			assert.Equal(t, test.expected.rows, rows)
+			var preview bytes.Buffer
+			require.NoError(t, copyAttachment(ctx, files, ref, &preview))
+			assert.Equal(t, string(test.input.body), preview.String())
+		})
+	}
+}
+
+func TestSQLiteAttachmentFailedWrite(t *testing.T) {
+	ctx := t.Context()
+	files, err := NewSQLiteFiles(ctx, openAttachmentDB(t, filepath.Join(t.TempDir(), "files.db")))
+	require.NoError(t, err)
+	ref := &gent.AttachmentRef{RunId: "report", Id: "file", SizeBytes: 3}
+	body := []byte("PDF")
+	require.NoError(t, files.Put(ctx, ref, bytes.NewReader(body)))
+
+	type input struct{ reader io.Reader }
+	type expected struct {
+		cause   error
+		message string
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	for _, test := range []testCase{
+		{"different bytes", input{bytes.NewBufferString("new")},
+			expected{cause: sqlite3.CONSTRAINT_PRIMARYKEY}},
+		{"read error", input{iotest.ErrReader(io.ErrUnexpectedEOF)},
+			expected{cause: io.ErrUnexpectedEOF}},
+		{"short source", input{bytes.NewBufferString("ab")},
+			expected{message: `attachment "file": got 2 bytes, want 3`}},
+		{"long source", input{bytes.NewBufferString("abcd")},
+			expected{message: `attachment "file": got 4 bytes, want 3`}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := files.Put(ctx, ref, test.input.reader)
+			if test.expected.cause != nil {
+				assert.ErrorIs(t, err, test.expected.cause)
+			} else {
+				assert.EqualError(t, err, test.expected.message)
+			}
+			var preview bytes.Buffer
+			require.NoError(t, copyAttachment(ctx, files, ref, &preview))
+			assert.Equal(t, body, preview.Bytes())
+		})
+	}
+}

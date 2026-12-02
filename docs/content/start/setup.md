@@ -1,6 +1,14 @@
-Gent is a Go library. Your application owns its process, model credentials, and storage. These pages
-describe the development checkout, which requires Go 1.24.10 or later. Use matching source until a
-release contains these APIs.
+Gent is a Go library. Your application owns its process, model credentials, and storage.
+The Quick Start uses Go 1.24.10 or later. Gent v0.11.0 includes file references and shared prompt
+text in saved runs.
+
+## Install Gent in your application
+
+Run this command in your application's Go module to use the release with these features.
+
+```bash
+go get github.com/rickchristie/gent@v0.11.0
+```
 
 ## Use the current checkout
 
@@ -15,7 +23,7 @@ go -C docs run ./examples/hello
 Replace the example values with your own settings. Do not put real keys in source files. The command
 makes a real provider call and can incur a charge. The test suite uses local fixtures.
 
-## Use Gent in another project
+## Try an unreleased checkout in another project
 
 From your application's Go module, point Gent at this checkout:
 
@@ -34,5 +42,6 @@ point. The teaching example omits those wrappers so the Gent calls are easy to s
 
 {{example:imports}}
 
-No database, web server, or native embedding library is required. Go contexts control cancellation.
+Hello World needs no database, web server, or native embedding library. Go contexts control
+cancellation.
 See [Local embeddings](/search/embeddings/) for optional native search dependencies.

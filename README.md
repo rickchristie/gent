@@ -36,6 +36,7 @@ Start with [Hello World](docs/content/start/hello-world.md), then add
 | Task | Guide |
 | --- | --- |
 | Select a provider or local endpoint | [Models](docs/content/agent/models.md) |
+| Store files and send a PDF | [AttachmentStore](docs/content/start/attachment-store.md) |
 | Return typed, validated output | [Outputs](docs/content/agent/outputs.md) |
 | Keep one run across user tasks | [Conversations](docs/content/run/conversations.md) |
 | Save, restore, and continue work | [Recovery](docs/content/storage/restore.md) |
@@ -44,8 +45,7 @@ Start with [Hello World](docs/content/start/hello-world.md), then add
 | Write a custom agent loop | [Custom loops](docs/content/extend/loops.md) |
 | Use optional local embeddings | [Local embeddings](docs/content/search/embeddings.md) |
 
-The current APIs are under development. Use the checkout and Go version specified in
-[Setup](docs/content/start/setup.md). Do not assume that an earlier release has the same interfaces.
+Use [Setup](docs/content/start/setup.md) to install Gent v0.11.0 or try a development checkout.
 
 ## Examples and verification
 

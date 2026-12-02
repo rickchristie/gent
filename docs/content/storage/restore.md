@@ -37,6 +37,10 @@ Use a Runner with the current model, tools, recorder, subscribers, Hooks, and li
 A Ready Restore transfers state ownership. Other outcomes leave the input with the caller. Restore
 creates local resources. It does not run models, recover tools, or process output.
 
+For runs with file references, give the restored Runner access to the same attachment store.
+Replay reads zero files. A later model call or a typed output can need the original bytes.
+[Implement an AttachmentStore](/start/attachment-store/).
+
 ## Continue the task
 
 {{example:restore-continue}}

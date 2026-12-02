@@ -10,9 +10,8 @@ reports construction errors through `Build`.
 
 ## Supply media bytes
 
-Give the Runner your file store. Use durable storage if a new worker must recover the run.
-
-{{example:content-store}}
+Give the Runner your file store before you create the execution context.
+[Implement an AttachmentStore](/start/attachment-store/) shows both methods and the Runner setup.
 
 Use the preceding `parts` and valid file bytes named `png`, `pdf`, `audio`, and `video`:
 

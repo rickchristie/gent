@@ -9,3 +9,5 @@ answer as completed output.
 
 Keep the Runner and execution context when later tasks belong to the same conversation. Release the
 handle when its owner is done. See [Conversations](/run/conversations/) for later turns.
+
+To send a PDF or an image, start with [Implement an AttachmentStore](/start/attachment-store/).

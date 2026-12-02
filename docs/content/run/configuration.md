@@ -45,6 +45,7 @@ sum of all matching keys.
 | --- | --- |
 | ToolChain | [Tools](/agent/tools/) |
 | Recorder, Recording | [Save batches](/storage/save-batches/) |
+| AttachmentStore | [Implement an AttachmentStore](/start/attachment-store/) |
 | Codecs | [Codecs](/storage/codecs/) |
 | Subscribers | [Subscribers](/observe/subscribers/) |
 | Hooks | [Hooks](/run/hooks/) |

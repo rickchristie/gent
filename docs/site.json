@@ -12,6 +12,11 @@
           "path": "start/hello-world",
           "title": "Hello World",
           "description": "Create a model and run your first agent task."
+        },
+        {
+          "path": "start/attachment-store",
+          "title": "Implement an AttachmentStore",
+          "description": "Store a file in SQLite, send a PDF to the model, and open one preview."
         }
       ]
     },
