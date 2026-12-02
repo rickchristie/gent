@@ -81,6 +81,34 @@ func newEmbedder() (search.Embedder, error) {
 The `gent model download <model-name>` command prints the exact `common.FindConfig` and
 `search.OnnxOptions` snippet for the downloaded model.
 
+### Snippet Offsets and Context Expansion
+
+`SearchResult.SnippetOffset` (`*int`) is an optional UTF-8 source byte position for context
+expansion (`nil` when unavailable or ambiguous; `0` is a valid position at byte 0).
+
+- `FlatIndex`: preserves `Chunk.SnippetOffset` (treating negative values as `nil`).
+  `MarkdownChunker` sets `SnippetOffset` only when a chunk is a literal excerpt from original
+  input without generated heading prefixes or overlap; custom adapters may set `Chunk.SnippetOffset`
+  explicitly when they know a canonical source.
+- `BleveIndex`: enables `IncludeLocations` and uses the earliest returned term start in the
+  sole matched field. This anchor can precede the displayed highlight; it is not the snippet
+  start. Multiple matched fields, array positions and missing term vectors leave it `nil`.
+  Unlike highlighting, term locations do not require stored field text. The caller must know
+  which source field it uses; a single returned location field does not make it the policy body.
+- `WeightedLinearFuser`: carries `SnippetOffset` from the same winning source as `Snippet`.
+
+```go
+if res.SnippetOffset != nil {
+	// Caller knows the single canonical source text for this result.
+	start := *res.SnippetOffset
+	before := doc.Body[:start]
+	_ = before // Caller expands preceding/following context under its own token budget.
+}
+```
+
+Gent does not attach a field name, array index, or chunk ordinal to `SnippetOffset`. Context
+expansion belongs in the caller when the canonical source string is known.
+
 ### Post-processing Hook
 
 Some models need custom post-processing between pooling and L2 normalization. This is configured
