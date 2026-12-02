@@ -9,6 +9,8 @@ import (
 
 func wordCount(s string) int { return len(strings.Fields(s)) }
 
+func intPtr(v int) *int { return &v }
+
 // ============================================================================
 // Core mechanics — plain text fallback (no Markdown headings)
 // ============================================================================
@@ -40,7 +42,10 @@ func TestMarkdownChunker_PlainTextFallback(t *testing.T) {
 			name:  "short text returns single chunk",
 			input: input{text: "Hello world.", chunkSize: 256},
 			expected: expected{chunks: []Chunk{
-				{Text: "Hello world."},
+				{
+					Text:          "Hello world.",
+					SnippetOffset: intPtr(0),
+				},
 			}},
 		},
 		{
@@ -52,8 +57,14 @@ Second paragraph.`,
 				chunkSize: 3,
 			},
 			expected: expected{chunks: []Chunk{
-				{Text: "First paragraph."},
-				{Text: "Second paragraph."},
+				{
+					Text:          "First paragraph.",
+					SnippetOffset: intPtr(0),
+				},
+				{
+					Text:          "Second paragraph.",
+					SnippetOffset: intPtr(18),
+				},
 			}},
 		},
 		{
@@ -63,33 +74,60 @@ Second paragraph.`,
 				chunkSize: 4,
 			},
 			expected: expected{chunks: []Chunk{
-				{Text: "First sentence here."},
-				{Text: "Second sentence here."},
-				{Text: "Third sentence here."},
+				{
+					Text:          "First sentence here.",
+					SnippetOffset: intPtr(0),
+				},
+				{
+					Text:          "Second sentence here.",
+					SnippetOffset: intPtr(21),
+				},
+				{
+					Text:          "Third sentence here.",
+					SnippetOffset: intPtr(43),
+				},
 			}},
 		},
 		{
 			name:  "falls through to word splitting",
 			input: input{text: "alpha bravo charlie delta echo foxtrot", chunkSize: 2},
 			expected: expected{chunks: []Chunk{
-				{Text: "alpha bravo"},
-				{Text: "charlie delta"},
-				{Text: "echo foxtrot"},
+				{
+					Text:          "alpha bravo",
+					SnippetOffset: intPtr(0),
+				},
+				{
+					Text:          "charlie delta",
+					SnippetOffset: intPtr(12),
+				},
+				{
+					Text:          "echo foxtrot",
+					SnippetOffset: intPtr(26),
+				},
 			}},
 		},
 		{
 			name:  "text exactly at chunk size stays as one chunk",
 			input: input{text: "one two three four five", chunkSize: 5},
 			expected: expected{chunks: []Chunk{
-				{Text: "one two three four five"},
+				{
+					Text:          "one two three four five",
+					SnippetOffset: intPtr(0),
+				},
 			}},
 		},
 		{
 			name:  "text one token over limit triggers split",
 			input: input{text: "one two three four five six", chunkSize: 5},
 			expected: expected{chunks: []Chunk{
-				{Text: "one two three four five"},
-				{Text: "six"},
+				{
+					Text:          "one two three four five",
+					SnippetOffset: intPtr(0),
+				},
+				{
+					Text:          "six",
+					SnippetOffset: intPtr(24),
+				},
 			}},
 		},
 	}
@@ -104,8 +142,14 @@ Second paragraph.`,
 func TestMarkdownChunker_NilTokenCount(t *testing.T) {
 	chunker := &MarkdownChunker{ChunkSize: 3, TokenCount: nil}
 	assert.Equal(t, []Chunk{
-		{Text: "First paragraph."},
-		{Text: "Second paragraph."},
+		{
+			Text:          "First paragraph.",
+			SnippetOffset: intPtr(0),
+		},
+		{
+			Text:          "Second paragraph.",
+			SnippetOffset: intPtr(18),
+		},
 	}, chunker.Chunk(`First paragraph.
 
 Second paragraph.`))
@@ -135,8 +179,9 @@ Content B here.`
 	chunker := &MarkdownChunker{ChunkSize: 20, TokenCount: wordCount}
 	assert.Equal(t, []Chunk{
 		{
-			Text:     "# Title",
-			Metadata: nil,
+			Text:          "# Title",
+			Metadata:      nil,
+			SnippetOffset: intPtr(0),
 		},
 		{
 			Text: `h1: Title
@@ -229,8 +274,9 @@ func TestMarkdownChunker_DeepNesting_AncestorOverheadForcesSplit(t *testing.T) {
 
 	assert.Equal(t, []Chunk{
 		{
-			Text:     "# Airline Standard Operating Procedures",
-			Metadata: nil,
+			Text:          "# Airline Standard Operating Procedures",
+			Metadata:      nil,
+			SnippetOffset: intPtr(0),
 		},
 		{
 			Text: `h1: Airline Standard Operating Procedures
@@ -296,8 +342,9 @@ func TestMarkdownChunker_AirlineSOP_256Tokens(t *testing.T) {
 	chunker := &MarkdownChunker{ChunkSize: 256, TokenCount: wordCount}
 	assert.Equal(t, []Chunk{
 		{
-			Text:     "# Airline Customer Service Standard Operating Procedures",
-			Metadata: nil,
+			Text:          "# Airline Customer Service Standard Operating Procedures",
+			Metadata:      nil,
+			SnippetOffset: intPtr(0),
 		},
 		{
 			Text: `h1: Airline Customer Service Standard Operating Procedures
@@ -357,8 +404,9 @@ func TestMarkdownChunker_EcommercePolicy_384Tokens(t *testing.T) {
 	chunker := &MarkdownChunker{ChunkSize: 384, TokenCount: wordCount}
 	assert.Equal(t, []Chunk{
 		{
-			Text:     "# E-Commerce Returns and Refund Policy",
-			Metadata: nil,
+			Text:          "# E-Commerce Returns and Refund Policy",
+			Metadata:      nil,
+			SnippetOffset: intPtr(0),
 		},
 		{
 			Text: `h1: E-Commerce Returns and Refund Policy
@@ -399,7 +447,10 @@ Example queries: check payment status; look up invoices`
 
 	for _, size := range []int{200, 256, 384, 512} {
 		chunker := &MarkdownChunker{ChunkSize: size, TokenCount: wordCount}
-		assert.Equal(t, []Chunk{{Text: toolText}}, chunker.Chunk(toolText),
+		assert.Equal(t, []Chunk{{
+			Text:          toolText,
+			SnippetOffset: intPtr(0),
+		}}, chunker.Chunk(toolText),
 			"tool description should be single chunk at size %d", size)
 	}
 }
@@ -422,8 +473,9 @@ Pengembalian dana untuk pembatalan yang memenuhi syarat akan diproses dalam wakt
 	chunker := &MarkdownChunker{ChunkSize: 256, TokenCount: wordCount}
 	assert.Equal(t, []Chunk{
 		{
-			Text:     "# Kebijakan Pembatalan Reservasi Hotel",
-			Metadata: nil,
+			Text:          "# Kebijakan Pembatalan Reservasi Hotel",
+			Metadata:      nil,
+			SnippetOffset: intPtr(0),
 		},
 		{
 			Text: `h1: Kebijakan Pembatalan Reservasi Hotel
@@ -454,8 +506,9 @@ func TestMarkdownChunker_CodeBlocks(t *testing.T) {
 	chunker := &MarkdownChunker{ChunkSize: 256, TokenCount: wordCount}
 	assert.Equal(t, []Chunk{
 		{
-			Text:     "# Setup",
-			Metadata: nil,
+			Text:          "# Setup",
+			Metadata:      nil,
+			SnippetOffset: intPtr(0),
 		},
 		{
 			Text: "h1: Setup\n## Install\n\nRun this command:\n\n" +
@@ -467,4 +520,123 @@ func TestMarkdownChunker_CodeBlocks(t *testing.T) {
 			Metadata: map[string]string{"h1": "Setup"},
 		},
 	}, chunker.Chunk(markdown))
+}
+
+func TestMarkdownChunker_SnippetOffsetEdgeCases(t *testing.T) {
+	type input struct {
+		text    string
+		size    int
+		overlap int
+	}
+	type expected struct {
+		chunks []Chunk
+	}
+	type testRow struct {
+		name     string
+		input    input
+		expected expected
+	}
+
+	repeatedDoc := `# Repeat
+
+Same paragraph.
+
+# Repeat
+
+Same paragraph.`
+	// Explicit quoted string required because Go raw string literals discard \r.
+	crlfDoc := "# Title\r\n\r\nFirst line.\r\nSecond line."
+	unicodeDoc := `# Kebijakan €100
+
+Pembayaran café selesai.`
+	preambleDoc := `   Leading preamble text.
+
+# Heading
+
+Body.`
+	overlapDoc := `foo bar
+
+new word`
+
+	rows := []testRow{
+		{
+			name:  "repeated headings and paragraphs map to distinct offsets",
+			input: input{text: repeatedDoc, size: 20},
+			expected: expected{chunks: []Chunk{
+				{
+					Text: `# Repeat
+
+Same paragraph.`,
+					SnippetOffset: intPtr(0),
+				},
+				{
+					Text: `# Repeat
+
+Same paragraph.`,
+					SnippetOffset: intPtr(27),
+				},
+			}},
+		},
+		{
+			name:  "CRLF line endings map exact byte offset",
+			input: input{text: crlfDoc, size: 20},
+			expected: expected{chunks: []Chunk{
+				{
+					Text:          "# Title\r\n\r\nFirst line.\r\nSecond line.",
+					SnippetOffset: intPtr(0),
+				},
+			}},
+		},
+		{
+			name:  "multi-byte Unicode maps exact UTF-8 byte offset",
+			input: input{text: unicodeDoc, size: 20},
+			expected: expected{chunks: []Chunk{
+				{
+					Text:          unicodeDoc,
+					SnippetOffset: intPtr(0),
+				},
+			}},
+		},
+		{
+			name:  "trimmed preamble starts at first non-whitespace byte",
+			input: input{text: preambleDoc, size: 20},
+			expected: expected{chunks: []Chunk{
+				{
+					Text:          "Leading preamble text.",
+					SnippetOffset: intPtr(3),
+				},
+				{
+					Text: `# Heading
+
+Body.`,
+					SnippetOffset: intPtr(27),
+				},
+			}},
+		},
+		{
+			name:  "noncontiguous overlap clears SnippetOffset to nil",
+			input: input{text: overlapDoc, size: 2, overlap: 1},
+			expected: expected{chunks: []Chunk{
+				{
+					Text:          "foo bar",
+					SnippetOffset: intPtr(0),
+				},
+				{
+					Text:          "bar new word",
+					SnippetOffset: nil,
+				},
+			}},
+		},
+	}
+
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			chunker := &MarkdownChunker{
+				ChunkSize:    tc.input.size,
+				ChunkOverlap: tc.input.overlap,
+				TokenCount:   wordCount,
+			}
+			assert.Equal(t, tc.expected.chunks, chunker.Chunk(tc.input.text))
+		})
+	}
 }

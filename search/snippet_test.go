@@ -121,6 +121,7 @@ func TestBleveIndex_SnippetWithMultipleMatchedTerms(t *testing.T) {
 	assert.Equal(t,
 		"<mark>cancellation</mark> policy allows full <mark>refund</mark> within thirty days of purchase",
 		results[0].Snippet)
+	assert.Equal(t, intPtr(0), results[0].SnippetOffset)
 }
 
 // ============================================================================
@@ -175,7 +176,10 @@ func TestFlatIndex_SnippetUpdatesOnReplace(t *testing.T) {
 		"new content": l2norm([]float32{0.9, 0.1, 0}),
 	})
 
-	idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
+	idx := NewFlatIndex(&fixedChunkAdapter{chunksByDoc: map[string][]Chunk{
+		"old content": {{Text: "old content", SnippetOffset: intPtr(0)}},
+		"new content": {{Text: "new content", SnippetOffset: intPtr(12)}},
+	}}, embedder)
 	ctx := context.Background()
 
 	require.NoError(t, idx.Add(ctx, "doc", "old content"))
@@ -185,6 +189,7 @@ func TestFlatIndex_SnippetUpdatesOnReplace(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, "new content", results[0].Snippet)
+	assert.Equal(t, intPtr(12), results[0].SnippetOffset)
 }
 
 func TestFlatIndex_SnippetAfterSwap(t *testing.T) {
@@ -193,7 +198,10 @@ func TestFlatIndex_SnippetAfterSwap(t *testing.T) {
 		"swapped content": l2norm([]float32{0.9, 0.1, 0}),
 	})
 
-	idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
+	idx := NewFlatIndex(&fixedChunkAdapter{chunksByDoc: map[string][]Chunk{
+		"old content":     {{Text: "old content", SnippetOffset: intPtr(0)}},
+		"swapped content": {{Text: "swapped content", SnippetOffset: intPtr(24)}},
+	}}, embedder)
 	ctx := context.Background()
 
 	require.NoError(t, idx.Add(ctx, "old", "old content"))
@@ -203,6 +211,7 @@ func TestFlatIndex_SnippetAfterSwap(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, "swapped content", results[0].Snippet)
+	assert.Equal(t, intPtr(24), results[0].SnippetOffset)
 }
 
 // ============================================================================
@@ -214,7 +223,7 @@ func TestFusedIndex_SnippetComesFromHighestContributor(t *testing.T) {
 	// With 0.3 BM25 + 0.7 semantic, semantic's snippet wins when its contribution is higher.
 	bm25 := &mockSearchIndex{results: []SearchResult{
 		{Id: "billing", Score: 5.0, Snippet: "billing <mark>payment</mark> invoice",
-			Metadata: map[string]any{TheoreticalMaxKey: 10.0}},
+			Metadata: map[string]any{TheoreticalMaxKey: 10.0}, SnippetOffset: intPtr(8)},
 	}}
 	semantic := &mockSearchIndex{results: []SearchResult{
 		{Id: "billing", Score: 0.9, Snippet: "billing payment invoice ledger entries"},
@@ -238,15 +247,17 @@ func TestFusedIndex_SnippetComesFromHighestContributor(t *testing.T) {
 	// Semantic contribution: 0.7 * 0.9 = 0.63 ← higher
 	// Snippet should come from semantic (higher contribution).
 	assert.Equal(t, "billing payment invoice ledger entries", results[0].Snippet)
+	assert.Equal(t, (*int)(nil), results[0].SnippetOffset)
 }
 
 func TestFusedIndex_SnippetFromBM25WhenItDominates(t *testing.T) {
 	// When BM25 has a much higher normalized score, its snippet wins.
 	bm25 := &mockSearchIndex{results: []SearchResult{
-		{Id: "tool", Score: 28.5, Snippet: "<mark>exact_tool_name</mark>"},
+		{Id: "tool", Score: 28.5, Snippet: "<mark>exact_tool_name</mark>", SnippetOffset: intPtr(0),
+			Metadata: map[string]any{TheoreticalMaxKey: 28.5}},
 	}}
 	semantic := &mockSearchIndex{results: []SearchResult{
-		{Id: "tool", Score: 0.3, Snippet: "some vague semantic match"},
+		{Id: "tool", Score: 0.3, Snippet: "some vague semantic match", SnippetOffset: intPtr(20)},
 	}}
 
 	fuser := &WeightedLinearFuser{
@@ -267,13 +278,14 @@ func TestFusedIndex_SnippetFromBM25WhenItDominates(t *testing.T) {
 	// Semantic contribution: 0.7 * 0.3 = 0.21
 	// BM25 wins → its snippet is used.
 	assert.Equal(t, "<mark>exact_tool_name</mark>", results[0].Snippet)
+	assert.Equal(t, intPtr(0), results[0].SnippetOffset)
 }
 
 func TestFusedIndex_SnippetFromOnlyMatchingSource(t *testing.T) {
 	// Document only found by semantic search — snippet comes from semantic.
 	bm25 := &mockSearchIndex{results: []SearchResult{}}
 	semantic := &mockSearchIndex{results: []SearchResult{
-		{Id: "tool", Score: 0.85, Snippet: "the semantic chunk text"},
+		{Id: "tool", Score: 0.85, Snippet: "the semantic chunk text", SnippetOffset: intPtr(17)},
 	}}
 
 	fuser := &WeightedLinearFuser{
@@ -290,4 +302,231 @@ func TestFusedIndex_SnippetFromOnlyMatchingSource(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, "the semantic chunk text", results[0].Snippet)
+	assert.Equal(t, intPtr(17), results[0].SnippetOffset)
+}
+
+// ============================================================================
+// SnippetOffset contract tests
+// ============================================================================
+
+type fixedChunkAdapter struct {
+	chunksByDoc map[string][]Chunk
+}
+
+func (a *fixedChunkAdapter) Chunks(doc string, _ TokenCounter, _ int) ([]Chunk, error) {
+	return a.chunksByDoc[doc], nil
+}
+
+func TestFlatIndex_SnippetOffset(t *testing.T) {
+	type input struct {
+		chunks []Chunk
+	}
+	type expected struct {
+		results []SearchResult
+	}
+	type testRow struct {
+		name     string
+		input    input
+		expected expected
+	}
+	rows := []testRow{
+		{
+			name: "offset follows winning chunk even when snippets repeat",
+			input: input{chunks: []Chunk{
+				{Text: "first", Snippet: "same", SnippetOffset: intPtr(0)},
+				{Text: "second", Snippet: "same", SnippetOffset: intPtr(40)},
+			}},
+			expected: expected{results: []SearchResult{
+				{Id: "doc", Score: 1, Snippet: "same", SnippetOffset: intPtr(40)},
+			}},
+		},
+		{
+			name:  "zero is a valid offset",
+			input: input{chunks: []Chunk{{Text: "second", SnippetOffset: intPtr(0)}}},
+			expected: expected{results: []SearchResult{
+				{Id: "doc", Score: 1, Snippet: "second", SnippetOffset: intPtr(0)},
+			}},
+		},
+		{
+			name:     "nil offset stays unavailable",
+			input:    input{chunks: []Chunk{{Text: "second"}}},
+			expected: expected{results: []SearchResult{{Id: "doc", Score: 1, Snippet: "second"}}},
+		},
+		{
+			name:     "negative offset becomes unavailable",
+			input:    input{chunks: []Chunk{{Text: "second", SnippetOffset: intPtr(-5)}}},
+			expected: expected{results: []SearchResult{{Id: "doc", Score: 1, Snippet: "second"}}},
+		},
+		{
+			name: "equal scores keep the first chunk offset",
+			input: input{chunks: []Chunk{
+				{Text: "second", SnippetOffset: intPtr(12)},
+				{Text: "tie", SnippetOffset: intPtr(50)},
+			}},
+			expected: expected{results: []SearchResult{
+				{Id: "doc", Score: 1, Snippet: "second", SnippetOffset: intPtr(12)},
+			}},
+		},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			ctx := context.Background()
+			idx := NewFlatIndex(&fixedChunkAdapter{
+				chunksByDoc: map[string][]Chunk{"doc": row.input.chunks},
+			}, newMockEmbedder(map[string][]float32{
+				"q": {1, 0, 0}, "first": {0, 1, 0}, "second": {1, 0, 0}, "tie": {1, 0, 0},
+			}))
+			require.NoError(t, idx.Add(ctx, "doc", "doc"))
+			// The index owns a saved value, not the adapter's mutable offset pointer.
+			for _, chunk := range row.input.chunks {
+				if chunk.SnippetOffset != nil {
+					*chunk.SnippetOffset = 999
+				}
+			}
+			results, err := idx.Search(ctx, "q", 1)
+			require.NoError(t, err)
+			assert.Equal(t, row.expected.results, results)
+			for _, result := range results {
+				if result.SnippetOffset != nil {
+					*result.SnippetOffset = 888
+				}
+			}
+			results, err = idx.Search(ctx, "q", 1)
+			require.NoError(t, err)
+			assert.Equal(t, row.expected.results, results)
+		})
+	}
+}
+
+// offsetBleveAdapter indexes the same fields with configurable storage and term vectors.
+type offsetBleveAdapter struct {
+	store       bool
+	termVectors bool
+}
+
+func (a *offsetBleveAdapter) Mapping() mapping.IndexMapping {
+	text := bleve.NewTextFieldMapping()
+	text.Analyzer, text.Store, text.IncludeTermVectors = "standard", a.store, a.termVectors
+	document := bleve.NewDocumentMapping()
+	for _, field := range []string{"body", "title", "tags"} {
+		document.AddFieldMappingsAt(field, text)
+	}
+	index := bleve.NewIndexMapping()
+	index.DefaultMapping = document
+	return index
+}
+
+func (a *offsetBleveAdapter) Convert(doc map[string]any) (any, error) {
+	return doc, nil
+}
+
+func (a *offsetBleveAdapter) Query(text string) (query.Query, error) {
+	return bleve.NewMatchQuery(text), nil
+}
+
+func TestBleveIndex_SnippetOffset(t *testing.T) {
+	type input struct {
+		doc         map[string]any
+		store       bool
+		termVectors bool
+		query       string
+	}
+	type expected struct {
+		snippet string
+		offset  *int
+	}
+	type testRow struct {
+		name     string
+		input    input
+		expected expected
+	}
+	rows := []testRow{
+		{
+			name: "matched term starts at zero",
+			input: input{
+				doc:   map[string]any{"body": "refund policy"},
+				store: true, termVectors: true, query: "refund",
+			},
+			expected: expected{snippet: "<mark>refund</mark> policy", offset: intPtr(0)},
+		},
+		{
+			name: "UTF-8 byte offset differs from the highlight start",
+			input: input{
+				doc:   map[string]any{"body": "Pembayaran €100 refund"},
+				store: true, termVectors: true, query: "refund",
+			},
+			expected: expected{snippet: "Pembayaran €100 <mark>refund</mark>", offset: intPtr(18)},
+		},
+		{
+			name: "HTML escaping does not change source coordinates",
+			input: input{
+				doc:   map[string]any{"body": "Terms & conditions <refund> policy."},
+				store: true, termVectors: true, query: "refund",
+			},
+			expected: expected{
+				snippet: "Terms &amp; conditions &lt;<mark>refund</mark>&gt; policy.", offset: intPtr(20),
+			},
+		},
+		{
+			name: "term vectors work without stored highlights",
+			input: input{
+				doc: map[string]any{"body": "read refund policy"}, termVectors: true, query: "refund",
+			},
+			expected: expected{snippet: "doc", offset: intPtr(5)},
+		},
+		{
+			name:     "no term vectors means no offset",
+			input:    input{doc: map[string]any{"body": "refund policy"}, store: true, query: "refund"},
+			expected: expected{snippet: "doc"},
+		},
+		{
+			name: "unmatched fields do not make the source ambiguous",
+			input: input{
+				doc:   map[string]any{"title": "Policy", "body": "refund policy"},
+				store: true, termVectors: true, query: "refund",
+			},
+			expected: expected{snippet: "<mark>refund</mark> policy", offset: intPtr(0)},
+		},
+		{
+			name: "multiple matched fields have no offset",
+			input: input{
+				// Field order is unspecified; both fields must have the same display text.
+				doc:   map[string]any{"title": "refund policy", "body": "refund policy"},
+				store: true, termVectors: true, query: "refund",
+			},
+			expected: expected{snippet: "<mark>refund</mark> policy"},
+		},
+		{
+			name: "one array element still needs an element identifier",
+			input: input{
+				doc:   map[string]any{"tags": []string{"refund guide"}},
+				store: true, termVectors: true, query: "refund",
+			},
+			expected: expected{snippet: "<mark>refund</mark> guide"},
+		},
+		{
+			name: "multiple array elements have no offset",
+			input: input{
+				doc:   map[string]any{"tags": []string{"checkin", "refund guide"}},
+				store: true, termVectors: true, query: "refund",
+			},
+			expected: expected{snippet: "<mark>refund</mark> guide"},
+		},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			ctx := context.Background()
+			idx, err := NewBleveIndex(&offsetBleveAdapter{
+				store: row.input.store, termVectors: row.input.termVectors,
+			}, WithTheoreticalMaxConfidenceThreshold(0), WithKneeTruncation(false))
+			require.NoError(t, err)
+			defer idx.Close()
+			require.NoError(t, idx.Add(ctx, "doc", row.input.doc))
+			results, err := idx.Search(ctx, row.input.query, 1)
+			require.NoError(t, err)
+			require.Len(t, results, 1)
+			assert.Equal(t, row.expected.snippet, results[0].Snippet)
+			assert.Equal(t, row.expected.offset, results[0].SnippetOffset)
+		})
+	}
 }

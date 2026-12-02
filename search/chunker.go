@@ -2,6 +2,8 @@ package search
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // MarkdownChunker splits text into chunks using a Markdown-aware separator hierarchy with
@@ -98,15 +100,29 @@ func (c *MarkdownChunker) Chunk(text string) []Chunk {
 
 		if ancestorText == "" {
 			// No ancestors — just chunk the section content.
-			subChunks := c.splitContent(sec.content)
+			subChunks := c.splitContent(sec.content, sec.startByte)
 			for _, sc := range subChunks {
-				result = append(result, Chunk{Text: sc, Metadata: sec.headingMap()})
+				s, e := trimSpaceSpan(text, sc.start, sc.end)
+				if s >= e {
+					continue
+				}
+				offset := s
+				result = append(result, Chunk{
+					Text:          text[s:e],
+					Metadata:      sec.headingMap(),
+					SnippetOffset: &offset,
+				})
 			}
 		} else {
-			// Prepend ancestors to content and check if it fits.
+			// Generated heading ancestor prefixes mean Chunk.Text is not a literal source
+			// excerpt, so SnippetOffset remains nil.
 			full := ancestorText + sec.content
 			if c.tokenCount(full) <= c.ChunkSize {
-				result = append(result, Chunk{Text: full, Metadata: sec.headingMap()})
+				trimmed := strings.TrimSpace(full)
+				result = append(result, Chunk{
+					Text:     trimmed,
+					Metadata: sec.headingMap(),
+				})
 			} else {
 				// Content is too long with ancestors — split content at a reduced budget
 				// that reserves space for the ancestor prefix.
@@ -118,10 +134,12 @@ func (c *MarkdownChunker) Chunk(text string) []Chunk {
 				subChunker := &MarkdownChunker{
 					ChunkSize: contentBudget, TokenCount: c.TokenCount,
 				}
-				subChunks := subChunker.splitContent(sec.content)
+				subChunks := subChunker.splitContent(sec.content, sec.startByte)
 				for _, sc := range subChunks {
+					trimmed := strings.TrimSpace(ancestorText + sc.text)
 					result = append(result, Chunk{
-						Text: ancestorText + sc, Metadata: sec.headingMap(),
+						Text:     trimmed,
+						Metadata: sec.headingMap(),
 					})
 				}
 			}
@@ -131,9 +149,7 @@ func (c *MarkdownChunker) Chunk(text string) []Chunk {
 	// Filter empty chunks and apply overlap.
 	var filtered []Chunk
 	for _, ch := range result {
-		trimmed := strings.TrimSpace(ch.Text)
-		if trimmed != "" {
-			ch.Text = trimmed
+		if ch.Text != "" {
 			filtered = append(filtered, ch)
 		}
 	}
@@ -147,6 +163,7 @@ func (c *MarkdownChunker) Chunk(text string) []Chunk {
 // section represents a parsed section of the document with its heading hierarchy.
 type section struct {
 	content   string   // the section's text content (may include its own heading)
+	startByte int      // inclusive UTF-8 byte offset in original input
 	ancestors []string // heading lines above this section (e.g., ["# Title", "## Section"])
 	levels    []int    // heading levels for each ancestor (e.g., [1, 2])
 }
@@ -206,7 +223,7 @@ func (c *MarkdownChunker) parseSections(text string) []section {
 
 	// If no headings found, treat entire text as one section (plain text fallback).
 	if len(headings) == 0 {
-		return []section{{content: text}}
+		return []section{{content: text, startByte: 0}}
 	}
 
 	// Build sections between headings.
@@ -216,9 +233,11 @@ func (c *MarkdownChunker) parseSections(text string) []section {
 
 	// Content before the first heading (if any).
 	if headings[0].index > 0 {
-		preamble := strings.TrimSpace(text[:headings[0].index])
-		if preamble != "" {
-			sections = append(sections, section{content: preamble})
+		s, e := trimSpaceSpan(text, 0, headings[0].index)
+		if s < e {
+			sections = append(sections, section{
+				content: text[s:e], startByte: s,
+			})
 		}
 	}
 
@@ -237,7 +256,9 @@ func (c *MarkdownChunker) parseSections(text string) []section {
 		if i+1 < len(headings) {
 			end = headings[i+1].index
 		}
-		content := text[start:end]
+		for end > start && text[end-1] == '\n' {
+			end--
+		}
 
 		// Build ancestor list: all headings above current level.
 		var ancestors []string
@@ -250,7 +271,8 @@ func (c *MarkdownChunker) parseSections(text string) []section {
 		}
 
 		sections = append(sections, section{
-			content:   strings.TrimRight(content, "\n"),
+			content:   text[start:end],
+			startByte: start,
 			ancestors: ancestors,
 			levels:    levels,
 		})
@@ -270,58 +292,74 @@ func headingLevel(line string) int {
 	return 0
 }
 
+type textSpan struct {
+	text  string
+	start int
+	end   int
+}
+
 // splitContent splits non-heading content using paragraph → sentence → word separators.
 var contentSeparators = []string{"\n\n", "\n", ". ", "! ", "? ", " "}
 
-func (c *MarkdownChunker) splitContent(text string) []string {
-	return c.splitRecursive(text, contentSeparators)
+func (c *MarkdownChunker) splitContent(text string, baseOffset int) []textSpan {
+	return c.splitRecursive(text, baseOffset, contentSeparators)
 }
 
 // splitRecursive splits text using the separator hierarchy. For each separator, it splits
 // the text and merges small pieces. If a piece is still too large, it recurses with the
 // next separator.
-func (c *MarkdownChunker) splitRecursive(text string, separators []string) []string {
+func (c *MarkdownChunker) splitRecursive(
+	text string, baseOffset int, separators []string,
+) []textSpan {
 	if c.tokenCount(text) <= c.ChunkSize {
-		return []string{text}
+		return []textSpan{{text: text, start: baseOffset, end: baseOffset + len(text)}}
 	}
 	if len(separators) == 0 {
-		return []string{text}
+		return []textSpan{{text: text, start: baseOffset, end: baseOffset + len(text)}}
 	}
 
 	sep := separators[0]
-	parts := splitKeepSeparator(text, sep)
+	parts := splitKeepSeparator(text, baseOffset, sep)
 	if len(parts) <= 1 {
-		return c.splitRecursive(text, separators[1:])
+		return c.splitRecursive(text, baseOffset, separators[1:])
 	}
 
-	var result []string
+	var result []textSpan
 	var current strings.Builder
+	curStart := -1
+	curEnd := 0
 	for _, part := range parts {
-		candidate := current.String() + part
+		candidate := current.String() + part.text
 		if current.Len() > 0 && c.tokenCount(candidate) > c.ChunkSize {
 			buf := current.String()
 			if c.tokenCount(buf) > c.ChunkSize {
-				result = append(result, c.splitRecursive(buf, separators[1:])...)
+				result = append(result, c.splitRecursive(buf, curStart, separators[1:])...)
 			} else {
-				result = append(result, buf)
+				result = append(result, textSpan{text: buf, start: curStart, end: curEnd})
 			}
 			current.Reset()
+			curStart = -1
 		}
-		current.WriteString(part)
+		if curStart < 0 {
+			curStart = part.start
+		}
+		curEnd = part.end
+		current.WriteString(part.text)
 	}
 	if current.Len() > 0 {
 		buf := current.String()
 		if c.tokenCount(buf) > c.ChunkSize {
-			result = append(result, c.splitRecursive(buf, separators[1:])...)
+			result = append(result, c.splitRecursive(buf, curStart, separators[1:])...)
 		} else {
-			result = append(result, buf)
+			result = append(result, textSpan{text: buf, start: curStart, end: curEnd})
 		}
 	}
 	return result
 }
 
 // applyOverlap adds overlap between consecutive chunks by prepending trailing characters
-// from the previous chunk. Overlap is approximated as ChunkOverlap * 4 characters.
+// from the previous chunk. Overlap is approximated as ChunkOverlap * 4 raw bytes. Because
+// overlapped chunks combine text from two regions, their SnippetOffset is nil.
 func (c *MarkdownChunker) applyOverlap(chunks []Chunk) []Chunk {
 	overlapChars := c.ChunkOverlap * 4
 	result := make([]Chunk, len(chunks))
@@ -342,6 +380,24 @@ func (c *MarkdownChunker) applyOverlap(chunks []Chunk) []Chunk {
 	return result
 }
 
+func trimSpaceSpan(s string, start, end int) (int, int) {
+	for start < end {
+		r, size := utf8.DecodeRuneInString(s[start:end])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		start += size
+	}
+	for end > start {
+		r, size := utf8.DecodeLastRuneInString(s[start:end])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		end -= size
+	}
+	return start, end
+}
+
 // tokenCount returns the token count, falling back to word count if no function is set.
 func (c *MarkdownChunker) tokenCount(text string) int {
 	if c.TokenCount != nil {
@@ -352,18 +408,22 @@ func (c *MarkdownChunker) tokenCount(text string) int {
 
 // splitKeepSeparator splits text by sep, keeping the separator attached to the preceding
 // segment so that rejoining produces the original text.
-func splitKeepSeparator(text, sep string) []string {
+func splitKeepSeparator(text string, baseOffset int, sep string) []textSpan {
 	parts := strings.Split(text, sep)
 	if len(parts) <= 1 {
-		return parts
+		return []textSpan{{text: text, start: baseOffset, end: baseOffset + len(text)}}
 	}
-	result := make([]string, 0, len(parts))
+	result := make([]textSpan, 0, len(parts))
+	pos := 0
 	for i, part := range parts {
+		seg := part
 		if i < len(parts)-1 {
-			result = append(result, part+sep)
-		} else {
-			result = append(result, part)
+			seg = part + sep
 		}
+		start := baseOffset + pos
+		end := start + len(seg)
+		result = append(result, textSpan{text: seg, start: start, end: end})
+		pos += len(seg)
 	}
 	return result
 }

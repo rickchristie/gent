@@ -56,6 +56,16 @@ type SearchResult struct {
 	// text. For BleveIndex: highlighted fragment, or document ID if highlights aren't configured.
 	Snippet string
 
+	// SnippetOffset is an optional UTF-8 source byte position for context expansion. Nil means
+	// unavailable or ambiguous; a pointer to 0 is a valid position at byte 0.
+	//
+	// FlatIndex preserves the snippet start supplied by Chunk.SnippetOffset. BleveIndex uses
+	// IncludeLocations and returns the earliest matched term's start when locations identify
+	// one non-array field. This Bleve anchor can be outside the displayed Snippet and is not
+	// its start. Multiple matched fields, array positions, or missing term vectors leave it nil.
+	// The caller must know the source field; this scalar does not identify it.
+	SnippetOffset *int
+
 	// Metadata contains additional information about the search result. For FusedIndex, the
 	// WeightedLinearFuser populates per-source scores:
 	//   - "bm25_raw": raw BM25 score before normalization

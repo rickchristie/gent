@@ -29,4 +29,10 @@ type Chunk struct {
 	// Currently used for future features (e.g. filtering). The primary
 	// context mechanism is prepending heading ancestors to Text.
 	Metadata map[string]string
+
+	// SnippetOffset is the optional UTF-8 byte start offset of Snippet (or Text when Snippet
+	// is empty) within the adapter's canonical source text. Nil means unavailable or ambiguous.
+	// Custom adapters may set this explicitly when they know a canonical source; FlatIndex
+	// treats negative offsets as nil and cannot validate against original source length.
+	SnippetOffset *int
 }

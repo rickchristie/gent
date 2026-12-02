@@ -27,8 +27,12 @@ Give the adapter and an existing embedder to FlatIndex:
 
 {{example:search-article}}
 
-The result contains the document ID, score, and matching text. The application owns the shared
-embedder. Close it after all indexes and queries finish.
+The result contains the document ID, score, matching text, and an optional `SnippetOffset`.
+`SnippetOffset` is a UTF-8 source byte position, or `nil` when unavailable or ambiguous.
+For vector results it marks the supplied snippet start. For Bleve it marks the earliest matched
+term in the sole matched, non-array field, which can be outside the displayed highlight.
+The caller must know the source field and controls context expansion around that position.
+The application owns the shared embedder. Close it after all indexes and queries finish.
 
 ## Combine results
 

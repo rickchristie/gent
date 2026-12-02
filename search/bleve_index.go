@@ -148,6 +148,7 @@ func (b *BleveIndex[Doc]) Search(
 
 	req := bleve.NewSearchRequestOptions(q, topK, 0, false)
 	req.Highlight = bleve.NewHighlight()
+	req.IncludeLocations = true
 
 	var theoreticalMax float64
 	b.mu.RLock()
@@ -165,7 +166,12 @@ func (b *BleveIndex[Doc]) Search(
 	results := make([]SearchResult, 0, len(bleveResults.Hits))
 	for _, hit := range bleveResults.Hits {
 		snippet := extractSnippet(hit)
-		r := SearchResult{Id: hit.ID, Score: hit.Score, Snippet: snippet}
+		r := SearchResult{
+			Id:            hit.ID,
+			Score:         hit.Score,
+			Snippet:       snippet,
+			SnippetOffset: extractSnippetOffset(hit),
+		}
 		if theoreticalMax > 0 {
 			r.Metadata = map[string]any{TheoreticalMaxKey: theoreticalMax}
 		}
@@ -354,6 +360,36 @@ func extractSnippet(hit *blevesearch.DocumentMatch) string {
 		}
 	}
 	return hit.ID
+}
+
+// extractSnippetOffset returns the earliest matched term's byte offset in the sole matched
+// field. It is a retrieval anchor, not the start of the displayed highlight. A scalar cannot
+// identify multiple matched fields or array elements, so those results have no offset.
+func extractSnippetOffset(hit *blevesearch.DocumentMatch) *int {
+	if len(hit.Locations) != 1 {
+		return nil
+	}
+	var offset *int
+	for _, terms := range hit.Locations {
+		for _, locations := range terms {
+			for _, location := range locations {
+				if location == nil {
+					continue
+				}
+				if len(location.ArrayPositions) > 0 {
+					return nil
+				}
+				if location.End <= location.Start || location.Start > uint64(math.MaxInt) {
+					continue
+				}
+				if offset == nil || location.Start < uint64(*offset) {
+					start := int(location.Start)
+					offset = &start
+				}
+			}
+		}
+	}
+	return offset
 }
 
 // Compile-time check.
