@@ -31,9 +31,7 @@ type valueEncoder struct {
 	declarations map[reflect.Type]string
 	cloning      bool
 	clone        *cloneBatchBases
-	// Reproduce the alternate spelling only when verifying an existing v3 receipt.
-	historicalRawJSON bool
-	texts             *runTexts
+	texts        *runTexts
 	// Only an unresolved tail needs its checked receipt bytes for the following replay step.
 	receipt []byte
 }
@@ -85,9 +83,7 @@ func (encoder *valueEncoder) valueExpected(
 func (encoder *valueEncoder) documentValue(value any) (encodingValue, error) {
 	switch value.(type) {
 	case SaveBatch, *SaveBatch:
-		if basis := batchTextBasis(value); basis != nil {
-			encoder.texts = newRunTexts(basis)
-		}
+		encoder.texts = newRunTexts(batchTextBasis(value))
 	case RunView, *RunView, runStateData:
 		encoder.texts = newRunTexts(&runTextBasis{})
 	}

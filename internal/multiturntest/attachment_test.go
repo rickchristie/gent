@@ -68,7 +68,7 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 		reads := files.Reads()
 		for _, batch := range recorder.batches[first:] {
 			assert.Equal(t, 0, bytes.Count(batch, []byte(encoded)), "file in batch")
-			applyV3Batch(t, codecs, batch, view.Apply, gent.ApplyApplied)
+			applyFixtureBatch(t, codecs, batch, view.Apply, gent.ApplyApplied)
 		}
 		state := recorder.states[len(recorder.states)-1]
 		assert.Equal(t, 0, bytes.Count(state, []byte(encoded)), "file in RunStateSnapshot")
@@ -152,7 +152,7 @@ func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
 	view := gent.NewRunView(handle.RunId())
 	for _, batch := range recorder.batches {
 		assert.Zero(t, bytes.Count(batch, []byte(encoded)))
-		applyV3Batch(t, codecs, batch, view.Apply, gent.ApplyApplied)
+		applyFixtureBatch(t, codecs, batch, view.Apply, gent.ApplyApplied)
 	}
 	archive, err := codecs.Marshal(view)
 	require.NoError(t, err)

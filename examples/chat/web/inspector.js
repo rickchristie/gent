@@ -192,12 +192,20 @@ export function createInspector(request, notify) {
     byId('data-meta').textContent = 'Reading accepted bytes…';
     try {
       const query = new URLSearchParams({runId: state.runId, kind: tab, path: byId('path').value});
+      if (isView) query.set('format', 'display');
       const response = await request(`/api/inspect?${query}`);
       if (current !== generation || response.status !== RequestStatus.Ready) return;
       const result = response.data;
       savedData = result;
       explorer = createRunExplorer(byId('run-explorer'), {
-        kind: tab, json: result.decoded, encoded: result.encoded,
+        kind: tab, json: result.decoded, encoded: isView ? async () => {
+          const params = new URLSearchParams(query);
+          params.set('format', 'archive'); params.set('batches', String(result.batchCount));
+          const download = await fetch('/api/inspect?' + params);
+          if (!download.ok) throw new Error('Cannot export this archive (HTTP ' +
+            download.status + ').');
+          return download.text();
+        } : result.encoded,
       }, {
         async fetchAttachment(ref, signal) {
           const query = new URLSearchParams({runId: result.runId, id: ref.id});

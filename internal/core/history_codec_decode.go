@@ -242,8 +242,7 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 		if !target.IsValid() || !target.CanSet() {
 			continue
 		}
-		if field.DeclaredType != r.declaredFieldType(target.Type()) &&
-			field.DeclaredType != r.fieldTypeName(target.Type(), true) {
+		if field.DeclaredType != r.declaredFieldType(target.Type()) {
 			r.status = valueDecodeIncompatible
 			return reflect.Value{}, fmt.Errorf("gent: changed declared type for %s.%s", value.Type, name)
 		}
@@ -429,13 +428,6 @@ func (r *valueDecoder) decodeContainer(value decodingValue, depth int,
 // Named types retain identity while their exported fields can evolve. Container declarations
 // remain exact. In particular, replacing string with any must not pass by assignability alone.
 func (r *CodecRegistry) declaredFieldType(t reflect.Type) string {
-	return r.fieldTypeName(t, false)
-}
-
-func (r *CodecRegistry) fieldTypeName(t reflect.Type, historicalRawJSON bool) string {
-	if historicalRawJSON && t == reflect.TypeFor[json.RawMessage]() {
-		return rawJSONAliasV3
-	}
 	if registration, ok := r.lookupType(t); ok && t.Name() != "" {
 		return registration.id
 	}
@@ -446,14 +438,14 @@ func (r *CodecRegistry) fieldTypeName(t reflect.Type, historicalRawJSON bool) st
 	case reflect.Struct:
 		return "struct"
 	case reflect.Pointer:
-		return "*" + r.fieldTypeName(t.Elem(), historicalRawJSON)
+		return "*" + r.declaredFieldType(t.Elem())
 	case reflect.Slice:
-		return "[]" + r.fieldTypeName(t.Elem(), historicalRawJSON)
+		return "[]" + r.declaredFieldType(t.Elem())
 	case reflect.Array:
-		return fmt.Sprintf("[%d]%s", t.Len(), r.fieldTypeName(t.Elem(), historicalRawJSON))
+		return fmt.Sprintf("[%d]%s", t.Len(), r.declaredFieldType(t.Elem()))
 	case reflect.Map:
-		return "map[" + r.fieldTypeName(t.Key(), historicalRawJSON) + "]" +
-			r.fieldTypeName(t.Elem(), historicalRawJSON)
+		return "map[" + r.declaredFieldType(t.Key()) + "]" +
+			r.declaredFieldType(t.Elem())
 	default:
 		return t.String()
 	}

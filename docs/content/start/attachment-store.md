@@ -54,14 +54,16 @@ v4, the PDF appears as a reference in the `SaveBatch`, `RunStateSnapshot`, and `
 `saved, err := execCtx.Task()` returns the original text and ordered file references. After checking
 `err`, the PDF in this example is the `*gent.AttachmentRef` at `saved.Messages[0].Parts[1]`.
 Inspecting the task, replaying saved batches, or opening the run inspector reads zero files.
+Use `codecs.MarshalRunViewDisplay(view)` to send these references to the explorer.
+[Inspect a saved run](/start/inspect-run/).
 For a preview, check the viewer's access to the run, then copy the selected `ref` to the writer
 `dst`.
 
 {{example:attachment-preview}}
 
 Keep the files while any retained run or archive refers to them, including after compaction.
-Give a restored worker access to the same files. Existing storage v3 saves can still use their
-inline files. [Storage compatibility](/storage/codecs/#upgrade-gent-with-saved-runs).
+Give a restored worker access to the same files after a Gent upgrade.
+[Storage compatibility](/storage/codecs/#upgrade-gent-with-saved-runs).
 
 ## Try it locally
 

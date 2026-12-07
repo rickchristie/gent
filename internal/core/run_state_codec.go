@@ -32,7 +32,7 @@ func (codecs *CodecRegistry) MarshalRunState(state *RunState) ([]byte, error) {
 //
 // Apply the accepted tail to State, then use Runner.Restore. Full batch replay and this
 // RunStateSnapshot-plus-tail path must produce the same state at the same accepted sequence,
-// including when the writer was an older Gent release using storage v3 or later.
+// including when the writer was an older Gent release using storage v4 or later.
 func (codecs *CodecRegistry) UnmarshalRunState(data []byte) (*RunStateLoadResult, error) {
 	invalid := func(detail string) (*RunStateLoadResult, error) {
 		return &RunStateLoadResult{Status: RunStateInvalid, Detail: detail}, nil

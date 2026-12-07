@@ -36,7 +36,7 @@ type executionRun struct {
 	root                    *ExecutionContext
 	components              map[string]CheckpointState
 	extensions              map[string]SavedCheckpointState
-	legacyFiles             map[string]bool
+	retainedInline          map[string]bool
 	files                   runFileIndex
 }
 
@@ -117,7 +117,7 @@ func (execCtx *ExecutionContext) stopRecording(err error) error {
 }
 
 // Task returns the original accepted task. Its ordered file references need no store reads.
-// A released v3 task can still contain the inline bytes that its writer saved.
+// A released v4 task can contain inline bytes carried forward by its writer.
 func (execCtx *ExecutionContext) Task() (*Task, error) {
 	execCtx.mu.RLock()
 	saved := execCtx.savedTask

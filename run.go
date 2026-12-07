@@ -4,8 +4,8 @@ import (
 	core "github.com/rickchristie/gent/internal/core"
 )
 
-// RunSchemaVersion identifies the current logical schema for saved runs. Storage v3 started
-// with schema 7. Future releases must read and replay that schema, including its batch receipts.
+// RunSchemaVersion identifies the current logical schema for saved runs. Storage v4 uses
+// schema 7. Future releases must read and replay that schema, including its batch receipts.
 // The storage discriminator and versions of individual component codecs are independent.
 const RunSchemaVersion = core.RunSchemaVersion
 
@@ -58,7 +58,7 @@ type SaveBatch = core.SaveBatch
 // continuation and recovery evidence. A RunStateSnapshot is optional replay acceleration; it must
 // never be the only saved copy of custom data or the last completed turn's result. The application
 // stores complete batches through Save; Gent owns coherent state capture, encoding, and replay.
-// This invariant applies across Gent upgrades from storage v3 onward. Store each document once.
+// This invariant applies across Gent upgrades from storage v4 onward. Store each document once.
 // Gent reads old framework data and preserves receipt identities without a storage migration.
 //
 // The invariant restores saved logical state, not a Go stack or identical future model output.

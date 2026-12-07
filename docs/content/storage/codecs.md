@@ -118,7 +118,7 @@ that same document. A v4 batch can also refer to a text body in its accepted pre
 to the matching RunState or RunView. A complete RunView or RunStateSnapshot defines its own text.
 Loading any of these documents performs zero attachment reads. Large documents use lossless Snappy
 compression when the final JSON is at least one eighth smaller. Documents below 8 KiB and documents
-without that saving keep plain tables. Both run document readers accept plain and compressed data.
+without that saving keep plain tables. The v4 reader accepts both representations.
 
 For directly readable tables, create the registry with
 `gent.WithCodecCompression(gent.CodecCompressionNone)`. Compression is a storage choice. It does not
@@ -138,22 +138,24 @@ format.
 
 ## Upgrade Gent with saved runs
 
-**Starting with storage v3, upgrading Gent requires no data migration.** Keep the bytes you stored.
-Every later Gent release must read those batches, RunStateSnapshots, and archives. Restore the
-accepted state with your usual calls. Use Continue for an unfinished task or NewTurn after a
-completed turn. You can append new batches to the same run. Existing receipts stay valid.
+**Storage v4 is the compatibility baseline.** Keep your original v4 bytes when you upgrade.
+Later releases must read those batches, RunStateSnapshots, and archives. Use Continue for an
+unfinished task or NewTurn after a completed turn. You can append new batches to the same run.
+Existing receipts stay valid.
 
-Every document has a top-level integer `formatVersion`. The v4 writer adds run text definitions
-and file references. V3 stores inline content. Its reader preserves the original receipts and
-can use historical files without a new store. A new task that supplies file bytes needs a store.
-Standalone component documents retain their v3 representation. The run schema and component
-versions are independent.
+Every document has a top-level integer `formatVersion`. Run schema and component versions are
+independent. Gent writes all durable documents in v4, including standalone registered values.
+Versions 1 through 3 are unsupported. A v3 load leaves the Unmarshal target intact.
+`UnmarshalRunState` reports `RunStateIncompatible`. V4 batches written by v0.11.0 retain their
+original receipts.
+
 Gent reads its old types and representations. Your application supplies compatible readers for its
 own custom data and the recovery binding for any unfinished tool operation. A provider can still
 decline a new request that uses expired provider context.
 
-V1 and v2 were development formats. The compatibility guarantee starts with v3. An older Gent
-reader can report a newer format as incompatible. Diagnostic JSON remains separate from storage.
+An older Gent reader can report a newer format as incompatible. Diagnostic JSON has a separate
+purpose. Use `codecs.MarshalRunViewDisplay(view)` for the reference explorer and the storage
+calls above for recovery. [Inspect a saved run](/start/inspect-run/).
 
 ## Set payload bounds
 

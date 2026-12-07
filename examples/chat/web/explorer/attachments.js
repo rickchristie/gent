@@ -3,8 +3,10 @@ import {element} from './dom.js';
 // The host owns authorization and retrieval. Inspecting metadata never starts a file request.
 export function attachmentRefs(root, runId) {
   const refs = new Map();
+  const visited = new WeakSet();
   const walk = value => {
-    if (value === null || typeof value !== 'object') return;
+    if (value === null || typeof value !== 'object' || visited.has(value)) return;
+    visited.add(value);
     if (value.runId === runId && typeof value.id === 'string' && value.id &&
         typeof value.mimeType === 'string' && Number.isSafeInteger(value.sizeBytes) &&
         value.sizeBytes >= 0) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
 
 	"github.com/rickchristie/gent"
@@ -218,4 +219,16 @@ func codecExample() (*gent.CodecRegistry, error) {
 	// Register before encoding, decoding, or execution that can save this value.
 	// docs:end codec-register
 	return codecs, nil
+}
+
+func writeRunDisplay(w http.ResponseWriter, codecs *gent.CodecRegistry, view *gent.RunView) error {
+	// docs:start archive-display
+	displayJSON, err := codecs.MarshalRunViewDisplay(view)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, err = w.Write(displayJSON)
+	return err
+	// docs:end archive-display
 }

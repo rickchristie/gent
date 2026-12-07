@@ -15,6 +15,14 @@ view can accept later batches. Loading checks that its retained execution projec
 the archive. This check compares saved logical values, including pointer-keyed metadata. Decoded
 copies have separate mutable values; they do not need the same process addresses.
 
+## Display an archive
+
+Call `codecs.MarshalRunViewDisplay(view)` on the registry that replayed the archive. Display
+version 1 uses the public RunView paths and shares repeated values inside one JSON document.
+The explorer shows custom values through their registered codec when needed. If that codec
+cannot encode a field, its type, path, and error stay visible beside the other fields.
+[Inspect a saved run](/start/inspect-run/).
+
 ## Compare original and effective content
 
 The archive retains original tasks, effective Hook inputs, native response evidence, rejected

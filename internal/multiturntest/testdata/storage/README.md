@@ -1,52 +1,30 @@
 # Persistence compatibility fixtures
 
 Keep the original fixture bytes when the writer, run schema, component codecs, or receipt algorithm
-changes. Add a new corpus for each new representation. The current reader and Runner must pass all
-historical cases. Generating the input with the current writer would hide a matching change on
-both sides.
+changes. The compatibility corpus starts with `v4.zip` and `v4-files.zip`. Add fixed inputs for
+each later representation. Test each supported writer's files with the current reader and Runner.
+Generating the input with the current writer would hide a matching change on both sides.
 
-## V3 baseline
+## V4 recovery fixtures
 
-`v3.zip` contains exact v3 storage documents captured on 2026-11-25 with run schema 7. The ZIP
-only bundles the fixtures. Gent receives each member's original bytes. Each line of
-`batches.jsonl` is one complete Recorder.Save document. The separating newline is outside it.
-The first three batches used plain tables. Subsequent batches used the default Snappy policy.
+`v4.zip` holds the run ID and three triples of SaveBatch, RunStateSnapshot, and RunView from
+the first content-reference writer. A local model accepted an imported assistant item with exact
+native JSON and returned a text answer. Current tests verify the fixed ZIP digest, original
+receipts, duplicate and tail replay, Continue, and NewTurn.
 
-A ReAct Runner used the savepoint matrix model and managed tool, custom LoopData, and compaction.
-Its task included a system instruction, an imported assistant message with binary and native
-content, and a user prompt. The first managed write completed externally just before interruption.
-A fresh Runner recovered it, compacted history, paused, and later finished the same turn.
+`v4-files.zip` holds a fixed PDF task, a typed image result, and a native JSON response. Only
+separate fixture members hold the original files. Tests replay the archive with an empty file
+store and then supply only the output image for its typed answer and native response.
 
-| Member | Accepted position |
-| --- | --- |
-| `batches.jsonl` | All 11 batches, events 1 through 27 |
-| `tool-ready.json` | RunStateSnapshot at event 8, before the first external write |
-| `paused.json` | RunStateSnapshot at event 17, after recovery and compaction |
-| `archive.json` | Complete RunView through event 17 |
-| `finished.json` | RunStateSnapshot at event 27, with accepted answer `Done` |
+`v4-managed.zip` contains the 11 batches of a Gent v0.11.0 ReAct run. The local tool wrote once
+before interruption. Recovery inspected that write, compaction saved the summary, and Continue
+finished the turn after a pause. The three captured states are from the tool-ready, paused, and
+terminal savepoints. Test the saved custom data and external call count on each restore path.
 
-The tests load these bytes with fresh registries, verify historical receipts and recovery behavior,
-and execute with current code. Check the saved logical state and effects. A future writer can use
-different output bytes. To inspect the files, use `unzip -l v3.zip` and `unzip -p v3.zip NAME`.
+`v4-display-12.json` holds the original twelve-turn text archive used for the explorer size
+comparison. Its 36 batches contain 84 events. `BenchmarkRunViewDisplay` reads its original bytes
+so the ordinary JSON encoder and display v1 see the same timestamps, receipts, and content.
 
-### Native JSON and mixed-format recovery
-
-`v3-native-go124.json` and `v3-native-go127.json` contain the same native response saved with
-v0.10.1. Go 1.24.10 and Go 1.27.3 gave its JSON field different declared type names.
-`v3-go124.zip` and `v3-go127.zip` hold complete turns written by that release on those compilers.
-`v4.zip` records the corresponding turn with the first content-reference writer on Go 1.24.10.
-
-Each ZIP contains a run ID and three triples of batch, RunStateSnapshot, and RunView. A local
-model accepted an imported assistant item with exact JSON bytes and returned a text answer.
-The tests verify the ZIP digests, original receipts, native bytes, each replay path, and execution
-of both Continue and NewTurn. Keep these files unchanged when adding a reader or a new writer.
-
-`v3-wire-identities.json` lists the 123 registered names and 413 exported field declarations
-observed with the v0.10.1 registry. The prefix `@/` expands to `github.com/rickchristie/gent/`.
-The two released toolchains differed only in the name for raw JSON and its declarations in
-`EncodedValue.Data` and `ProviderContinuation.Items`. Use this manifest to verify old names.
-
-`v4-files.zip` also contains a fixed PDF task, typed image output, and native JSON response.
-Only the separate fixture members hold the original files. Read the three saved positions with
-an empty attachment store. Supply only the output image to read the typed answer and the exact
-native response. The PDF must never be opened by these operations.
+`wire-identities.json` records built-in bindings and declared fields from Gent v0.11.0 on Go
+1.24.10. The prefix `@/` expands to `github.com/rickchristie/gent/`. It detects accidental
+changes to names independently of the Go toolchain. Keep these files unchanged when adding readers.

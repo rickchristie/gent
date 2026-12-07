@@ -124,7 +124,7 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 	run.files.setTask(task)
 	run.files.retain(&state.data, true)
 	if execCtx.config.AttachmentStore == nil {
-		run.legacyFiles = legacyFileIDs(&state.data, task)
+		run.retainedInline = retainedInlineIDs(&state.data, task)
 	}
 	run.id, run.historyOrder = state.RunId(), state.data.HistoryOrder
 	run.view = state.projection()

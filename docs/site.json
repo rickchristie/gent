@@ -17,6 +17,11 @@
           "path": "start/attachment-store",
           "title": "Implement an AttachmentStore",
           "description": "Store a file in SQLite, send a PDF to the model, and open one preview."
+        },
+        {
+          "path": "start/inspect-run",
+          "title": "Inspect a saved run",
+          "description": "Open an accepted run in the reference explorer and preview a selected file."
         }
       ]
     },

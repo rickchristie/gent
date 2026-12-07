@@ -1,6 +1,6 @@
 <critical_behavior>
 # Critical Behavior
-- Gent's Go API can change during development. The persistence guarantee below applies from v3.
+- Gent's Go API can change during development. The persistence guarantee below starts with v4.
 - **ALWAYS fully finish your tasks** when executing anything. Never stop to ask "would you like to continue?" or anything similar.
   You are given tasks, fully complete them, don't waste our time. Exception: Destructive actions with irreversible consequences.
 - **ALWAYS verify your work and assumptions**, don't just read the code, actually test what you're doing.
@@ -61,15 +61,17 @@
   remains usable. Do not require a saved run to use a matching Runner version. Preserve accepted
   evidence and counters. Allow changes to tools, limits, and steering messages. Report an explicit
   result when application-owned data or external provider state cannot be used.
-- **Persistence compatibility.** After a Gent upgrade, an application can read every accepted
-  SaveBatch, RunStateSnapshot, and RunView written in storage v3 or later. It can replay old and
-  new batches together, Continue an unfinished turn, and call NewTurn on a completed conversation.
+- **Persistence compatibility.** Storage v4 is the baseline for all durable documents, including
+  standalone values written by CodecRegistry.Marshal. Remove v3 reads and writes for all roots.
+  After an upgrade, applications can read every accepted v4 or later SaveBatch, RunStateSnapshot,
+  and RunView. They can replay old and new batches together, Continue an unfinished turn, and
+  call NewTurn on a completed conversation.
   The application never has to rewrite its stored bytes or run a data migration for a Gent upgrade.
   All storage formats have the same top-level JSON field `formatVersion`. Select the historical
   reader before interpreting its payload. Keep support for each released format, run schema,
   Gent-owned type and checkpoint, and its original receipt and replay rules. Adapt historical
   values in memory when necessary. Preserve original evidence, identities, and integrity checks.
-  Keep fixed files from each released representation and test them with the current Runner.
+  Keep fixed files from each released representation starting with v4. Test them with the Runner.
   Add fixtures for new representations and behaviors. Never regenerate old fixtures to pass a test.
   Application code owns its custom codecs and external tool recovery bindings.
 - Keep loop-specific models, prompts, retries, and checks on the Loop. Put common services and
@@ -113,6 +115,11 @@
   A compact RunStateSnapshot plus its tail restores execution but cannot replace the earlier archive
   for full troubleshooting. Unsaved live output and unexposed provider reasoning are outside this
   guarantee. Treat archive reconstruction as an implementation and test invariant.
+- **RunView display.** Use `CodecRegistry.MarshalRunViewDisplay(view)` to write explorer JSON
+  directly from a recovered RunView. The display has its own `displayVersion`, starting at 1.
+  Share repeated bodies across the task, history, and effective requests. Preserve each
+  occurrence and its source. Opening the explorer reads zero attachments. See the
+  [display contract](req-multi-turn.md#runview-display-json).
 - Keep the recovery invariant in Go documentation on Recorder and on RunState capture/replay APIs
   when implemented. Custom Next restarts at its entry point on restored data; its author owns safe
   repeated local work and new operations. Gent does not require custom step enums. Preserve accepted

@@ -38,26 +38,6 @@ type tableReader struct {
 	shared   []tableReadValue
 }
 
-// V3 tables belong to one document. Loading never needs another document or process dictionary.
-func (decoder *valueDecoder) documentV3(indexed savedJSONValue) (any, error) {
-	fields, err := tableObject(indexed, "formatVersion", "data", "digest")
-	if err != nil {
-		return nil, err
-	}
-	var digest string
-	if err := tableString(fields["digest"], &digest); err != nil {
-		return nil, err
-	}
-	if digest != v3DocumentDigest(fields["data"].bytes()) {
-		return nil, errors.New("gent: saved document digest mismatch")
-	}
-	dataValue, err := decoder.v3DocumentData(fields["data"])
-	if err != nil {
-		return nil, err
-	}
-	return decoder.readTypedTables(dataValue)
-}
-
 func (decoder *valueDecoder) readTypedTables(dataValue savedJSONValue) (any, error) {
 	reader := tableReader{registry: decoder.CodecRegistry}
 	root, err := reader.read(dataValue)
@@ -71,7 +51,15 @@ func (decoder *valueDecoder) readTypedTables(dataValue savedJSONValue) (any, err
 	// The physical document and its logical expansion have both passed their bounds. A
 	// compressed literal can be larger than MaxEncodedBytes without exceeding either bound.
 	decoder.documentRead = true
-	return decoder.decodedValue(value, 0)
+	result, err := decoder.decodedValue(value, 0)
+	if err != nil {
+		return nil, err
+	}
+	switch result.(type) {
+	case SaveBatch, *SaveBatch, RunView, *RunView, runStateData:
+		return nil, errors.New("gent: run document requires a text dictionary")
+	}
+	return result, nil
 }
 
 func tableObject(value savedJSONValue, names ...string) (map[string]savedJSONValue, error) {

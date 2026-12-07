@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// RunSchemaVersion identifies the current logical schema for saved runs. Storage v3 started
-// with schema 7. Future releases must read and replay that schema, including its batch receipts.
+// RunSchemaVersion identifies the current logical schema for saved runs. Storage v4 uses
+// schema 7. Future releases must read and replay that schema, including its batch receipts.
 // The storage discriminator and versions of individual component codecs are independent.
 const RunSchemaVersion = 7
 
@@ -176,7 +176,7 @@ func (batch *SaveBatch) ShouldCaptureRunStateSnapshot(everyNEvents uint64) bool 
 // continuation and recovery evidence. A RunStateSnapshot is optional replay acceleration; it must
 // never be the only saved copy of custom data or the last completed turn's result. The application
 // stores complete batches through Save; Gent owns coherent state capture, encoding, and replay.
-// This invariant applies across Gent upgrades from storage v3 onward. Store each document once.
+// This invariant applies across Gent upgrades from storage v4 onward. Store each document once.
 // Gent reads old framework data and preserves receipt identities without a storage migration.
 //
 // The invariant restores saved logical state, not a Go stack or identical future model output.
@@ -424,31 +424,8 @@ func BatchDigest(batch *SaveBatch, registries ...*CodecRegistry) (string, error)
 }
 
 func batchDigest(batch *SaveBatch, encoder *valueEncoder) (string, error) {
-	if batch.texts != nil {
-		encoder.texts = newRunTexts(batch.texts)
-		encoder.texts.limit, _ = encoder.expandedLimits()
-		return encodedBatchDigest(batch, encoder)
-	}
-	digest, err := encodedBatchDigest(batch, encoder)
-	if err != nil || batch.BatchId == "" || digest == batch.BatchId {
-		return digest, err
-	}
-	// Verify the actual data under each released v3 declaration. Trusting the saved ID alone
-	// would let a caller edit an accepted event and still present it as an exact retry.
-	legacy := newValueEncoder(encoder.CodecRegistry)
-	legacy.historicalRawJSON = true
-	old, err := encodedBatchDigest(batch, legacy)
-	if err != nil {
-		encoder.status = legacy.status
-		return "", err
-	}
-	if old == batch.BatchId {
-		return old, nil
-	}
-	return digest, nil
-}
-
-func encodedBatchDigest(batch *SaveBatch, encoder *valueEncoder) (string, error) {
+	encoder.texts = newRunTexts(batch.texts)
+	encoder.texts.limit, _ = encoder.expandedLimits()
 	copy := *batch
 	copy.BatchId = ""
 	// Receipt identity uses the complete typed value, independent of storage tables or sharing.
@@ -459,18 +436,15 @@ func encodedBatchDigest(batch *SaveBatch, encoder *valueEncoder) (string, error)
 	if err != nil {
 		return "", err
 	}
-	var payload any = value
-	if encoder.texts != nil {
-		payload = struct {
-			Batch encodingValue
-			Texts map[string]string
-		}{value, encoder.texts.definitions}
-	}
+	payload := struct {
+		Batch encodingValue
+		Texts map[string]string
+	}{value, encoder.texts.definitions}
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
 	}
-	if encoder.texts != nil && encoder.texts.missing {
+	if encoder.texts.missing {
 		encoder.receipt = data
 	}
 	digest := sha256.Sum256(data)

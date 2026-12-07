@@ -1,3 +1,4 @@
+import {readRunData} from '../web/explorer/data.js';
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -32,7 +33,7 @@ export async function saveRunEvidence(request, url, runId, folder, label) {
 }
 
 export async function checkAcceptedChat(page, expect, saved, prompts) {
-  const view = JSON.parse(saved['view-capture'].decoded);
+  const view = readRunData({kind: 'view', json: saved['view-capture'].decoded}).source;
   const evidence = acceptedEvidence(saved.state, view, prompts);
   const answers = page.locator('.message[data-type="final_answer"]');
   await expect(answers).toHaveCount(evidence.answers.length);

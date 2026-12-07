@@ -6,14 +6,16 @@ to try a recovered JSON file by itself.
 
 ## Input
 
-The component accepts **serialized diagnostic JSON of a recovered Gent value**. It reads Gent's
-RunView and RunState field layouts directly. No application-specific projection is required.
+Replay accepted batches or load a saved RunView in Go. Call `codecs.MarshalRunViewDisplay(view)`
+on the same registry. Send the returned JSON to the authorized operator. Use `json.Marshal(state)`
+for a recovered RunState. File references need no store access until the operator opens a preview.
 
-Keep the storage decoder in Go. Load bytes with `CodecRegistry.UnmarshalRunState` or
-`CodecRegistry.Unmarshal`, check the result, then use `json.Marshal` on the recovered value.
-Pass that JSON string to the component. This preserves Gent's type registry, custom codecs, and
-recovery validation in one place. The browser does not implement a second Go codec or validate
-recovery data. Diagnostic JSON must not be used as a replacement save format.
+The explorer reads display version 1 and the earlier unversioned diagnostic layout. Version 1
+stores shared values in an optional `displayValues` array. Each `{"$":i}` uses an earlier
+definition in the array, or any definition from the root. A literal object whose only name is
+`$` or `~` is wrapped as `{"~":object}`. The reader links shared objects in place. Logical field
+paths, order, and source links stay intact. Copy and Download return the original input string.
+An unknown display version produces an explicit error. Use Gent's storage codecs for recovery.
 
 ```html
 <link rel="stylesheet" href="/explorer/style.css">
@@ -24,8 +26,8 @@ recovery data. Diagnostic JSON must not be used as a replacement save format.
 import {createRunExplorer} from '/explorer/index.js';
 
 const explorer = createRunExplorer(document.querySelector('#saved-run'), {
-  kind: 'state', // Use 'view' for RunView.
-  json: recoveredJSON, // The exact string from Go json.Marshal.
+  kind: 'view',
+  json: displayJSON, // The exact string from MarshalRunViewDisplay.
   encoded: encodedJSON, // Optional exact CodecRegistry bytes, as a JSON string.
 }, {
   fetchAttachment: (ref, signal) => api.getRunAttachment(ref.runId, ref.id, signal),
@@ -44,7 +46,9 @@ raw JSON trees, byte sizes, Copy, and Download. The same component supports both
 does not need separate raw-data panels or export handlers. Supply both strings from the same
 accepted position. The component does not need the server's URL or a live ExecutionContext.
 
-The encoded string is optional when only recovered diagnostic JSON is available. Its tab then
+Supply `encoded` as an exact JSON string or an async function that returns the string. The
+explorer calls that function on first opening **Encoded Saved State**. Bind it to the same run
+and accepted position as the display. Omit it when only display JSON is available. Its tab then
 states that no encoded data was supplied. The standalone page accepts a second file for encoded
 bytes. Loading a new recovered file clears the previous encoded file to prevent a stale pair.
 

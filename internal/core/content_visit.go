@@ -98,10 +98,9 @@ func visitRequestParts(request *ModelCallRequest, visit func(ContentPart)) {
 	}
 }
 
-// A released v3 checkpoint can contain inline files even when the application never configured
-// a store. Permit exactly those original bodies in subsequent requests. Fresh task admission
-// always requires storage for incoming bytes, even on a worker restored from v3.
-func legacyFileIDs(data *runStateData, task *Task) map[string]bool {
+// A released v4 writer could carry forward inline media. Permit those exact saved bodies
+// during continuation. New task admission always requires storage for incoming files.
+func retainedInlineIDs(data *runStateData, task *Task) map[string]bool {
 	var ids map[string]bool
 	visit := func(part ContentPart) {
 		var file BinaryContent

@@ -93,9 +93,11 @@ test('navigation, public declarations, and search use the same source', () => {
   const content = filesUnder(path.join(docs, 'content')).map((name) =>
     path.relative(path.join(docs, 'content'), name).split(path.sep).join('/').replace(/\.md$/, ''));
   assert.deepEqual(teaching.toSorted(), content.toSorted());
-  assert.equal(teaching.length, 39);
-  assert.ok(navigation.groups.find((group) => group.title === 'Start')
-    .pages.some((page) => page.path === 'start/attachment-store'));
+  assert.equal(teaching.length, 40);
+  const start = navigation.groups.find(group => group.title === 'Start').pages;
+  for (const route of ['start/attachment-store', 'start/inspect-run']) {
+    assert.ok(start.some(page => page.path === route), route);
+  }
   assert.equal(teaching.every((route) => manifest.pages.some((item) => item.path === route)), true);
   const api = JSON.parse(read(path.join(output, 'api.json')));
   const keys = api.map((item) => `${item.package}/${item.name}`);
@@ -105,7 +107,8 @@ test('navigation, public declarations, and search use the same source', () => {
     'output', 'schema', 'compaction', 'format', 'search', 'policy', 'trace', 'common',
   ].sort());
   for (const name of ['ExecutionContext', 'RunState', 'RunView', 'Config', 'Recorder',
-    'ExecutionContext.RunId', 'RunState.Apply', 'Subscriber', 'Output']) {
+    'ExecutionContext.RunId', 'RunState.Apply', 'CodecRegistry.MarshalRunViewDisplay',
+    'Subscriber', 'Output']) {
     assert.equal(keys.includes(`gent/${name}`), true, name);
   }
   assert.equal(keys.includes('executor/Runner.NewTurn'), true);

@@ -42,13 +42,17 @@ func (r *CodecRegistry) contentDocument(tables []byte, texts map[string]string) 
 	body = append(body, `,"tables":`...)
 	body = append(body, tables...)
 	body = append(body, '}')
+	return r.sealDocument(body), nil
+}
+
+func (r *CodecRegistry) sealDocument(body []byte) []byte {
 	body = r.compressDocument(body)
-	wire := make([]byte, 0, len(body)+v3EnvelopeSize)
-	wire = append(wire, `{"formatVersion":4,"data":`...)
+	wire := make([]byte, 0, len(body)+documentEnvelopeSize)
+	wire = append(wire, documentPrefix...)
 	wire = append(wire, body...)
 	wire = append(wire, `,"digest":"`...)
 	wire = append(wire, v4Digest(body)...)
-	return append(wire, '"', '}'), nil
+	return append(wire, '"', '}')
 }
 
 func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
@@ -63,9 +67,23 @@ func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
 	if checksum != v4Digest(envelope["data"].bytes()) {
 		return nil, errors.New("gent: saved document digest mismatch")
 	}
-	data, err := decoder.v3DocumentData(envelope["data"])
+	data, err := decoder.documentData(envelope["data"])
 	if err != nil {
 		return nil, err
+	}
+	// Standalone components carry only typed tables. Run roots also need a text basis for
+	// admission, receipt checks, and recovery. Validate each complete shape below.
+	run := false
+	if err := data.object(func(name string, _ savedJSONValue) error {
+		if name == "texts" || name == "tables" {
+			run = true
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if !run {
+		return decoder.readTypedTables(data)
 	}
 	body, err := tableObject(data, "texts", "tables")
 	if err != nil {

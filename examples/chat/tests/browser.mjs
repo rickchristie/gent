@@ -1,3 +1,5 @@
+import {checkDisplay} from './browser-display.mjs';
+import {readRunData} from '../web/explorer/data.js';
 import assert from 'node:assert/strict';
 import {startLocalBrowserNetwork} from '../../../scripts/test-browser-network.mjs';
 import {startGeminiFixture} from './gemini-browser-fixture.mjs';
@@ -67,6 +69,7 @@ try {
   network = await startLocalBrowserNetwork();
   browser = await chromium.launch({headless: true, proxy: network.proxy, args: ['--no-sandbox'],
     executablePath: process.env.CHROME_PATH || '/opt/google/chrome/chrome'});
+  if (!live) await checkDisplay(browser, url, folder, expect);
   const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
@@ -185,7 +188,7 @@ try {
       `&kind=${kind}&path=capture`);
     const inspected = await response.json();
     assert.equal(inspected.head, accepted.head);
-    const decoded = JSON.parse(inspected.decoded);
+    const decoded = readRunData({kind, json: inspected.decoded}).source;
     assert.equal(kind === 'view' ? decoded.runId : decoded.RunId, runId);
     assert.equal(kind === 'view' ? decoded.lastAppliedEventSequenceNumber :
       decoded.EventSequenceNumber, accepted.head);
@@ -254,7 +257,12 @@ try {
   await standalone.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin: url});
   const savedView = await (await page.request.get(`${url}/api/inspect?runId=${runId}` +
     '&kind=view&path=capture')).json();
-  if (!live) await checkDisclosureHierarchy(browser, url, expect, savedView.decoded, shots, errors);
+  // Test-only variants edit individual occurrences. Give them an unversioned logical copy.
+  // File import, raw export, and the running chat still use the exact Go display document.
+  const logical = readRunData({kind: 'view', json: savedView.decoded}).source;
+  delete logical.displayVersion;
+  const variantJSON = JSON.stringify(logical);
+  if (!live) await checkDisclosureHierarchy(browser, url, expect, variantJSON, shots, errors);
   await standalone.locator('#file').setInputFiles({name: 'recovered-view.json',
     mimeType: 'application/json', buffer: Buffer.from(savedView.decoded)});
   await expect(standalone.locator('.gent-run-explorer h4')).toHaveText('Accepted archive');
@@ -265,17 +273,17 @@ try {
     mimeType: 'application/json', buffer: Buffer.from(savedView.encoded)});
   await checkRawTabs(standalone, expect, standalone.locator('.gent-run-explorer'), savedView);
   const standaloneTools = await checkSavedTools(standalone, expect,
-    standalone.locator('.gent-run-explorer'), JSON.parse(savedView.decoded).history);
+    standalone.locator('.gent-run-explorer'), logical.history);
   await standalone.screenshot({path: join(shots, `${provider}-explorer-tools.png`),
     fullPage: true});
-  if (!live) await checkAdditionalEvidence(standalone, expect, savedView.decoded);
-  await checkRequestPaging(standalone, expect, savedView.decoded);
-  await checkToolGroups(standalone, expect, savedView.decoded,
+  if (!live) await checkAdditionalEvidence(standalone, expect, variantJSON);
+  await checkRequestPaging(standalone, expect, variantJSON);
+  await checkToolGroups(standalone, expect, variantJSON,
     join(shots, `${provider}-tool-group.png`));
   await standalone.locator('#file').setInputFiles({name: 'invalid.json',
     mimeType: 'application/json', buffer: Buffer.from('{}')});
   await expect(standalone.locator('#notice')).toHaveText(
-    'Pass JSON of a recovered RunState or RunView, from Go json.Marshal.');
+    'Pass RunView display JSON or recovered RunState JSON.');
   if (standaloneTools.length) await expect(standalone.locator('.ge-detail h5').first())
     .toHaveText(standaloneTools.at(-1).Name);
   // Instance state and lifecycle stay local. Unsafe content must stay text in both instances.
@@ -298,7 +306,7 @@ try {
     result.updated = host.querySelector('.ge-content').textContent;
     explorer.destroy(); result.remaining = host.children.length; host.remove();
     return result;
-  }, savedView.decoded);
+  }, variantJSON);
   assert.deepEqual(isolated, {instances: 2, content: '<img src=x onerror="alert(1)">', images: 0,
     selected: [{kind: 'view', path: '/history/entries/0/Messages/0'}],
     updated: first, remaining: 0});

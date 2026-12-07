@@ -48,7 +48,7 @@ func TestCodecCompression(t *testing.T) {
 			if !assert.NoError(t, err) {
 				return
 			}
-			compressed := v3Compressed(t, data)
+			compressed := documentCompressed(t, data)
 			// Decoding does not depend on the writer's compression preference or process state.
 			var restored any
 			assert.NoError(t, NewCodecRegistry(WithCodecCompression(CodecCompressionNone)).
@@ -66,15 +66,13 @@ func TestCodecCompression(t *testing.T) {
 }
 
 // Check the saved representation itself. Enabling compression can still produce plain tables.
-func v3Compressed(t *testing.T, data []byte) bool {
-	return documentCompressed(t, data, 3)
-}
+func documentCompressed(t *testing.T, data []byte) bool {
 
-func documentCompressed(t *testing.T, data []byte, version int) bool {
 	t.Helper()
 	var document savedDocument
 	if !assert.NoError(t, json.Unmarshal(data, &document)) ||
-		!assert.Equal(t, version, document.FormatVersion) || !assert.NotEmpty(t, document.Data) {
+		!assert.Equal(t, savedDocumentVersion, document.FormatVersion) ||
+		!assert.NotEmpty(t, document.Data) {
 		t.FailNow()
 	}
 	switch document.Data[0] {
@@ -92,8 +90,8 @@ func compressedTestDocument(t *testing.T, compressed []byte) []byte {
 	t.Helper()
 	payload, err := json.Marshal(base64.StdEncoding.EncodeToString(compressed))
 	assert.NoError(t, err)
-	data, err := json.Marshal(savedDocument{FormatVersion: savedDocumentV3,
-		Data: payload, Digest: v3DocumentDigest(payload)})
+	data, err := json.Marshal(savedDocument{FormatVersion: savedDocumentVersion,
+		Data: payload, Digest: v4Digest(payload)})
 	assert.NoError(t, err)
 	return data
 }

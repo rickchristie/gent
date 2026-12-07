@@ -38,7 +38,7 @@ func (p *attachmentPass) part(part ContentPart) (ContentPart, bool, error) {
 	switch v := part.(type) {
 	case BinaryContent:
 		if !p.expand {
-			if len(p.legacy) != 0 && p.legacy[fileID(v.Data)] {
+			if len(p.retainedInline) != 0 && p.retainedInline[fileID(v.Data)] {
 				return v, false, nil
 			}
 			ref, err := p.put(v)
@@ -46,7 +46,7 @@ func (p *attachmentPass) part(part ContentPart) (ContentPart, bool, error) {
 		}
 	case *BinaryContent:
 		if !p.expand {
-			if len(p.legacy) != 0 && p.legacy[fileID(v.Data)] {
+			if len(p.retainedInline) != 0 && p.retainedInline[fileID(v.Data)] {
 				return v, false, nil
 			}
 			ref, err := p.put(*v)
@@ -139,7 +139,7 @@ func (p *attachmentPass) request(request *ModelCallRequest) (*ModelCallRequest, 
 }
 
 func (p *attachmentPass) task(input *Task) (*Task, error) {
-	p.legacy = nil
+	p.retainedInline = nil
 	task := *input
 	var err error
 	task.Instructions, _, err = projectItems(input.Instructions, p.messageParts)

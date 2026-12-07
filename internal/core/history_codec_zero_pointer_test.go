@@ -113,7 +113,7 @@ func TestZeroSizePointerMapIdentity(t *testing.T) {
 				if !assert.NoError(t, err) {
 					return
 				}
-				assert.Equal(t, compression == CodecCompressionSnappy, v3Compressed(t, data))
+				assert.Equal(t, compression == CodecCompressionSnappy, documentCompressed(t, data))
 				component, err := codecs.Decode(encoded)
 				if !assert.NoError(t, err) {
 					return

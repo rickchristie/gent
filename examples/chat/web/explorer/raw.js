@@ -21,6 +21,20 @@ export function renderRaw(data, raw, section) {
   node.append(heading, element('p', 'ge-note', encoded ?
     'Exact codec bytes. Use this form for storage and recovery.' :
     'JSON of the recovered value. For inspection, not recovery.'));
+  if (typeof json === 'function') {
+    const status = element('p', 'ge-note', 'Reading encoded archive…');
+    node.append(status);
+    // This input owns the pending export. A late result can only update its original panel.
+    raw.pending ??= Promise.resolve().then(json);
+    raw.pending.then(text => {
+      raw.encoded = text;
+      node.replaceChildren(...renderRaw(data, raw, section).childNodes);
+    }).catch(error => {
+      delete raw.pending;
+      status.textContent = error.message;
+    });
+    return node;
+  }
   if (json === undefined) {
     node.append(element('p', 'ge-empty',
       'No encoded saved state was supplied to this inspector.'));

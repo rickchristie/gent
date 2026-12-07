@@ -85,7 +85,7 @@ and continuation fields. **Encoded Saved State** and **Recovered State JSON** ar
 component. Each has an exact byte size, Copy, and Download. Exports keep the original bytes.
 
 The component is in [web/explorer](web/explorer/README.md). Copy that directory and pass the JSON
-string produced by Go `json.Marshal` on a recovered RunView or RunState, plus the optional encoded
+from `codecs.MarshalRunViewDisplay(view)` or `json.Marshal(state)`, plus the optional encoded
 JSON string for the same saved position. Gent's Go codec continues
 to own decoding and validation of storage bytes. The component has no chat server dependency.
 Open <http://127.0.0.1:8088/explorer/demo.html> to inspect a downloaded recovered JSON file locally.
@@ -179,10 +179,13 @@ state. Refresh loads a newer head. RunView and RunState each show two sections a
 - **Encoded saved state** uses Gent's codec, including native type information and, for a
   RunStateSnapshot, integrity data. This represents the recovered value after tail replay, not the
   sum of the stored batch bytes. Copy and Download preserve these exact encoded bytes.
-- **Recovered state · JSON** uses Go's `json.Marshal` on the recovered RunView or RunState. This
-  diagnostic form exposes the recovered fields without codec wrappers around the whole value.
+- **Recovered state · JSON** uses display version 1 for a RunView and `json.Marshal(state)` for a
+  RunState. The RunView display shares repeated values and preserves file references.
   Fields whose declared type is EncodedValue still keep that type's representation. This JSON is
   for inspection; use the encoded section for recovery.
+
+The RunView tab first requests only the display. Opening the encoded tab exports the original
+batch prefix, even if the conversation has since advanced.
 
 Each section shows the UTF-8 byte length of its compact JSON document, before HTTP encoding. This
 is a serialized size, not a Go heap measurement. Reformatting a RunStateSnapshot can invalidate its

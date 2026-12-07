@@ -2,7 +2,6 @@ package gent
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -10,11 +9,10 @@ import (
 
 // All durable formats use a JSON object with one unsigned formatVersion field. Only this
 // discriminator is permanent. Select the reader before interpreting any version-specific fields.
-// Keep the v3 reader and its receipt rules when a later writer uses a different representation.
-const savedDocumentV3 = 3
+const savedDocumentVersion = 4
 
-const v3DocumentPrefix = `{"formatVersion":3,"data":`
-const v3EnvelopeSize = len(v3DocumentPrefix) + len(`,"digest":""}`) + sha256.Size*2
+const documentPrefix = `{"formatVersion":4,"data":`
+const documentEnvelopeSize = len(documentPrefix) + len(`,"digest":""}`) + sha256.Size*2
 
 func (decoder *valueDecoder) document(data []byte) (any, error) {
 	if err := decoder.checkEncodedSize(len(data)); err != nil {
@@ -29,9 +27,7 @@ func (decoder *valueDecoder) document(data []byte) (any, error) {
 		return nil, err
 	}
 	switch version {
-	case savedDocumentV3:
-		return decoder.documentV3(object)
-	case 4:
+	case savedDocumentVersion:
 		return decoder.documentV4(object)
 	default:
 		decoder.status = valueDecodeIncompatible
@@ -134,15 +130,6 @@ func tableKind(tag int) (tableNodeKind, error) {
 	default:
 		return "", errors.New("gent: invalid layout reference")
 	}
-}
-
-// Include the format marker in the digest. This detects changed storage bytes, not a writer
-// with permission to replace both the data and its digest. Storage trust remains with the app.
-func v3DocumentDigest(data []byte) string {
-	hash := sha256.New()
-	hash.Write([]byte("gent-saved-document:3\n"))
-	hash.Write(data)
-	return hex.EncodeToString(hash.Sum(nil))
 }
 
 type tableMeasure struct {

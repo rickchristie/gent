@@ -126,7 +126,7 @@ func TestCheckpointValueIdentityAndRejectedReplacement(t *testing.T) {
 				execCtx.Release()
 				compressed := false
 				for _, data := range recorder.batches {
-					compressed = documentCompressed(t, data, 4) || compressed
+					compressed = documentCompressed(t, data) || compressed
 				}
 				assert.Equal(t, compression == CodecCompressionSnappy, compressed)
 				for _, path := range []string{"full batches", "RunStateSnapshot plus tail",

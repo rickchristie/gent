@@ -2,6 +2,7 @@ package examples
 
 import (
 	"context"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/rickchristie/gent"
@@ -182,6 +183,12 @@ func TestReplayExamples(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, saved.Head, view.LastAppliedEventSequenceNumber)
 			assert.Equal(t, view.Activity, accepted.Events)
+			response := httptest.NewRecorder()
+			require.NoError(t, writeRunDisplay(response, config.Codecs, view))
+			display, err := config.Codecs.MarshalRunViewDisplay(view)
+			require.NoError(t, err)
+			assert.Equal(t, display, response.Body.Bytes())
+			assert.Equal(t, "application/json", response.Header().Get("Content-Type"))
 			before, err := config.Codecs.MarshalRunState(full)
 			assert.NoError(t, err)
 			state := full

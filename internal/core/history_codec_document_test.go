@@ -61,7 +61,7 @@ func TestSavedDocumentValidatesBeforeCustomDecode(t *testing.T) {
 	body.Shared = append(body.Shared, json.RawMessage(fmt.Sprintf(`[-2,%d]`, len(body.Shared))))
 	document.Data, err = json.Marshal(body)
 	assert.NoError(t, err)
-	document.Digest = v3DocumentDigest(document.Data)
+	document.Digest = v4Digest(document.Data)
 	data, err = json.Marshal(document)
 	assert.NoError(t, err)
 	var value ownedJSONValue
@@ -208,7 +208,7 @@ func TestRunStateDocumentLoadResults(t *testing.T) {
 	}
 }
 
-func TestRunStateChecksLogicalSchemaInsideStorageV3(t *testing.T) {
+func TestRunStateChecksLogicalSchemaInsideStorageV4(t *testing.T) {
 	type input struct{ value any }
 	type expected struct{ result *RunStateLoadResult }
 	type testCase struct {
@@ -278,7 +278,7 @@ func TestRunStorageSharesVersionMarker(t *testing.T) {
 	}
 }
 
-// Future versions can replace every v3 field except the discriminator. The dispatcher must
+// Future versions can replace every v4 field except the discriminator. The dispatcher must
 // classify the version before consulting table, compression, or schema rules.
 func TestSavedDocumentVersionDispatch(t *testing.T) {
 	type input struct{ document string }
@@ -297,6 +297,8 @@ func TestSavedDocumentVersionDispatch(t *testing.T) {
 			expected{RunStateIncompatible, "gent: unsupported saved document version 1"}},
 		{"compressed development format", input{`{"formatVersion":2,"data":"","digest":""}`},
 			expected{RunStateIncompatible, "gent: unsupported saved document version 2"}},
+		{"retired storage version", input{`{"unknown":null,"formatVersion":3}`},
+			expected{RunStateIncompatible, "gent: unsupported saved document version 3"}},
 		{"future payload and reordered header", input{`{"binary":"AA==","formatVersion":5}`},
 			expected{RunStateIncompatible, "gent: unsupported saved document version 5"}},
 		{"largest future version", input{`{"formatVersion":18446744073709551615}`},
@@ -356,12 +358,12 @@ func expandTestDocument(t *testing.T, codecs *CodecRegistry, data []byte) []byte
 	if !assert.NoError(t, json.Unmarshal(data, &document)) {
 		t.FailNow()
 	}
-	assert.Equal(t, v3DocumentDigest(document.Data), document.Digest)
+	assert.Equal(t, v4Digest(document.Data), document.Digest)
 	indexed, err := indexSavedJSON(document.Data)
 	if !assert.NoError(t, err) {
 		t.FailNow()
 	}
-	indexed, err = codecs.v3DocumentData(indexed)
+	indexed, err = codecs.documentData(indexed)
 	if !assert.NoError(t, err) {
 		t.FailNow()
 	}
@@ -380,8 +382,8 @@ func testDocument(t *testing.T, payload string) []byte {
 		t.FailNow()
 	}
 	content := compact.Bytes()
-	data, err := json.Marshal(savedDocument{FormatVersion: savedDocumentV3,
-		Data: content, Digest: v3DocumentDigest(content)})
+	data, err := json.Marshal(savedDocument{FormatVersion: savedDocumentVersion,
+		Data: content, Digest: v4Digest(content)})
 	if !assert.NoError(t, err) {
 		t.FailNow()
 	}
@@ -553,7 +555,7 @@ func TestSavedDocumentIntegrityAndTruncation(t *testing.T) {
 			return bytes.Replace(data, []byte(`95`), []byte(`96`), 1)
 		}}, expected{"gent: saved document digest mismatch"}},
 		{"version", input{func(data []byte) []byte {
-			return bytes.Replace(data, []byte(`"formatVersion":3`), []byte(`"formatVersion":5`), 1)
+			return bytes.Replace(data, []byte(`"formatVersion":4`), []byte(`"formatVersion":5`), 1)
 		}}, expected{"gent: unsupported saved document version 5"}},
 		{"truncated", input{func(data []byte) []byte { return data[:len(data)-1] }},
 			expected{"gent: invalid encoded JSON"}},

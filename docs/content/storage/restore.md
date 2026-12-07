@@ -1,6 +1,6 @@
 Register current codecs and bind current services before loading state. Gent permits changed code
 and configuration when saved data remains usable. Restore does not require an identical Runner
-version. For runs saved in storage v3 or later, a Gent upgrade uses the same restore procedure.
+version. For runs saved in storage v4 or later, a Gent upgrade uses the same restore procedure.
 The application keeps its original bytes.
 See [Storage compatibility](/storage/codecs/#upgrade-gent-with-saved-runs).
 

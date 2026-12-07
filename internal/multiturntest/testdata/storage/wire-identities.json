@@ -21,6 +21,7 @@
     "@/AgentLoopResult",
     "@/AssistantContent",
     "@/AssistantContentType",
+    "@/AttachmentRef",
     "@/BaseEvent",
     "@/BeforeExecutionEvent",
     "@/BeforeIterationEvent",
@@ -76,6 +77,7 @@
     "@/ModelStatus",
     "@/ModelToolCallRequest",
     "@/ModelToolCallResponse",
+    "@/NativeFileItem",
     "@/OutputValidationEvent",
     "@/OutputValidationStage",
     "@/PTCIntegerMode",
@@ -114,6 +116,7 @@
     "@/UserMessageRetentionEntry",
     "@/UserMessageRetentionInput",
     "@/UserMessageRetentionResult",
+    "@/attachmentOutput",
     "@/historySource",
     "@/modelToolResponseData",
     "@/runStateData",
@@ -174,6 +177,12 @@
       "Content": "[]@/ContentPart",
       "MessageId": "/string",
       "Type": "@/AssistantContentType"
+    },
+    "@/AttachmentRef": {
+      "Id": "/string",
+      "MIMEType": "/string",
+      "RunId": "/string",
+      "SizeBytes": "/int64"
     },
     "@/BaseEvent": {
       "AttemptId": "/string",
@@ -469,6 +478,11 @@
       "ID": "/string",
       "Type": "/string"
     },
+    "@/NativeFileItem": {
+      "Exact": "*@/AttachmentRef",
+      "Files": "[]*@/AttachmentRef",
+      "Fragments": "[][]/uint8"
+    },
     "@/OutputValidationEvent": {
       "Accepted": "/bool",
       "BaseEvent": "@/BaseEvent",
@@ -492,6 +506,7 @@
       "RawArguments": "/string"
     },
     "@/ProviderContinuation": {
+      "FileItems": "map[/int]*@/NativeFileItem",
       "Items": "[]encoding/json/RawMessage",
       "Provider": "/string"
     },
@@ -643,6 +658,11 @@
       "EarlierContentOmitted": "/bool",
       "Messages": "[]*@/UserMessageRetentionEntry",
       "RetainedBytes": "/int"
+    },
+    "@/attachmentOutput": {
+      "Body": "*@/NativeFileItem",
+      "Header": "@/EncodedValue",
+      "TypeName": "/string"
     },
     "@/historySource": {
       "ContextId": "/string",

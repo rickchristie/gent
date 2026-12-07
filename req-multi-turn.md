@@ -1,9 +1,9 @@
 # Multi-turn execution and RunStateSnapshots
 
-Decisions through D145 cover multi-turn execution and the released storage v3 contract.
-D146–D148 define storage v4 content references and the explorer interface.
-See [Content references and attachments](#content-references-and-attachments) for the locked
-interfaces, reader contracts, and compatibility tests.
+Decisions through D145 cover multi-turn execution, recovery, and capture. D146–D148 define
+[content references and attachments](#content-references-and-attachments). D149 sets the
+[storage compatibility baseline at v4](#storage-compatibility-from-v4). D150 defines
+[RunView display JSON](#runview-display-json).
 
 The latest locked decision governs each topic. Superseded declarations and review questions have
 been removed. Decision IDs below identify approval sources; they do not define competing versions.
@@ -66,7 +66,7 @@ alone must restore all of this state. This is an implementation and test invaria
 
 With D146/D147, replay restores the references to accepted files without reading their bytes.
 An application that needs to use or display those files must also retain them in its attachment
-store. D144 continues to cover files already stored inline in v3.
+store.
 
 The guarantee covers logical state and continuation. It does not serialize a Go stack, promise
 identical future model output, or undo external effects. Reuse accepted managed results and
@@ -102,8 +102,7 @@ active and required context, counters and allocation, plans/recovery evidence, a
 data. It retains the last completed result. Custom saved steps remain optional. Exact private
 fields, package placement, indexes, byte format, and allocation mechanics are implementation choices
 under these guarantees, not additional public interfaces. Large custom data or the last result can
-still make retained state large. Storage v3 can also retain inline media. D146 covers file bytes
-in storage v4.
+still make retained state large. D146 places file bytes in the attachment store.
 
 Keep absolute history positions and identity-allocation high-water marks separate from retained
 slice lengths. Removing old entries from execution state must not reduce its history revision,
@@ -801,9 +800,8 @@ Recorder supports same-process restoration; persistent storage is needed for cra
 Capture cost must scale with retained execution state, not the full RunView archive or replay of all
 old batches. Stable capture can require copies, while immutable sharing can reduce work under
 explicit ownership. Encoding, bytes written, allocations, and save delay need separate measurements.
-Large custom data or v3 inline media can dominate cost. Measure referenced media separately under
-D146/D147. Do not treat measurements of the old complete RunView as measurements of this
-retained-state design. (D40/D78/D119)
+Large custom data can dominate cost. Measure the retained state, the complete RunView, and the
+external file bytes separately. (D40/D78/D119/D146/D147)
 
 ### Saved document representation — approved 2026-11-19
 
@@ -817,17 +815,17 @@ cost reductions. Keep all logical content and behavior. Measurements, implementa
 the limits of local capacity tests are recorded in
 [Persistence and execution footprint](development/performance-footprint.md).
 
-Keep the public Marshal, Unmarshal, MarshalRunState, and UnmarshalRunState calls. In storage v3,
-each document is self-contained. Full type names occur in local tables, layouts retain declared
-fields and versions, and equal typed values can use local references. D146/D147 specify which
-content the next representation can reference outside a document. Preserve recovery evidence,
-archived originals, full prompts, compaction behavior, exact native bytes, concrete types,
-nil/empty distinctions, and accepted identities.
+Keep the public Marshal, Unmarshal, MarshalRunState, and UnmarshalRunState calls. In storage v4,
+full type names occur in local tables. Layouts retain declared fields and versions. Equal typed
+values can use local references. A RunStateSnapshot and a RunView each define all their own text.
+A batch can refer to text in its accepted prefix. Files use the attachment store under D146.
+Preserve recovery evidence, archived originals, full prompts, compaction behavior, exact native
+bytes, concrete types, nil/empty distinctions, and accepted identities.
 
 Read the compact format directly. Do not first allocate the full expanded JSON representation.
 Shared wire values must produce independently owned mutable Go values under D78. Keep existing
 field-evolution and logical-state checks. Validate integrity, table indexes, slot counts, reference
-order, and expansion bounds before typed construction. A v3 table reference resolves within its
+order, and expansion bounds before typed construction. A table reference resolves within its
 own document. All readers must reject cycles and enforce limits for repeated and ignored values.
 Keep batch receipt identity independent of storage-table choices. Component EncodedValue APIs
 retain their existing purpose.
@@ -835,25 +833,32 @@ retain their existing purpose.
 Measure stored bytes, CPU time, allocations, and replay behavior. Run the full native, CGO-disabled,
 and race suites. Review the completed change against this requirements document before claiming
 completion, as the owner requested. The later footprint decision includes lossless compression.
-Storage v3 uses no external compression dictionary. D147 gives shared logical content an identity
+Storage v4 uses no external compression dictionary. D147 gives shared logical content an identity
 inside the run.
 
-### Locked persistence compatibility from storage v3 — D144, 2026-11-24
+### Storage compatibility from v4
 
-Every subsequent Gent release must read and use complete documents written in v3 or later.
-The application stores the same bytes and uses its normal recovery calls after an upgrade.
-Gent owns historical readers and any in-memory conversions for its types, run schemas, registered
-framework codecs, managed checkpoints, and receipt rules. A Gent upgrade requires no storage
-migration, rewritten receipts, or replay of accepted external effects. Storage v1 and v2 predate
-this baseline.
+**D149, locked 2026-12-07.** The owner confirmed that there are no saved runs. Storage v4 is the
+sole supported format at this baseline. This decision replaces the v3 baseline in D144.
+Remove the v3 reader, writer, and v3-only receipt and replay paths. Retire fixtures and tests that
+expect successful v3 or mixed-v3 loads. Write all durable roots in v4, including SaveBatch,
+RunStateSnapshot, RunView, and standalone registered values passed to `CodecRegistry.Marshal`.
+Keep table and compression code used by v4. Component `Encode` and `Decode` retain their separate,
+versioned EncodedValue contract.
 
-Use the permanent top-level JSON integer `formatVersion` on SaveBatch, RunStateSnapshot, and
-RunView. Read it before interpreting version-specific fields. Plain tables and Snappy blocks are
-two representations within v3. Run schema 7 is a separate identity inside the protected payload.
-A new storage writer can change the complete payload while retaining the old reader. An old reader
-can report a future version as incompatible.
+Read the permanent top-level JSON integer `formatVersion` before interpreting the payload.
+Reject a v3 document as unsupported. `Unmarshal` returns an error and leaves its target intact.
+`UnmarshalRunState` returns RunStateIncompatible with a nil State and nil operation error. Test
+that boundary. Plain tables and Snappy blocks are two representations within v4. Run schema 7
+and individual codec versions have their own identities.
 
-Keep original byte fixtures for every released storage representation. Test full batch replay,
+Preserve the exact v4 documents already written by a released v4 writer, including their
+receipts and evidence. Every subsequent Gent release must read all released formats from v4 on.
+Applications keep their stored bytes and use the same recovery calls after an upgrade. Gent owns
+historical readers and in-memory conversions for its types, run schemas, checkpoints, and receipt
+rules. Recovery requires no data migration, rewritten receipts, or repeat of an accepted effect.
+
+Keep original byte fixtures for each released representation starting with v4. Test full replay,
 RunStateSnapshot plus an accepted tail, archive replay, exact retries, and new batches appended by
 the current Runner. Exercise Continue and NewTurn on restored conversations. Keep native evidence,
 compaction, custom data, and managed tool recovery in the corpus. The application still supplies
@@ -862,9 +867,8 @@ to external systems remain outside the storage guarantee.
 
 ### Content references and attachments
 
-Approved on 2026-11-30 for the next storage representation. Keep the v3 reader, its inline
-content, its receipt rules, and the existing Recorder.Save and replay calls. A Gent upgrade must
-still read and use an accepted inline file without a migration or a newly configured store.
+D146–D148 define file and text references in v4. Keep the existing Recorder.Save and replay
+calls. D149 governs compatibility for these documents.
 
 #### D146. The Runner stores file bytes at admission — locked
 
@@ -913,10 +917,9 @@ does not configure a text store, provide a lookup callback, or upload a file bef
 SaveBatch, RunState, and RunView use references to shared immutable bodies. Each message and event
 still has its own order, identity, and source, including two messages with identical text.
 
-In v3, admission encodes the task once. Each new checkpoint includes that entire encoded value.
-Applying it replaces the previous checkpoint. Restore reads the task from the new checkpoint,
-and v3 validation requires it there. This permits inspection of the submitted task in one
-isolated batch. Recovery already requires the correct prior cursor.
+In the v3 measurement, each new checkpoint repeated the encoded task so that one batch could
+show the submitted prompt. Execution already required the previous cursor. This repeated write
+motivated sharing the accepted task in v4.
 [Checkpoint construction](internal/core/context_checkpoint.go) ·
 [Checkpoint replacement](internal/core/run_replay.go) · [Restore](internal/core/runner_restore.go)
 
@@ -975,7 +978,8 @@ apply the same tail without reading old batches or retaining every prior prompt.
 #### D148. The explorer fetches a file on demand — locked
 
 The example uses the same option for RunView and RunState. It renders attachment metadata from
-the recovered JSON. Preview or download calls the application's `fetchAttachment(ref, signal)`.
+the supplied JSON. For a RunView, use the display document from D150. Preview or download
+calls the application's `fetchAttachment(ref, signal)`.
 The application binds its authorized run to the callback. Opening the explorer, listing messages,
 and inspecting saved JSON must read zero attachment bytes. Supply the callback when creating the
 explorer.
@@ -1013,7 +1017,7 @@ the dependent read. A successful metadata replay cannot establish that an extern
 
 #### Locked reader behavior — approved separately on 2026-12-01
 
-Inspecting a run performs zero attachment reads. For new-format runs, History(), Instructions(),
+Inspecting a run performs zero attachment reads. For v4 runs, History(), Instructions(),
 ExecutionContext.Task(), RunView, Live and Accepted Subscriber events, and ExecutionResult.Output
 expose the same `*AttachmentRef` values in the original order. Reading Task() returns the original
 text and file references. Keep the concrete event envelopes and make each published file reference
@@ -1053,22 +1057,63 @@ their existing URL charge. Storage sharing alone must not change which user mess
   storage failure.
 - Compare full replay with RunStateSnapshot plus tail at each boundary, including after
   compaction. Check standalone receipts, gaps, invalid references, exact retries, Continue,
-  NewTurn, full archive inspection, and mixed v3 and later batches under D144.
-- **D144 compatibility repair and release criterion.** Gent v0.10.1 stored
-  different declared type names for `json.RawMessage` in `ProviderContinuation.Items` with Go
-  1.24.10 and 1.27.3. Each build read its own bytes and rejected the other's. Audit every
-  Gent-owned persisted identity derived from Go reflection, including registered type names,
-  field declarations, and nested container types. Give these identities stable wire names.
-  Recognize historical spellings in the appropriate readers while preserving original receipt
-  verification and rejection of real incompatible types. Keep application-owned codec bindings.
-  Add fixed fixtures from the affected writers and supported build variants. Read them across
-  toolchains and verify exact native values, full and accelerated replay, RunView, Continue,
-  and NewTurn before releasing the new writer. Keep the original fixtures unchanged.
+  NewTurn, and full archive inspection. From the next storage version onward, also verify mixed
+  batches from supported writers under D149.
+- Keep Gent-owned wire names independent of Go reflection names, including field declarations and
+  nested container types. Gent v0.10.1 once recorded two Go names for the same `json.RawMessage`
+  field. Use fixed v4 fixtures across supported toolchains to detect this class of error. Verify
+  exact native values, original receipts, full and accelerated replay, RunView, Continue, and
+  NewTurn. Preserve application-owned codec bindings.
 
 The [file storage guide](docs/content/agent/content.md) shows the public interface. The
 [storage format report](development/reports/saved-document-format.md) describes the v4 writer.
-The [fixed compatibility corpus](internal/multiturntest/testdata/storage/README.md) covers both
-released v3 toolchains, a v4 text run, and a v4 run with file input and typed output.
+The [fixed compatibility corpus](internal/multiturntest/testdata/storage/README.md) includes a
+v4 text, file, and managed tool runs. It also covers compaction and unfinished tool recovery.
+
+### RunView display JSON
+
+**D150, locked 2026-12-07.** An application can show any successfully replayed RunView in
+Gent's reference explorer with one call on the registry that read the run.
+
+```go
+displayJSON, err := codecs.MarshalRunViewDisplay(view)
+```
+
+The method takes `*RunView` and returns `([]byte, error)`. Build the document directly from the
+read-only view. Keep its public field names, event and message order, identities, and source links.
+Use the same immutable content as RunView. Render without replaying the run or encoding a second
+complete archive. Reading the view calls no model, tool, or file store. The host controls access
+to the run and its diagnostics.
+
+Use a top-level `displayVersion` starting at 1. It versions the explorer contract independently of
+storage and run schema. Keep one explorer reader for all released display versions, including the
+existing unversioned display layout. Change the version when an existing path or meaning changes.
+
+Share repeated content when the reference uses fewer bytes. A display document supplies its own
+text, tool schemas, and history records. Use short references local to that document. The explorer
+resolves the requested field without expanding the whole archive into another tree. Preserve each
+occurrence, role, order, and source. If a Hook changes a request, keep both the submitted and the
+effective content. Keep files as AttachmentRef values. Opening the explorer reads zero files.
+Previewing one file calls the host's authorized fetch callback for that file only.
+
+Keep ordinary fields readable. For a value that JSON cannot express faithfully, show its type
+and registered codec representation. Use the accepted representation when available. If the
+application codec fails while encoding that field again, identify its path and type and mark the
+value unavailable. The operator can still inspect the rest of the run.
+
+Use v4 saves for the following reference explorer checks.
+
+- Replay accepted batches. Open a provider error, inspect its message and the tool schema, and
+  open the original history entry. Include a registered error backed by `map[bool]string`.
+- Reuse one 100 KiB prompt in the task, history, and effective model request. Count one complete
+  body in the uncompressed display document. Resolve it to the exact text at every occurrence.
+  Repeat with a Hook that changes the prompt and verify both bodies and their sources.
+- Check zero attachment reads and an unchanged view after inspection. Preview one of several
+  files and verify that only its bytes were read. An unavailable custom field must leave its
+  neighbors readable. Keep replay and receipt validation in the normal Go load path.
+- Measure uncompressed JSON, HTTP-compressed bytes, Go allocations, and browser memory
+  separately. HTTP gzip reduces transfer bytes. The browser parses the decompressed JSON, so
+  reference sharing also matters before and after transfer.
 
 ### Approved savepoints
 
@@ -1381,7 +1426,7 @@ saved-data changes without another conversion protocol to implement and maintain
 
 This requirement concerns custom LoopData's persisted contract, its serializers, and the code that
 uses restored values. It does not require public Gent Go APIs to remain backward compatible during
-development. D144 specifies Gent's framework-format guarantee. Older applications can require an
+development. D149 specifies Gent's framework-format guarantee. Older applications can require an
 upgrade to read newer saves. Document this guidance directly on LoopData. D83/D84 later lock the
 factory and turn-reset APIs.
 

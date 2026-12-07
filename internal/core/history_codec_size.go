@@ -38,7 +38,7 @@ func (registry *CodecRegistry) uncompressedSize(value any) (int, error) {
 			return 0, err
 		}
 	}
-	size := v3EnvelopeSize + bodySize
+	size := documentEnvelopeSize + bodySize
 	return size, registry.checkEncodedSize(size)
 }
 

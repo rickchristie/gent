@@ -2,16 +2,46 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/rickchristie/gent"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestReplayedDisplayCanExceedTheStorageLimit(t *testing.T) {
+	app, _ := testApplication(t, 0)
+	first := executeAction(t, app, &actionRequest{Action: actionTurn,
+		Prompt: "Find John Smith.", Path: replayBatches})
+	for range 3 {
+		executeAction(t, app, &actionRequest{Action: actionTurn, RunId: first.RunId,
+			Prompt: "What was my first message?", Path: replayBatches})
+	}
+	data, ok := app.store.read(first.RunId)
+	require.True(t, ok)
+	var largest int
+	for _, batch := range data.batches {
+		largest = max(largest, len(batch))
+	}
+	limits := gent.CodecLimits{MaxEncodedBytes: largest}
+	reader := newMemoryStore(gent.NewCodecRegistry(gent.WithCodecLimits(limits)))
+	view, err := reader.archive(first.RunId, data)
+	require.NoError(t, err)
+	_, err = reader.codecs.Marshal(view)
+	require.EqualError(t, err, fmt.Sprintf("gent: encoded value exceeds %d bytes", largest))
+	display, err := reader.codecs.MarshalRunViewDisplay(view)
+	require.NoError(t, err)
+	unbounded, err := app.store.codecs.MarshalRunViewDisplay(view)
+	require.NoError(t, err)
+	assert.Equal(t, unbounded, display)
+}
 
 func TestInspectionReadsAcceptedStateWithoutExecution(t *testing.T) {
 	type input struct {
@@ -55,7 +85,8 @@ func TestInspectionReadsAcceptedStateWithoutExecution(t *testing.T) {
 			assert.Equal(t, test.input.kind, result.Kind)
 			assert.Equal(t, last.RunId, result.RunId)
 			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
-			var recovered any
+			var decoded []byte
+			var encodeErr error
 			var expectedKeys []string
 			if test.input.kind == inspectionView {
 				var view gent.RunView
@@ -63,9 +94,10 @@ func TestInspectionReadsAcceptedStateWithoutExecution(t *testing.T) {
 					original, err := app.store.archive(last.RunId, before)
 					assert.NoError(t, err)
 					assert.Equal(t, original, &view)
-					recovered = &view
+					decoded, encodeErr = app.store.codecs.MarshalRunViewDisplay(&view)
 				}
-				expectedKeys = []string{"activity", "batches", "checkpoint", "history",
+				expectedKeys = []string{"activity", "batches", "checkpoint", "displayValues",
+					"displayVersion", "history",
 					"lastAppliedEventSequenceNumber", "runId", "runtime", "schemaVersion"}
 			} else {
 				loaded, err := app.store.codecs.UnmarshalRunState([]byte(result.Encoded))
@@ -78,13 +110,12 @@ func TestInspectionReadsAcceptedStateWithoutExecution(t *testing.T) {
 				encoded, err := app.store.codecs.MarshalRunState(full)
 				assert.NoError(t, err)
 				assert.Equal(t, encoded, []byte(result.Encoded))
-				recovered = loaded.State
+				decoded, encodeErr = json.Marshal(loaded.State)
 				expectedKeys = []string{"Checkpoint", "EventSequenceNumber", "Evidence",
 					"History", "HistoryOrder", "HistorySources", "LastBatchId", "LastOutcome",
 					"RunId", "Runtime", "SchemaVersion"}
 			}
-			decoded, err := json.Marshal(recovered)
-			assert.NoError(t, err)
+			assert.NoError(t, encodeErr)
 			assert.Equal(t, string(decoded), result.Decoded)
 			assert.Equal(t, len(decoded), result.DecodedBytes)
 			assert.Equal(t, len([]byte(result.Encoded)), result.EncodedBytes)
@@ -189,4 +220,38 @@ func TestEveryDisplayedEventHasCompleteTypedEvidence(t *testing.T) {
 		records = append(records, &record)
 	}
 	assert.Equal(t, view.Activity, records)
+}
+
+func TestDisplayExportsItsOriginalBatchPrefix(t *testing.T) {
+	app, _ := testApplication(t, 0)
+	first := executeAction(t, app, &actionRequest{Action: actionTurn,
+		Prompt: "Find John Smith.", Path: replayCapture})
+	data, _ := app.store.read(first.RunId)
+	view, err := app.store.archive(first.RunId, data)
+	require.NoError(t, err)
+	display, err := app.store.codecs.MarshalRunViewDisplay(view)
+	require.NoError(t, err)
+	archive, err := app.store.codecs.Marshal(view)
+	require.NoError(t, err)
+	base := "/api/inspect?kind=view&path=capture&runId=" + first.RunId
+	get := func(query string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		app.routes().ServeHTTP(response, httptest.NewRequest(http.MethodGet, base+query, nil))
+		return response
+	}
+	response := get("&format=display")
+	require.Equal(t, http.StatusOK, response.Code)
+	var displayed inspection
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &displayed))
+	assert.Equal(t, inspection{RunId: first.RunId, Kind: inspectionView, Head: first.Head,
+		BatchCount: len(data.batches), Decoded: string(display), DecodedBytes: len(display)}, displayed)
+
+	last := executeAction(t, app, &actionRequest{Action: actionTurn, RunId: first.RunId,
+		Prompt: "What was my first message?", Path: replayCapture})
+	require.Greater(t, last.Head, first.Head)
+	response = get("&format=archive&batches=" + strconv.Itoa(displayed.BatchCount))
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, "application/json", response.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+	assert.Equal(t, archive, response.Body.Bytes())
 }

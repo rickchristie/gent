@@ -158,13 +158,7 @@ func (builder *tableBuilder) document(root int, texts *runTexts) ([]byte, error)
 	if texts != nil {
 		return builder.registry.contentDocument(data, texts.definitions)
 	}
-	data = builder.registry.compressDocument(data)
-	result := make([]byte, 0, v3EnvelopeSize+len(data))
-	result = append(result, v3DocumentPrefix...)
-	result = append(result, data...)
-	result = append(result, `,"digest":"`...)
-	result = append(result, v3DocumentDigest(data)...)
-	return append(result, '"', '}'), nil
+	return builder.registry.sealDocument(data), nil
 }
 
 // Shared IDs follow child-first order for both counting and writing. Counting must use the
@@ -267,7 +261,7 @@ func (builder *tableBuilder) envelope(value encodingValue) (int, error) {
 
 func (builder *tableBuilder) fields(name string, values map[string]encodingValue) (int, error) {
 	key := tableLayoutKey{kind: tableFieldsLayout, name: name}
-	// Only this framework record has a v4 extension. Other records keep their fixed v3
+	// Only this framework record has a v4 extension. Other records keep their fixed
 	// layouts without another registry lookup on every encoded occurrence.
 	if name == gentWirePrefix+"ProviderContinuation" {
 		if _, present := values["FileItems"]; present {

@@ -10,7 +10,7 @@ import (
 )
 
 // CodecCompression selects lossless storage compression. It does not change batch receipts,
-// content types, native bytes, or logical expansion limits. V3 readers accept both representations.
+// content types, native bytes, or logical expansion limits. V4 readers accept both representations.
 type CodecCompression string
 
 const (
@@ -43,8 +43,8 @@ func (registry *CodecRegistry) compressDocument(data []byte) []byte {
 	size := 2 + base64.StdEncoding.EncodedLen(len(compressed))
 	// Include base64 and JSON quoting in the decision. Media that is already compressed must
 	// not grow in storage. Do not pay an extra retained buffer cost for a small byte reduction.
-	plainSize := v3EnvelopeSize + len(data)
-	storedSize := v3EnvelopeSize + size
+	plainSize := documentEnvelopeSize + len(data)
+	storedSize := documentEnvelopeSize + size
 	if storedSize > plainSize-plainSize/8 {
 		return data
 	}
@@ -54,20 +54,20 @@ func (registry *CodecRegistry) compressDocument(data []byte) []byte {
 	return wire
 }
 
-// The JSON kind selects plain tables or a Snappy block inside v3. The digest covers this kind
+// The JSON kind selects plain tables or a Snappy block inside v4. The digest covers this kind
 // because it includes the exact bytes of data, including the quotes around a compressed block.
-func (registry *CodecRegistry) v3DocumentData(data savedJSONValue) (savedJSONValue, error) {
+func (registry *CodecRegistry) documentData(data savedJSONValue) (savedJSONValue, error) {
 	switch data.kind() {
 	case '{':
 		return data, nil
 	case '"':
-		return registry.decompressV3(data)
+		return registry.decompressDocument(data)
 	default:
-		return savedJSONValue{}, errors.New("gent: v3 data must be a table object or a Snappy string")
+		return savedJSONValue{}, errors.New("gent: v4 data must be a table object or a Snappy string")
 	}
 }
 
-func (registry *CodecRegistry) decompressV3(data savedJSONValue) (savedJSONValue, error) {
+func (registry *CodecRegistry) decompressDocument(data savedJSONValue) (savedJSONValue, error) {
 	var text string
 	if err := tableString(data, &text); err != nil {
 		return savedJSONValue{}, err

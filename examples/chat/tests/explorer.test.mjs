@@ -70,14 +70,39 @@ for (const scenario of [
   {name: 'unknown kind', input: {kind: 'event', json: '{}'},
     expected: 'Select RunState or RunView.'},
   {name: 'null document', input: {kind: 'state', json: 'null'},
-    expected: 'Pass JSON of a recovered RunState or RunView, from Go json.Marshal.'},
+    expected: 'Pass RunView display JSON or recovered RunState JSON.'},
   {name: 'raw codec bytes are not diagnostic JSON',
     input: {kind: 'state', json: '{"schemaVersion":7,"digest":"x","state":{}}'},
-    expected: 'Pass JSON of a recovered RunState or RunView, from Go json.Marshal.'},
+    expected: 'Pass RunView display JSON or recovered RunState JSON.'},
 ]) {
   test(scenario.name, () => {
     let error;
     try { readRunData(scenario.input); } catch (failure) { error = failure.message; }
     assert.equal(error, scenario.expected);
+  });
+}
+
+test('display v1 links repeated items and preserves literal reference-shaped objects', () => {
+  const json = JSON.stringify({displayVersion: 1, displayValues: [
+    'original', {Text: {$: 0}}, {Role: 'human', Parts: [{$: 1}]},
+  ], runId: 'run', history: {revision: 1, entries: [
+    {Messages: [{$: 2}, {$: 2}], Metadata: {field: {'~': {'$': 0}}, other: {'~': {'~': 'text'}}}},
+  ]}});
+  const {entries} = readRunData({kind: 'view', json});
+  const message = {Role: 'human', Parts: [{Text: 'original'}]};
+  assert.deepEqual(entries, [{Messages: [message, message],
+    Metadata: {field: {$: 0}, other: {'~': 'text'}}}]);
+  assert.equal(entries[0].Messages[0], entries[0].Messages[1]);
+});
+
+for (const [name, data, message] of [
+  ['unknown version', {displayVersion: 2}, 'Unsupported RunView display version 2.'],
+  ['missing definition', {history: {$: 1}}, 'Invalid RunView display reference.'],
+  ['self reference', {displayValues: [{$: 0}]}, 'Invalid RunView display reference.'],
+  ['invalid escape', {history: {'~': 0}}, 'Invalid RunView display literal.'],
+]) {
+  test(name, () => {
+    const json = JSON.stringify({displayVersion: 1, ...data});
+    assert.throws(() => readRunData({kind: 'view', json}), {message});
   });
 }

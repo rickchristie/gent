@@ -1,3 +1,4 @@
+import {readDisplay} from './display.js';
 import {partText} from './content.js';
 import {buildChronology} from './chronology.js';
 export {partText} from './content.js';
@@ -16,13 +17,14 @@ export function readRunData({kind, json}) {
   if (!['state', 'view'].includes(kind)) throw new Error('Select RunState or RunView.');
   const source = parseInspectionJSON(json);
   if (!source || typeof source !== 'object' || Array.isArray(source)) {
-    throw new Error('Pass JSON of a recovered RunState or RunView, from Go json.Marshal.');
+    throw new Error('Pass RunView display JSON or recovered RunState JSON.');
   }
   const state = kind === 'state';
+  if (!state) readDisplay(source);
   const runId = state ? source.RunId : source.runId;
   const history = state ? source.History : source.history;
   if (typeof runId !== 'string' || !history || !Object.hasOwn(history, 'revision')) {
-    throw new Error('Pass JSON of a recovered RunState or RunView, from Go json.Marshal.');
+    throw new Error('Pass RunView display JSON or recovered RunState JSON.');
   }
   const checkpoint = (state ? source.Checkpoint : source.checkpoint) || {};
   const runtime = (state ? source.Runtime : source.runtime) || {};

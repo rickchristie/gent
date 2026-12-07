@@ -32,6 +32,8 @@ API reference generated from the current Go source. The site replaces the former
 
 Start with [Hello World](docs/content/start/hello-world.md), then add
 [tools](docs/content/agent/tools.md). The built site includes the code blocks in these source pages.
+[Inspect a saved run](docs/content/start/inspect-run.md) shows how to send the accepted archive to
+Gent's reference explorer.
 
 | Task | Guide |
 | --- | --- |

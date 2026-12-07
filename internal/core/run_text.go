@@ -66,6 +66,9 @@ func textID(text string) string {
 }
 
 func newRunTexts(basis *runTextBasis) *runTexts {
+	if basis == nil {
+		basis = &runTextBasis{}
+	}
 	return &runTexts{runTextBasis: basis, definitions: make(map[string]string)}
 }
 

@@ -59,7 +59,7 @@ func TestDiscardedTextCanBeSubmittedAfterSnapshotOnlyRestore(t *testing.T) {
 	tail := &memoryRecorder{codecs: codecs}
 	config.Recorder = tail
 	fresh := executor.NewRunner(react.NewAgent(model), config)
-	worker, err := fresh.Restore(ctx, v3State(t, codecs, last))
+	worker, err := fresh.Restore(ctx, fixtureState(t, codecs, last))
 	require.NoError(t, err)
 	require.Equal(t, gent.RestoreReady, worker.Status)
 	defer worker.Context.Release()
@@ -71,8 +71,8 @@ func TestDiscardedTextCanBeSubmittedAfterSnapshotOnlyRestore(t *testing.T) {
 	view, full := gent.NewRunView(handle.RunId()), gent.NewRunState(handle.RunId())
 	for _, group := range [][][]byte{save.batches, tail.batches} {
 		for _, wire := range group {
-			applyV3Batch(t, codecs, wire, full.Apply, gent.ApplyApplied)
-			applyV3Batch(t, codecs, wire, view.Apply, gent.ApplyApplied)
+			applyFixtureBatch(t, codecs, wire, full.Apply, gent.ApplyApplied)
+			applyFixtureBatch(t, codecs, wire, view.Apply, gent.ApplyApplied)
 		}
 	}
 	fromFull, err := codecs.MarshalRunState(full)

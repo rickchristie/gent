@@ -88,7 +88,7 @@ func TestTimeMapKeyNormalization(t *testing.T) {
 					!assert.NoError(t, storageError) {
 					return
 				}
-				assert.Equal(t, compression == CodecCompressionSnappy, v3Compressed(t, data))
+				assert.Equal(t, compression == CodecCompressionSnappy, documentCompressed(t, data))
 				decoded, err := codecs.Decode(component)
 				if !assert.NoError(t, err) {
 					return

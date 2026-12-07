@@ -14,7 +14,7 @@ import (
 // The manifest came from the released writer. Check each declared name independently so a
 // failure identifies the exact field that needs a historical reader. New bindings can coexist.
 func TestReleasedWireDeclarations(t *testing.T) {
-	const path = "../multiturntest/testdata/storage/v3-wire-identities.json"
+	const path = "../multiturntest/testdata/storage/wire-identities.json"
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	var baseline struct {
@@ -43,17 +43,4 @@ func TestReleasedWireDeclarations(t *testing.T) {
 				"%s.%s", binding.typ, name)
 		}
 	}
-}
-
-func TestApplicationBindingKeepsHistoricalAlias(t *testing.T) {
-	type applicationRecord struct{ Label string }
-	codecs := NewCodecRegistry()
-	err := codecs.RegisterType(rawJSONAliasV3, 1, applicationRecord{})
-	require.NoError(t, err)
-	want := []applicationRecord{{Label: "An application used this name on Go 1.24."}}
-	wire, err := codecs.Marshal(want)
-	require.NoError(t, err)
-	var got []applicationRecord
-	require.NoError(t, codecs.Unmarshal(wire, &got))
-	assert.Equal(t, want, got)
 }

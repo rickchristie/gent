@@ -73,16 +73,16 @@ func (ref *AttachmentRef) read(ctx context.Context, store AttachmentStore) ([]by
 // A pass lasts one operation. It can share identical input bytes within one request without
 // retaining file bodies or a growing list of file identities on the worker.
 type attachmentPass struct {
-	ctx      context.Context
-	store    AttachmentStore
-	runId    string
-	expand   bool
-	verified *runFileIndex
-	legacy   map[string]bool
-	written  map[string]bool
-	read     map[string][]byte
-	known    map[string]*AttachmentRef
-	lengths  map[int64]bool
+	ctx            context.Context
+	store          AttachmentStore
+	runId          string
+	expand         bool
+	verified       *runFileIndex
+	retainedInline map[string]bool
+	written        map[string]bool
+	read           map[string][]byte
+	known          map[string]*AttachmentRef
+	lengths        map[int64]bool
 }
 
 func (p *attachmentPass) remember(ref *AttachmentRef) {
@@ -101,7 +101,7 @@ func (p *attachmentPass) remember(ref *AttachmentRef) {
 
 func (execCtx *ExecutionContext) attachments(expand bool) *attachmentPass {
 	return &attachmentPass{ctx: execCtx.Context(), store: execCtx.config.AttachmentStore,
-		runId: execCtx.RunId(), expand: expand, legacy: execCtx.run.legacyFiles,
+		runId: execCtx.RunId(), expand: expand, retainedInline: execCtx.run.retainedInline,
 		verified: &execCtx.run.files}
 }
 

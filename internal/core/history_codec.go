@@ -40,7 +40,7 @@ type registeredValue struct {
 
 // CodecRegistry binds wire names to concrete types. Register custom types before starting a run;
 // decoding never loads code or guesses a Go type from an untrusted checkpoint.
-// Gent upgrades read durable storage v3 and later without application data migrations.
+// Gent upgrades read durable storage v4 and later without application data migrations.
 // Application codecs remain responsible for reading their own saved representations.
 type CodecRegistry struct {
 	mu     sync.RWMutex
@@ -212,7 +212,7 @@ func (r *CodecRegistry) register(id string, version int, typ reflect.Type, codec
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if old, ok := r.exactID(id); ok {
+	if old, ok := r.registeredID(id); ok {
 		return fmt.Errorf("gent: codec %q already registered for %s", id, old.typ)
 	}
 	if old, ok := r.registeredType(typ); ok {
@@ -256,16 +256,6 @@ func (r *CodecRegistry) lookupId(id string) (registeredValue, bool) {
 }
 
 func (r *CodecRegistry) registeredID(id string) (registeredValue, bool) {
-	value, ok := r.exactID(id)
-	if !ok && id == rawJSONAliasV3 {
-		return r.exactID(rawJSONWireName)
-	}
-	return value, ok
-}
-
-// On older Go builds an application could register a name that later became an alias of
-// RawMessage. An explicit application binding always takes precedence over the v3 fallback.
-func (r *CodecRegistry) exactID(id string) (registeredValue, bool) {
 	value, ok := r.byId[id]
 	if !ok && r.builtin != nil {
 		value, ok = r.builtin.byId[id]
@@ -589,9 +579,6 @@ func (r *valueEncoder) typeNameAtDepth(t reflect.Type, depth int) (string, error
 		}
 	}
 	if value, ok := r.lookupType(t); ok {
-		if t == reflect.TypeFor[json.RawMessage]() && r.historicalRawJSON {
-			return rawJSONAliasV3, nil
-		}
 		return value.id, nil
 	}
 	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map ||
