@@ -53,6 +53,9 @@ const ModelOpenAIO1 = core.ModelOpenAIO1
 
 const ModelOpenAIO1Mini = core.ModelOpenAIO1Mini
 
+// ModelAnthropicClaude55Haiku selects Claude Haiku 5.5 on the Messages API.
+const ModelAnthropicClaude55Haiku = core.ModelAnthropicClaude55Haiku
+
 // Claude Fable 5.1
 const ModelAnthropicClaude51Fable = core.ModelAnthropicClaude51Fable
 

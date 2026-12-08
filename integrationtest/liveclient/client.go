@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ type Client struct {
 	pace                         *pacer
 	trace                        string
 	fixtureHost                  string
+	reviewedModels               []string
 }
 
 // New uses base for network I/O. A nil base selects the standard HTTP transport.
@@ -60,6 +62,9 @@ func newClient(provider, model, test string, base http.RoundTripper, fixtureHost
 	}
 	client := &Client{provider: provider, model: model, test: test, base: base, pace: pace,
 		agent: "gent-live-tests/" + version(), fixtureHost: fixtureHost}
+	if ids := os.Getenv("GENT_LIVE_REVIEWED_MODELS"); ids != "" && fixtureHost == "" {
+		client.reviewedModels = strings.Split(ids, "\n")
+	}
 	if dir != "" {
 		client.trace = filepath.Join(dir, provider+".jsonl")
 	}
@@ -143,7 +148,14 @@ func (c *Client) write(record traceRecord) error {
 func (c *Client) RoundTrip(r *http.Request) (*http.Response, error) {
 	ctx := r.Context()
 	call, _ := ctx.Value(callKey{}).(callInfo)
-	if err := c.checkDestination(r, call.model); err != nil {
+	err := c.checkDestination(r, call.model)
+	// A regression can pin a model or override it on one call. Check the effective model
+	// before transport so a new pin cannot silently spend credits outside the release review.
+	model := first(call.model, c.model)
+	if err == nil && len(c.reviewedModels) != 0 && !slices.Contains(c.reviewedModels, model) {
+		err = fmt.Errorf("gent live tests: %s model %q is outside the release review", c.provider, model)
+	}
+	if err != nil {
 		if r.Body != nil {
 			err = errors.Join(err, r.Body.Close())
 		}

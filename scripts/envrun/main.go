@@ -94,10 +94,36 @@ func main() {
 	file := flag.String("env-file", ".env", "Provider settings file; existing environment wins")
 	provider := flag.String("provider", "", "One live provider; empty selects fixture-only settings")
 	list := flag.Bool("list", false, "List configured live providers without revealing credentials")
+	reviewFile := flag.String("model-review", "", "Release model selections and price comparison")
+	version := flag.String("release", "", "Version covered by the model review")
+	test := flag.String("case", "", "Release check that selects the reviewed model")
 	flag.Parse()
 	env, available, err := environment(*file, *provider, os.Environ())
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *reviewFile != "" {
+		review, err := readModelReview(*reviewFile, *version)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if *list {
+			// Check the complete set before publishing the list or starting a paid process.
+			for _, name := range available {
+				settings, _, err := environment(*file, name, os.Environ())
+				if err != nil {
+					log.Fatal(err)
+				}
+				if _, err := review.providerEnv(name, "", settings); err != nil {
+					log.Fatal(err)
+				}
+			}
+		} else {
+			env, err = review.providerEnv(*provider, *test, env)
+			if err != nil {
+				log.Fatal(err)
+			}
+		}
 	}
 	if *list {
 		fmt.Fprintf(os.Stderr, "%s: local fixtures only\n", strings.Join(fixtureProviders, ", "))

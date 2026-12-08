@@ -63,6 +63,7 @@ func (p SamplingParam) EffectiveValue() (float64, bool) {
 //	│ (o1/o3/o4/gpt-5/6)   │              │              │
 //	├──────────────────────┼──────────────┼──────────────┤
 //	│ Claude Fable 5.1     │ forbidden    │ forbidden    │
+//	│ Claude Haiku 5.5     │ forbidden    │ forbidden    │
 //	├──────────────────────┼──────────────┼──────────────┤
 //	│ Other Claude models  │ override 0.2 │ omit         │
 //	├──────────────────────┼──────────────┼──────────────┤
@@ -102,8 +103,9 @@ func DefaultSamplingParams(model Model) SamplingParams {
 	}
 
 	// These reasoning models reject custom sampling values. Use provider defaults.
-	if isOpenAIReasoningModel(name) ||
-		stripPrefix(name, "anthropic/") == ModelAnthropicClaude51Fable {
+	claude := stripPrefix(name, "anthropic/")
+	if isOpenAIReasoningModel(name) || claude == ModelAnthropicClaude51Fable ||
+		claude == ModelAnthropicClaude55Haiku {
 		return SamplingParams{
 			Temperature: SamplingParam{Directive: ParamForbidden},
 			TopP:        SamplingParam{Directive: ParamForbidden},

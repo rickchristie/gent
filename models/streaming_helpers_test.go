@@ -15,6 +15,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/integrationtest/liveclient"
+	"github.com/rickchristie/gent/internal/livepins"
 )
 
 // StreamOutputConfig configures how streaming output is displayed.
@@ -139,7 +140,7 @@ func createXAIModel(modelName string) (gent.Model, error) {
 
 // RunStreamingBasic tests basic streaming functionality with a simple prompt.
 func RunStreamingBasic(ctx context.Context, w io.Writer, config StreamOutputConfig) error {
-	model, err := createXAIModel(gent.ModelXAIGrok43)
+	model, err := createXAIModel(livepins.XAIStreaming)
 	if err != nil {
 		return err
 	}
@@ -190,7 +191,7 @@ func RunStreamingBasic(ctx context.Context, w io.Writer, config StreamOutputConf
 
 // RunStreamingWithReasoning tests streaming with a reasoning model.
 func RunStreamingWithReasoning(ctx context.Context, w io.Writer, config StreamOutputConfig) error {
-	model, err := createXAIModel(gent.ModelXAIGrok420Reasoning)
+	model, err := createXAIModel(livepins.XAIReasoning)
 	if err != nil {
 		return err
 	}
@@ -241,7 +242,7 @@ func RunStreamingWithReasoning(ctx context.Context, w io.Writer, config StreamOu
 
 // RunStreamingSlowConsumer tests that streaming works with a slow consumer.
 func RunStreamingSlowConsumer(ctx context.Context, w io.Writer, config StreamOutputConfig) error {
-	model, err := createXAIModel(gent.ModelXAIGrok43)
+	model, err := createXAIModel(livepins.XAIStreaming)
 	if err != nil {
 		return err
 	}
@@ -300,7 +301,7 @@ func RunStreamingSlowConsumer(ctx context.Context, w io.Writer, config StreamOut
 
 // RunStreamingNoListener tests stream completion without reading chunks.
 func RunStreamingNoListener(ctx context.Context, w io.Writer, _ StreamOutputConfig) error {
-	model, err := createXAIModel(gent.ModelXAIGrok43)
+	model, err := createXAIModel(livepins.XAIStreaming)
 	if err != nil {
 		return err
 	}
@@ -333,7 +334,7 @@ func RunStreamingNoListener(ctx context.Context, w io.Writer, _ StreamOutputConf
 
 // RunStreamingCancellation tests context cancellation stops the stream.
 func RunStreamingCancellation(ctx context.Context, w io.Writer, config StreamOutputConfig) error {
-	model, err := createXAIModel(gent.ModelXAIGrok43)
+	model, err := createXAIModel(livepins.XAIStreaming)
 	if err != nil {
 		return err
 	}
@@ -423,7 +424,7 @@ func streamCancellationOnly(err error) bool {
 
 // RunStreamingConcurrent tests multiple concurrent streams.
 func RunStreamingConcurrent(ctx context.Context, w io.Writer, _ StreamOutputConfig) error {
-	model, err := createXAIModel(gent.ModelXAIGrok43)
+	model, err := createXAIModel(livepins.XAIStreaming)
 	if err != nil {
 		return err
 	}
@@ -498,7 +499,7 @@ func RunStreamingConcurrent(ctx context.Context, w io.Writer, _ StreamOutputConf
 
 // RunStreamingResponseInfo tests response info is correctly populated.
 func RunStreamingResponseInfo(ctx context.Context, w io.Writer, config StreamOutputConfig) error {
-	model, err := createXAIModel(gent.ModelXAIGrok43)
+	model, err := createXAIModel(livepins.XAIStreaming)
 	if err != nil {
 		return err
 	}

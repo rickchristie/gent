@@ -39,6 +39,8 @@ func TestDefaultSamplingParams_FrontierModels(t *testing.T) {
 		{"Google with provider prefix", input{"google/gemini-4-argon"}, gemini},
 		{"Anthropic", input{ModelAnthropicClaude51Fable}, forbidden},
 		{"Anthropic with provider prefix", input{"anthropic/claude-fable-5-1"}, forbidden},
+		{"Haiku", input{ModelAnthropicClaude55Haiku}, forbidden},
+		{"Haiku with provider prefix", input{"anthropic/claude-haiku-5-5"}, forbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

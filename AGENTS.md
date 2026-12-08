@@ -320,6 +320,11 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
 - Report Gemini and Vertex AI as fixture-tested. Follow the
   [constraints for automated tests](#constraints-for-automated-tests).
 - Before a release, run all required tests, including live tests for eligible configured providers.
+- Before the first paid test, review each configured provider's current official model catalog,
+  prices and feature support. Compare the actual text, image and pinned models with cheaper options.
+  Select the lowest-cost model that covers each case. Record sources, exceptions and live results
+  for that release. Keep the same assertions, recovery checks and deadlines. See the
+  [release model review](development/releasing.md#review-provider-models-before-paid-tests).
 - Load keys only for eligible live providers. These tests make real calls and use tokens or
   credits. Report remote results separately from fixture results.
 - Investigate each failure and fix its root cause. Do not weaken assertions or skip failing tests

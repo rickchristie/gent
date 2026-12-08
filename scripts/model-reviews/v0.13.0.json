@@ -1,0 +1,121 @@
+{
+  "release": "v0.13.0",
+  "checkedOn": "2026-12-08",
+  "providers": {
+    "OpenAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "gpt-6-luna",
+      "imageModel": "gpt-6-luna",
+      "cases": {
+        "TestLiveProviderCancellation": {
+          "model": "gpt-5-nano",
+          "reason": "This case needs a cancellable stream and checks transport cleanup."
+        },
+        "TestLiveProviderConcurrentCalls": {
+          "model": "gpt-5-nano",
+          "reason": "The three parallel calls return independent short text replies."
+        },
+        "TestLiveProviderHistory": {
+          "model": "gpt-5-nano",
+          "reason": "This case reads ordered history in a single request."
+        },
+        "TestLiveProviderImageInput": {
+          "model": "gpt-5-nano",
+          "reason": "Classify an inline image and return its color through the JSON schema."
+        }
+      },
+      "comparison": [
+        "The previous release made 66 requests using gpt-5.4-mini at $0.75/$4.50.",
+        "Rates here are standard USD per million uncached input/output tokens on short prompts.",
+        "GPT-5 nano costs $0.05/$0.40. GPT-6 Luna costs $0.10/$0.50 and 5.4 nano $0.20/$1.25.",
+        "The account lists both selected IDs. GPT-5 nano shuts down on December 11, 2026.",
+        "Use this release's prices and availability only. Review again for the next release."
+      ],
+      "coverage": [
+        "Use nano on single-call cases. Use Luna for tool programs, corrections and chat replay.",
+        "The failed nano qualification took 78.7 seconds. The required result was record-finished.",
+        "GPT-6 Luna passed both programmatic-tool cases in the same test in 4.9 seconds.",
+        "Nano's ecommerce SSE stream ended before worker completion at 65.5 seconds.",
+        "Luna passed the unchanged ecommerce SSE test and both recovery paths in 48.0 seconds.",
+        "The Responses image tool lists GPT-6 Luna as a supported host. It omits GPT-5 nano.",
+        "Luna passed the JPEG generation, correction and saved attachment test in 80.1 seconds.",
+        "The image tool bills image tokens separately. Host rates alone cannot price the test."
+      ],
+      "sources": [
+        "https://developers.openai.com/api/docs/models",
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/models/gpt-5-nano",
+        "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "https://developers.openai.com/api/docs/guides/tools-image-generation",
+        "https://developers.openai.com/api/docs/deprecations"
+      ]
+    },
+    "Anthropic": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "claude-haiku-5-5",
+      "cases": {
+        "chat-airline": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Keep adaptive thinking across the policy hook's changes to the system prefix."
+        },
+        "chat-ecommerce": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Haiku rejected the saved thinking signature after the system prefix changed."
+        }
+      },
+      "comparison": [
+        "The previous release made 57 requests with the Sonnet 4.6 default at $3/$15.",
+        "Haiku 5.5 costs $0.10/$0.50 per million input/output tokens up to 100,000 input tokens.",
+        "Above 100,000 input tokens its rates are $0.50/$2.50. Haiku 4.5 costs $1/$5.",
+        "These are standard rates. Request counts alone do not give token use or a billed total."
+      ],
+      "coverage": [
+        "Qualify the account's Haiku 5.5 on Messages tools, program execution, vision and JSON.",
+        "Use its supported sampling defaults. Preserve cancellation, concurrent calls and replay.",
+        "Haiku passed the native program and search cases. Anthropic has no image generation case.",
+        "The ecommerce test received HTTP 400 on a signed block bound to a different prefix.",
+        "Both chat scenarios use the same policy hook. Keep the model that accepts this evidence.",
+        "Haiku 4.5 rejects adaptive thinking. Sonnet 5.5 has the same prefix-binding check."
+      ],
+      "sources": [
+        "https://platform.claude.com/docs/en/models/overview",
+        "https://platform.claude.com/docs/en/about-claude/pricing",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide",
+        "https://platform.claude.com/docs/en/build-with-claude/thinking",
+        "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks"
+      ]
+    },
+    "xAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "grok-4.3",
+      "imageModel": "grok-4.7",
+      "pins": {
+        "grok-4.3": "Six streaming scenarios exercise the baseline model and its stream behavior.",
+        "grok-4.20-0309-reasoning": "Check the reasoning stream from the dated 4.20 model.",
+        "grok-4.7": "Keep the airline and billing regression runs on their original tool planner."
+      },
+      "comparison": [
+        "Of 83 requests in the previous release, 61 used 4.3, 21 used 4.7 and one used 4.20.",
+        "The account lists 4.3 and 4.20 at $1.25/$2.50 per million uncached text tokens.",
+        "4.5, 4.6 and 4.7 cost $2/$6. The retired fast aliases route to 4.3 at its current rate.",
+        "Image generation adds a charge for the image. The language-model rate covers the host."
+      ],
+      "coverage": [
+        "Use 4.3 for ordinary Responses, tool, image input, concurrency and recovery scenarios.",
+        "Keep 4.7 for the native image tool and the edit tag seen in a real 4.7 correction.",
+        "The separate reasoning and scenario pins preserve model-specific regression coverage."
+      ],
+      "sources": [
+        "https://docs.x.ai/developers/models",
+        "https://docs.x.ai/developers/models/grok-4.3",
+        "https://docs.x.ai/developers/models/grok-4.7",
+        "https://docs.x.ai/developers/migration/may-15-retirement",
+        "https://docs.x.ai/developers/tools/image-generation"
+      ]
+    }
+  }
+}

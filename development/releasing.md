@@ -40,8 +40,8 @@ GitHub source archive and the downloaded module too, so a local build cannot hid
 ## Release checks
 
 ```sh
-# Run the same checks without creating a release.
-bash scripts/verify-release.sh
+# Run the same checks for the candidate, using its model review.
+bash scripts/verify-release.sh v0.13.0
 ```
 
 The gate runs native, CGO-disabled, and race suites in all five modules. It checks documentation
@@ -116,6 +116,38 @@ go test ./integrationtest/liveclient -run Google -count=1
 
 [google-terms]: https://cloud.google.com/terms/service-terms
 [google-keys]: https://ai.google.dev/gemini-api/docs/api-key
+
+### Review provider models before paid tests
+
+For each release, search the official model catalog, pricing and capability or migration guides
+for every eligible configured provider. Check which IDs the account can use. Read the previous
+gate's request traces and the tests for fixed model IDs. Include text, image input, image
+generation, native tools, programmatic calls, concurrency, and chat and recovery scenarios.
+
+Compare the cost for this workload. Streaming calls use synchronous token rates. Compare input,
+cached input and output separately. Include context-length tiers and image tool charges where
+applicable. Request counts alone cannot establish a billed total. Retain a model-specific case
+when a cheaper model cannot test that behavior. Record its exact ID and reason.
+
+Save the decision in `scripts/model-reviews/<version>.json`. The
+[v0.13.0 review](../scripts/model-reviews/v0.13.0.json) is a complete example. Record the review
+date, sources, comparisons, selected models and any pins. Record the current explicit `MODEL`
+and `IMAGE_MODEL` settings, including empty strings when the tests use defaults. The primary model
+and image model in the review apply to the test processes. The application configuration stays
+under its owner's control.
+
+When one feature needs another model, add its ID and reason to `cases`. Use the model test name,
+`chat-airline`, `chat-ecommerce`, or `chat-browser`. Other features use the primary model.
+
+The gate checks the complete provider set before any paid test and copies the review to the report
+directory. A missing entry or changed setting stops the gate. The live transport checks each
+effective model against the reviewed IDs, including a model selected by a single request.
+Use `GENT_RELEASE_MODEL_REVIEW` to select a review file in a different directory.
+
+Qualify changed selections with the existing tests and their original checks and deadlines.
+Keep failed qualifications and record the reason for any replacement. Retain the provider logs
+and request traces with the selected IDs. Report the actual outcomes and exceptions in the release
+notes. Google remains fixture-only.
 
 ### Live provider traffic
 

@@ -47,6 +47,7 @@ type SamplingParam = core.SamplingParam
 //	│ (o1/o3/o4/gpt-5/6)   │              │              │
 //	├──────────────────────┼──────────────┼──────────────┤
 //	│ Claude Fable 5.1     │ forbidden    │ forbidden    │
+//	│ Claude Haiku 5.5     │ forbidden    │ forbidden    │
 //	├──────────────────────┼──────────────┼──────────────┤
 //	│ Other Claude models  │ override 0.2 │ omit         │
 //	├──────────────────────┼──────────────┼──────────────┤

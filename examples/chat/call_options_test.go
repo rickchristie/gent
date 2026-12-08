@@ -26,6 +26,7 @@ func TestChatThinkingUsesAllowedAnthropicSampling(t *testing.T) {
 	for _, test := range []testCase{
 		{"Sonnet thinking", input{gent.ModelAnthropicClaude46Sonnet}, expected{float64(1)}},
 		{"forbidden sampling", input{gent.ModelAnthropicClaude51Fable}, expected{nil}},
+		{"Haiku thinking", input{gent.ModelAnthropicClaude55Haiku}, expected{nil}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			requests := make(chan map[string]any, 1)

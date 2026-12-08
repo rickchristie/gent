@@ -19,6 +19,7 @@ import (
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/integrationtest/liveclient"
+	"github.com/rickchristie/gent/internal/livepins"
 	"github.com/rickchristie/gent/models"
 	"github.com/rickchristie/gent/search"
 	"github.com/rickchristie/gent/toolchain"
@@ -132,7 +133,7 @@ func createEmbedder() search.Embedder {
 }
 
 // DefaultModelName is the default LLM model for integration tests.
-const DefaultModelName = gent.ModelXAIGrok47
+const DefaultModelName = livepins.XAIScenarios
 
 // ModelOption defines an LLM model available for integration tests.
 type ModelOption struct {

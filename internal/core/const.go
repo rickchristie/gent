@@ -51,6 +51,9 @@ const (
 // =============================================================================
 
 const (
+	// ModelAnthropicClaude55Haiku selects Claude Haiku 5.5 on the Messages API.
+	ModelAnthropicClaude55Haiku = "claude-haiku-5-5"
+
 	// Claude Fable 5.1
 	ModelAnthropicClaude51Fable = "claude-fable-5-1"
 
