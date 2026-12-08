@@ -1,0 +1,116 @@
+{
+  "release": "v0.14.0",
+  "checkedOn": "2026-12-08",
+  "providers": {
+    "OpenAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "gpt-6-luna",
+      "imageModel": "gpt-6-luna",
+      "cases": {
+        "TestLiveProviderCancellation": {
+          "model": "gpt-5-nano",
+          "reason": "This case needs a cancellable stream and checks transport cleanup."
+        },
+        "TestLiveProviderConcurrentCalls": {
+          "model": "gpt-5-nano",
+          "reason": "The three parallel calls return independent short text replies."
+        },
+        "TestLiveProviderImageInput": {
+          "model": "gpt-5-nano",
+          "reason": "Classify an inline image and return its color through the JSON schema."
+        }
+      },
+      "comparison": [
+        "v0.13.0 made 56 Luna requests and five nano requests. The traces omit token totals.",
+        "Standard USD per million input, cached input and output tokens on short prompts follow.",
+        "GPT-5 nano costs $0.05/$0.005/$0.40. GPT-6 Luna costs $0.10/$0.01/$0.50.",
+        "GPT-5.4 nano costs $0.20/$0.02/$1.25. The image tool also bills for image tokens.",
+        "The account lists both selected IDs. GPT-5 nano is scheduled to retire on December 11."
+      ],
+      "coverage": [
+        "Keep nano for cancellation, independent concurrent calls and inline image input.",
+        "Luna covers structured output, tool use, native programs, compaction and restored chat.",
+        "In prior qualification nano exhausted its output budget on the final history request.",
+        "Its ecommerce stream also expired. Luna passed both scenarios and the native tools.",
+        "Luna is a supported host for the Responses image tool and passed the JPEG correction case."
+      ],
+      "sources": [
+        "https://developers.openai.com/api/docs/models",
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/models/gpt-5-nano",
+        "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "https://developers.openai.com/api/docs/guides/tools-image-generation",
+        "https://developers.openai.com/api/docs/deprecations"
+      ]
+    },
+    "Anthropic": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "claude-haiku-5-5",
+      "cases": {
+        "chat-airline": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Keep adaptive thinking across the policy hook's changes to the system prefix."
+        },
+        "chat-ecommerce": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Haiku rejected the saved thinking signature after the system prefix changed."
+        }
+      },
+      "comparison": [
+        "The v0.13.0 gate recorded 40 Haiku 5.5 requests and 15 Sonnet 4.6 requests.",
+        "Standard USD per million input, cache-read and output tokens follow.",
+        "Haiku 5.5 costs $0.10/$0.01/$0.50 for prompts of up to 100,000 input tokens.",
+        "Above this threshold the rates are $0.50/$0.05/$2.50. Haiku 4.5 costs $1/$0.10/$5.",
+        "Sonnet 4.6 costs $3/$0.30/$15. All selected IDs appear in the account catalog."
+      ],
+      "coverage": [
+        "Haiku 5.5 passed the previous gate on tools, vision, JSON, concurrency and recovery.",
+        "Use its supported sampling defaults. Anthropic has no image-generation case.",
+        "Keep Sonnet 4.6 for both chat scenarios. Their policy hook changes the system prefix.",
+        "In qualification Haiku refused the saved thinking signature after the prefix changed.",
+        "Haiku 4.5 lacks adaptive thinking. The newer Sonnet family also binds signed thinking."
+      ],
+      "sources": [
+        "https://platform.claude.com/docs/en/models/overview",
+        "https://platform.claude.com/docs/en/about-claude/pricing",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide",
+        "https://platform.claude.com/docs/en/build-with-claude/thinking",
+        "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks"
+      ]
+    },
+    "xAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "grok-4.3",
+      "imageModel": "grok-4.7",
+      "pins": {
+        "grok-4.3": "Six streaming scenarios exercise the baseline model and its stream behavior.",
+        "grok-4.20-0309-reasoning": "Check the reasoning stream from the dated 4.20 model.",
+        "grok-4.7": "Keep the airline and billing regression runs on their original tool planner."
+      },
+      "comparison": [
+        "The v0.13.0 gate recorded 70 calls to 4.3, 27 to 4.7 and one to the dated 4.20 model.",
+        "Account catalog rates in USD per million input, cached input and output tokens follow.",
+        "Grok 4.3 and 4.20 cost $1.25/$0.20/$2.50. Grok 4.5 through 4.7 cost $2/$0.30/$6.",
+        "Retired fast aliases resolve to 4.3. The native image tool has a separate image charge."
+      ],
+      "coverage": [
+        "Keep 4.3 for text, tools, concurrency, image input and recovery.",
+        "Keep 4.7 for image generation and the edit tag from the original correction.",
+        "The previous gate passed image generation and correction with exact saved file bytes.",
+        "The account lists each of the three model IDs used by the pinned regressions."
+      ],
+      "sources": [
+        "https://docs.x.ai/developers/models",
+        "https://docs.x.ai/developers/models/grok-4.3",
+        "https://docs.x.ai/developers/models/grok-4.7",
+        "https://docs.x.ai/developers/migration/may-15-retirement",
+        "https://docs.x.ai/developers/tools/image-generation",
+        "https://docs.x.ai/developers/pricing"
+      ]
+    }
+  }
+}

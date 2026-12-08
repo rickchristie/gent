@@ -22,6 +22,11 @@
           "path": "start/inspect-run",
           "title": "Inspect a saved run",
           "description": "Open an accepted run in the reference explorer and preview a selected file."
+        },
+        {
+          "path": "start/testing",
+          "title": "Test a Gent integration",
+          "description": "Test database replay and worker recovery with real local runs."
         }
       ]
     },

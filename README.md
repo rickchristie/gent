@@ -42,6 +42,7 @@ Gent's reference explorer.
 | Return typed, validated output | [Outputs](docs/content/agent/outputs.md) |
 | Keep one run across user tasks | [Conversations](docs/content/run/conversations.md) |
 | Save, restore, and continue work | [Recovery](docs/content/storage/restore.md) |
+| Test database replay and worker recovery | [Integration testing](docs/content/start/testing.md) |
 | Stream events to an application | [Subscribers](docs/content/observe/subscribers.md) |
 | Search documents or tools | [Search](docs/content/search/documents.md) |
 | Write a custom agent loop | [Custom loops](docs/content/extend/loops.md) |
@@ -66,6 +67,7 @@ fixtures. Real provider checks require configured credentials; see
 - Root Go files expose public interfaces and aliases.
 - `internal/core/` implements shared state and execution services.
 - `executor/` exposes the typed Runner.
+- `genttest/` supplies local recorded runs, scripted workers and replay failure fixtures.
 - `agents/react/` contains the reference loop.
 - `models/`, `toolchain/`, `output/`, and `compaction/` implement common interfaces.
 - `search/`, `policy/`, and `common/` support retrieval and optional local models.

@@ -54,7 +54,7 @@ func run() error {
 	}
 	packages := []string{".", "agents", "agents/react", "executor", "models", "toolchain",
 		"toolchain/jsruntime", "output", "schema", "compaction", "format", "search", "policy",
-		"trace", "common", "internal/core"}
+		"trace", "common", "genttest", "internal/core"}
 	var symbols []symbol
 	for _, path := range packages {
 		items, err := extract(root, path)
