@@ -16,10 +16,6 @@
           "model": "gpt-5-nano",
           "reason": "The three parallel calls return independent short text replies."
         },
-        "TestLiveProviderHistory": {
-          "model": "gpt-5-nano",
-          "reason": "This case reads ordered history in a single request."
-        },
         "TestLiveProviderImageInput": {
           "model": "gpt-5-nano",
           "reason": "Classify an inline image and return its color through the JSON schema."
@@ -33,7 +29,11 @@
         "Use this release's prices and availability only. Review again for the next release."
       ],
       "coverage": [
-        "Use nano on single-call cases. Use Luna for tool programs, corrections and chat replay.",
+        "Use nano for cancellation, concurrent calls and image input.",
+        "Nano passed concurrent calls in 3.0 seconds and image input in 2.1 seconds.",
+        "History also tests two compactions and a final structured answer in three main calls.",
+        "Nano used all 2048 output tokens for reasoning on the third call and needed a fourth.",
+        "Luna passed the same full history test and saved-result recovery in 14.5 seconds.",
         "The failed nano qualification took 78.7 seconds. The required result was record-finished.",
         "GPT-6 Luna passed both programmatic-tool cases in the same test in 4.9 seconds.",
         "Nano's ecommerce SSE stream ended before worker completion at 65.5 seconds.",
@@ -107,6 +107,7 @@
       "coverage": [
         "Use 4.3 for ordinary Responses, tool, image input, concurrency and recovery scenarios.",
         "Keep 4.7 for the native image tool and the edit tag seen in a real 4.7 correction.",
+        "With named image-call tags supported, the live JPEG correction test passed in 27.9 seconds.",
         "The separate reasoning and scenario pins preserve model-specific regression coverage."
       ],
       "sources": [

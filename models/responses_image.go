@@ -30,7 +30,9 @@ func xaiImageMarkupOnly(text string) bool {
 			return false
 		}
 		switch tag.Name {
-		case xml.Name{Local: "grok"}:
+		case xml.Name{Local: "grok"},
+			xml.Name{Local: "grok-imagine_text_to_image"},
+			xml.Name{Local: "grok-imagine_image_to_image"}:
 			if !xaiImageTag(decoder, &tag) {
 				return false
 			}
@@ -54,6 +56,14 @@ func xaiImageTag(decoder *xml.Decoder, tag *xml.StartElement) bool {
 	}
 	if err := decoder.DecodeElement(&image, tag); err != nil || image.Body != "" {
 		return false
+	}
+	// Grok also sends the operation in the element name. An additional type attribute
+	// would make the operation ambiguous, so keep that message as ordinary text.
+	if tag.Name.Local != "grok" {
+		if image.Kind != "" {
+			return false
+		}
+		image.Kind = strings.TrimPrefix(tag.Name.Local, "grok-")
 	}
 	switch image.Kind {
 	case "image", "render_image":

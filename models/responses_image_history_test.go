@@ -42,7 +42,14 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 	const ref = `<grok type="image" image_id="68cd18bb-40fc-43ca-8dc9-01dfe69979c7" />`
 	const second = `<grok type="image" image_id="5e432785_call-b2f34d5b-07db-4029-983f-0" />`
 	const generate = `<grok type="imagine_text_to_image" prompt="A blue square" aspect_ratio="1:1" />`
+	// Grok returned this generation tag before a display reference and a completed JPEG.
+	const liveGenerateTag = `<grok-imagine_text_to_image prompt="Original square illustration ` +
+		`of a bright orange metal watering can sitting upright on a simple blue wooden stool. ` +
+		`Two smooth white stones rest on the ground beside the stool. ` +
+		`Clean flat illustration style, soft even lighting, plain light ` +
+		`background, no text, no watermark." aspect_ratio="1:1" />`
 	const render = `<grok type="render_image" image_id="picture-1" />`
+	const namedEdit = `<grok-imagine_image_to_image image_id="picture-1" prompt="Add a leaf" />`
 	const function = `<grok:function_call name="imagine_text_to_image">
 <parameter name="prompt">An orange can &amp; two stones</parameter>
 <parameter name="aspect_ratio">1:1</parameter>
@@ -68,9 +75,29 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
 		{"xAI generation markup", input{"xai", imageOnly, []any{message(generate), imageItem}},
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI live generation and display reference", input{"xai", imageOnly,
+			[]any{message(liveGenerateTag + ref), imageItem}},
+			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI two named generation tags with two images", input{"xai", imageOnly,
+			[]any{message(liveGenerateTag + liveGenerateTag), imageItem, imageItem}},
+			expected{[]gent.ContentPart{img, img}, source("output:1", "output:2"), nil}},
+		{"xAI named generation without a completed image", input{"xai", imageOnly,
+			[]any{message(liveGenerateTag)}},
+			expected{[]gent.ContentPart{gent.TextPart(liveGenerateTag)}, source("output:0"), nil}},
+		{"mixed output keeps named generation", input{"xai", []string{"image", "text"},
+			[]any{message(liveGenerateTag), imageItem}},
+			expected{[]gent.ContentPart{gent.TextPart(liveGenerateTag), img},
+				source("output:0", "output:1"), nil}},
+		{"OpenAI keeps named generation", input{"openai", imageOnly,
+			[]any{message(liveGenerateTag), imageItem}},
+			expected{[]gent.ContentPart{gent.TextPart(liveGenerateTag), img},
+				source("output:0", "output:1"), nil}},
 		{"xAI live edit before image", input{"xai", imageOnly,
 			[]any{message(xaiLiveImageEditTag), imageItem}}, expected{[]gent.ContentPart{img},
 			source("output:1"), nil}},
+		{"xAI named edit after image", input{"xai", imageOnly,
+			[]any{imageItem, message(namedEdit)}},
+			expected{[]gent.ContentPart{img}, source("output:0"), nil}},
 		{"xAI live edit without image", input{"xai", imageOnly, []any{message(xaiLiveImageEditTag)}},
 			expected{[]gent.ContentPart{gent.TextPart(xaiLiveImageEditTag)}, source("output:0"), nil}},
 		{"xAI live edit with mixed output", input{"xai", []string{"image", "text"},
@@ -114,6 +141,14 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 	type literalCase struct{ name, text string }
 	for _, literal := range []literalCase{
 		{"caption beside edit", xaiLiveImageEditTag + caption},
+		{"caption beside named generation", liveGenerateTag + caption},
+		{"named generation without a prompt", `<grok-imagine_text_to_image aspect_ratio="1:1" />`},
+		{"named generation with a caption inside",
+			`<grok-imagine_text_to_image prompt="draw">A caption</grok-imagine_text_to_image>`},
+		{"named generation with conflicting type",
+			`<grok-imagine_text_to_image type="caption" prompt="draw" />`},
+		{"unknown named image operation", `<grok-imagine_describe_image prompt="describe" />`},
+		{"named edit without source image", `<grok-imagine_image_to_image prompt="Add a leaf" />`},
 		{"edit without source image", `<grok type="imagine_image_to_image" prompt="Add a leaf" />`},
 		{"edit without prompt", `<grok type="imagine_image_to_image" image_id="picture-1" />`},
 		{"caption beside function", function + caption},
