@@ -17,9 +17,9 @@ type Chunk struct {
 	//   Full refunds are processed within 5-7 days...
 	Text string
 
-	// Snippet is the text to show in search results when this chunk matches. If empty,
-	// Text is used as the snippet. This allows embedding-optimized text (e.g., synthetic
-	// queries) to produce human-readable snippets from the actual document content.
+	// Snippet is the raw source text returned when this chunk matches. If empty, Text is
+	// used as the snippet. Generated embedding prefixes can remain in Text while Snippet
+	// preserves a contiguous source substring for location-based context expansion.
 	Snippet string
 
 	// Metadata contains structured information about the chunk's position in the document.
@@ -29,4 +29,11 @@ type Chunk struct {
 	// Currently used for future features (e.g. filtering). The primary
 	// context mechanism is prepending heading ancestors to Text.
 	Metadata map[string]string
+
+	// SnippetOffset is the optional UTF-8 byte start offset of Snippet (or Text when Snippet
+	// is empty) within the adapter's canonical source text. Nil means unavailable.
+	// A non-nil position requires the snippet to equal the corresponding source substring.
+	// The adapter must provide a valid, non-negative position in its canonical source, or nil.
+	// FlatIndex cannot validate the position against the original source length.
+	SnippetOffset *int
 }

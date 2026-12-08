@@ -66,6 +66,7 @@ func TestToolChunkAdapter_Convert(t *testing.T) {
 	tc := search.TokenCounterFunc(func(s string) int { return len(s) / 4 })
 	chunks, err := adapter.Chunks(tool, tc, 512)
 	require.NoError(t, err)
+	zeroOffset := 0
 	assert.Equal(t, []search.Chunk{
 		{
 			Text: `# get_billing_ledger
@@ -76,6 +77,7 @@ Retrieve billing ledger entries
 - Categories: lookup, billing
 - Keywords: billing, payment
 - Example queries: check payments; look up invoices`,
+			SnippetOffset: &zeroOffset,
 		},
 	}, chunks)
 }

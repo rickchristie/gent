@@ -43,7 +43,10 @@ func theoreticalMaxNormalize(
 	normalized := make([]SearchResult, len(results))
 	for i, r := range results {
 		normalized[i] = SearchResult{
-			Id: r.Id, Snippet: r.Snippet, Metadata: r.Metadata,
+			Id:              r.Id,
+			Snippet:         r.Snippet,
+			SnippetLocation: r.SnippetLocation,
+			Metadata:        r.Metadata,
 		}
 		if r.Score > 0 {
 			normalized[i].Score = r.Score / maxPossible

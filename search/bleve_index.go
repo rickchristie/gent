@@ -1,9 +1,12 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 
@@ -100,9 +103,9 @@ func WithKneeTruncation(enabled bool) BleveOption {
 //
 // # Snippet Generation
 //
-// BleveIndex attempts to extract a highlighted snippet from Bleve's search results. If no
-// highlights are available (e.g., the query or mapping doesn't support highlighting), the
-// document ID is returned as the snippet fallback.
+// BleveIndex preserves Bleve's native highlighted fragment, including its display formatting.
+// If no highlight is available, the document ID is returned as the snippet fallback.
+// Matched term locations supply a separate source offset for callers that build context.
 //
 // Safe for concurrent use via sync.RWMutex (wrapping Bleve's own thread safety for Swap).
 type BleveIndex[Doc any] struct {
@@ -148,6 +151,7 @@ func (b *BleveIndex[Doc]) Search(
 
 	req := bleve.NewSearchRequestOptions(q, topK, 0, false)
 	req.Highlight = bleve.NewHighlight()
+	req.IncludeLocations = true
 
 	var theoreticalMax float64
 	b.mu.RLock()
@@ -164,8 +168,10 @@ func (b *BleveIndex[Doc]) Search(
 
 	results := make([]SearchResult, 0, len(bleveResults.Hits))
 	for _, hit := range bleveResults.Hits {
-		snippet := extractSnippet(hit)
-		r := SearchResult{Id: hit.ID, Score: hit.Score, Snippet: snippet}
+		r := SearchResult{
+			Id: hit.ID, Score: hit.Score, Snippet: extractSnippet(hit),
+			SnippetLocation: matchedTermLocation(hit.Locations),
+		}
 		if theoreticalMax > 0 {
 			r.Metadata = map[string]any{TheoreticalMaxKey: theoreticalMax}
 		}
@@ -354,6 +360,33 @@ func extractSnippet(hit *blevesearch.DocumentMatch) string {
 		}
 	}
 	return hit.ID
+}
+
+// Choose a stable occurrence for source context even when the field has no stored highlight.
+func matchedTermLocation(fields blevesearch.FieldTermLocationMap) *SnippetLocation {
+	for _, field := range slices.Sorted(maps.Keys(fields)) {
+		var first *blevesearch.Location
+		for _, occurrences := range fields[field] {
+			for _, loc := range occurrences {
+				if loc == nil || loc.End <= loc.Start || loc.Start > math.MaxInt {
+					continue
+				}
+				if first == nil || cmp.Or(
+					loc.ArrayPositions.Compare(first.ArrayPositions),
+					cmp.Compare(loc.Start, first.Start),
+				) < 0 {
+					first = loc
+				}
+			}
+		}
+		if first != nil {
+			return &SnippetLocation{
+				Field: field, ArrayPositions: slices.Clone(first.ArrayPositions),
+				Start: int(first.Start),
+			}
+		}
+	}
+	return nil
 }
 
 // Compile-time check.

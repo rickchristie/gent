@@ -62,19 +62,24 @@ Customers may cancel within 24 hours for a full refund.`,
 	require.NoError(t, err)
 	require.Len(t, chunks, 3, "heading chunk + content chunk + synthetic queries chunk")
 
+	zeroOffset := 0
 	// First chunk: the policy ID heading alone (MarkdownChunker emits headings as sections).
 	assert.Equal(t, search.Chunk{
-		Text:     "# cancellation-refund",
-		Metadata: nil,
+		Text:          "# cancellation-refund",
+		Metadata:      nil,
+		SnippetOffset: &zeroOffset,
 	}, chunks[0])
 
-	// Second chunk: content with ancestor prefix.
+	// The generated ancestor is in the embedding text. The snippet starts at the source heading.
+	contentOffset := len("# cancellation-refund\n\n")
 	assert.Equal(t, search.Chunk{
 		Text: `h1: cancellation-refund
 ## Cancellation Terms
 
 Customers may cancel within 24 hours for a full refund.`,
-		Metadata: map[string]string{"h1": "cancellation-refund"},
+		Snippet:       p.FullContent,
+		SnippetOffset: &contentOffset,
+		Metadata:      map[string]string{"h1": "cancellation-refund"},
 	}, chunks[1])
 
 	// Third chunk: synthetic queries with policy ID heading.

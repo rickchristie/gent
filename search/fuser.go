@@ -113,10 +113,11 @@ func (f *WeightedLinearFuser) Fuse(
 
 	// Merge: union of all document IDs, accumulate weighted scores.
 	type mergedEntry struct {
-		score       float64
-		snippet     string
-		bestContrib float64
-		metadata    map[string]any
+		score           float64
+		snippet         string
+		snippetLocation *SnippetLocation
+		bestContrib     float64
+		metadata        map[string]any
 	}
 	merged := map[string]*mergedEntry{}
 
@@ -130,9 +131,10 @@ func (f *WeightedLinearFuser) Fuse(
 			}
 			contribution := weight * r.Score
 			entry.score += contribution
-			if contribution > entry.bestContrib {
+			if !ok || contribution > entry.bestContrib {
 				entry.bestContrib = contribution
 				entry.snippet = r.Snippet
+				entry.snippetLocation = r.SnippetLocation
 			}
 			// Store per-source scores for debugging/analysis.
 			raw := rawScores[r.Id][name]
@@ -146,7 +148,11 @@ func (f *WeightedLinearFuser) Fuse(
 	fused := make([]SearchResult, 0, len(merged))
 	for id, entry := range merged {
 		fused = append(fused, SearchResult{
-			Id: id, Score: entry.score, Snippet: entry.snippet, Metadata: entry.metadata,
+			Id:              id,
+			Score:           entry.score,
+			Snippet:         entry.snippet,
+			SnippetLocation: entry.snippetLocation,
+			Metadata:        entry.metadata,
 		})
 	}
 	sort.Slice(fused, func(i, j int) bool { return fused[i].Score > fused[j].Score })

@@ -31,6 +31,15 @@ package search
 
 import "context"
 
+// SnippetLocation identifies the start of a search match in UTF-8 bytes.
+// For Bleve, Field and ArrayPositions select the indexed value (an empty path denotes a scalar).
+// For FlatIndex, Field is empty and Start refers to the adapter's canonical source.
+type SnippetLocation struct {
+	Field          string
+	ArrayPositions []uint64
+	Start          int
+}
+
 // SearchResult is the output of any SearchIndex.Search() call.
 type SearchResult struct {
 	// Id uniquely identifies the matched document.
@@ -52,9 +61,14 @@ type SearchResult struct {
 	//     WeightedLinearFuser and weights summing to 1.0, output is in [0, 1].
 	Score float64
 
-	// Snippet is text that can be shown for context. For FlatIndex: the best-matching chunk
-	// text. For BleveIndex: highlighted fragment, or document ID if highlights aren't configured.
+	// Snippet is display context from the winning search source. FlatIndex returns the
+	// adapter's snippet or chunk text. BleveIndex returns a native highlighted fragment,
+	// or the document ID when no highlight is available.
 	Snippet string
+
+	// SnippetLocation points to the start of a matched Bleve term or a FlatIndex chunk snippet.
+	// Bleve selects its display highlight separately. A nil location means the start is unknown.
+	SnippetLocation *SnippetLocation
 
 	// Metadata contains additional information about the search result. For FusedIndex, the
 	// WeightedLinearFuser populates per-source scores:

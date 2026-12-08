@@ -9,9 +9,10 @@ import (
 
 // storedVector is a single embedded chunk with its parent document ID.
 type storedVector struct {
-	docID   string
-	snippet string    // text to show in search results
-	vector  []float32 // the embedding
+	docID         string
+	snippet       string    // text to show in search results
+	snippetOffset *int      // optional raw UTF-8 byte start in canonical source
+	vector        []float32 // the embedding
 }
 
 // FlatIndex provides brute-force vector search using cosine similarity.
@@ -80,9 +81,10 @@ func (f *FlatIndex[Doc]) Search(
 	f.mu.RLock()
 
 	type scored struct {
-		docID   string
-		snippet string
-		score   float64
+		docID         string
+		snippet       string
+		snippetOffset *int
+		score         float64
 	}
 
 	all := make([]scored, len(f.vectors))
@@ -99,9 +101,10 @@ func (f *FlatIndex[Doc]) Search(
 			)
 		}
 		all[i] = scored{
-			docID:   sv.docID,
-			snippet: sv.snippet,
-			score:   score,
+			docID:         sv.docID,
+			snippet:       sv.snippet,
+			snippetOffset: sv.snippetOffset,
+			score:         score,
 		}
 	}
 
@@ -124,9 +127,11 @@ func (f *FlatIndex[Doc]) Search(
 	// Sort by score descending, return top-K.
 	results := make([]SearchResult, 0, len(best))
 	for _, s := range best {
-		results = append(results, SearchResult{
-			Id: s.docID, Score: s.score, Snippet: s.snippet,
-		})
+		result := SearchResult{Id: s.docID, Score: s.score, Snippet: s.snippet}
+		if s.snippetOffset != nil {
+			result.SnippetLocation = &SnippetLocation{Start: *s.snippetOffset}
+		}
+		results = append(results, result)
 	}
 	sort.Slice(results, func(i, j int) bool { return results[i].Score > results[j].Score })
 	if topK > 0 && len(results) > topK {
@@ -172,7 +177,10 @@ func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
 			snippet = chunk.Snippet
 		}
 		newVectors[i] = storedVector{
-			docID: id, snippet: snippet, vector: embeddings[i],
+			docID:         id,
+			snippet:       snippet,
+			snippetOffset: copyIntPtr(chunk.SnippetOffset),
+			vector:        embeddings[i],
 		}
 	}
 
@@ -229,7 +237,10 @@ func (f *FlatIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
 				snippet = chunk.Snippet
 			}
 			newVectors = append(newVectors, storedVector{
-				docID: id, snippet: snippet, vector: embeddings[i],
+				docID:         id,
+				snippet:       snippet,
+				snippetOffset: copyIntPtr(chunk.SnippetOffset),
+				vector:        embeddings[i],
 			})
 		}
 	}
@@ -301,6 +312,15 @@ func cosineSimilarity(a, b []float32) (float64, error) {
 		dot += a[i] * b[i]
 	}
 	return float64(dot), nil
+}
+
+// copyIntPtr detaches pointer ownership so caller mutations cannot alias index/result state.
+func copyIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // Compile-time check.
