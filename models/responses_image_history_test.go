@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"image/color"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -58,6 +59,18 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 	const nested = `<grok type="image" image_id="one">Here is the image.</grok>`
 	const invalid = `<grok type="image" image_id="" />`
 	const caption = "Here is the image."
+
+	// These are the complete assistant texts from a live image-only response. The native image
+	// items below have small fixture bytes. Keep the original markup in the continuation.
+	var live struct{ Generate, GenerateAndEdit, CallOnly string }
+	sample, err := os.ReadFile("testdata/xai-image-tool-calls.json")
+	if !assert.NoError(t, err) || !assert.NoError(t, json.Unmarshal(sample, &live)) {
+		return
+	}
+	const display = `<image id="29761b55-a6e7-40ae-908a-76bb4d869ede" />`
+	const editCall = `<grok:tool_call>
+imagine_image_to_image(prompt=Paint it blue (sky blue), then green, image_id=one)
+</grok:tool_call>`
 	cases := []testCase{
 		{"empty text before image", input{"openai", nil, []any{message(""), imageItem}},
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
@@ -69,6 +82,28 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 			[]gent.ContentPart{img, gent.TextPart(caption)}, source("output:0", "output:1"), nil}},
 		{"whitespace remains content", input{"openai", nil, []any{imageItem, message(" ")}}, expected{
 			[]gent.ContentPart{img, gent.TextPart(" ")}, source("output:0", "output:1"), nil}},
+		{"xAI live tool call and display", input{"xai", imageOnly,
+			[]any{message(live.Generate), imageItem}},
+			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI live generation and edit", input{"xai", imageOnly,
+			[]any{imageItem, imageItem, message(live.GenerateAndEdit)}},
+			expected{[]gent.ContentPart{img, img}, source("output:0", "output:1"), nil}},
+		{"xAI live tool call without a display tag", input{"xai", imageOnly,
+			[]any{message(live.CallOnly), imageItem}},
+			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI display tag", input{"xai", imageOnly, []any{imageItem, message(display)}},
+			expected{[]gent.ContentPart{img}, source("output:0"), nil}},
+		{"xAI edit with commas and parentheses", input{"xai", imageOnly,
+			[]any{message(editCall), imageItem}},
+			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"tool call without native image", input{"xai", imageOnly, []any{message(live.Generate)}},
+			expected{[]gent.ContentPart{gent.TextPart(live.Generate)}, source("output:0"), nil}},
+		{"mixed output keeps tool call", input{"xai", []string{"image", "text"},
+			[]any{imageItem, message(live.Generate)}}, expected{[]gent.ContentPart{img,
+			gent.TextPart(live.Generate)}, source("output:0", "output:1"), nil}},
+		{"OpenAI keeps Grok tool call", input{"openai", imageOnly,
+			[]any{message(live.Generate), imageItem}}, expected{[]gent.ContentPart{
+			gent.TextPart(live.Generate), img}, source("output:0", "output:1"), nil}},
 		{"xAI reference after image", input{"xai", imageOnly, []any{imageItem, message(ref)}},
 			expected{[]gent.ContentPart{img}, source("output:0"), nil}},
 		{"xAI references before image", input{"xai", imageOnly, []any{message(ref + second), imageItem}},
@@ -140,6 +175,23 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 	}
 	type literalCase struct{ name, text string }
 	for _, literal := range []literalCase{
+		{"caption after tool call", live.Generate + caption},
+		{"caption inside tool call", strings.Replace(live.CallOnly, ")\n", ") Caption.\n", 1)},
+		{"unrelated tool call", `<grok:tool_call>lookup(prompt=blue)</grok:tool_call>`},
+		{"two invocations in one call",
+			`<grok:tool_call>imagine_text_to_image(prompt=blue) lookup(id=1)</grok:tool_call>`},
+		{"no tool prompt", `<grok:tool_call>imagine_text_to_image(aspect_ratio=1:1)</grok:tool_call>`},
+		{"empty tool prompt", `<grok:tool_call>imagine_text_to_image(prompt=, size=1)</grok:tool_call>`},
+		{"edit with no source", `<grok:tool_call>imagine_image_to_image(prompt=blue)</grok:tool_call>`},
+		{"nested call content",
+			`<grok:tool_call>imagine_text_to_image(prompt=<b>blue</b>)</grok:tool_call>`},
+		{"duplicate prompt in tool call",
+			`<grok:tool_call>imagine_text_to_image(prompt=blue, prompt=red)</grok:tool_call>`},
+		{"empty quoted prompt",
+			`<grok:tool_call>imagine_text_to_image(prompt="")</grok:tool_call>`},
+		{"caption in display", `<image id="one">A caption.</image>`},
+		{"extra display attribute", `<image id="one" alt="A caption." />`},
+		{"empty display ID", `<image id="" />`},
 		{"caption beside edit", xaiLiveImageEditTag + caption},
 		{"caption beside named generation", liveGenerateTag + caption},
 		{"named generation without a prompt", `<grok-imagine_text_to_image aspect_ratio="1:1" />`},

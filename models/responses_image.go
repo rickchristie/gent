@@ -10,7 +10,8 @@ import (
 // Grok can return image tool calls and display references as assistant text alongside native
 // image bytes. Classify the whole message so a caption beside a tag still reaches validation.
 func xaiImageMarkupOnly(text string) bool {
-	if !strings.HasPrefix(strings.TrimSpace(text), "<grok") {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "<grok") && !strings.HasPrefix(text, "<image") {
 		return false
 	}
 	decoder := xml.NewDecoder(strings.NewReader(text))
@@ -41,10 +42,96 @@ func xaiImageMarkupOnly(text string) bool {
 			if !xaiImageFunction(decoder, &tag) {
 				return false
 			}
+		case xml.Name{Space: "grok", Local: "tool_call"}:
+			if !xaiImageToolCall(decoder, &tag) {
+				return false
+			}
+		case xml.Name{Local: "image"}:
+			if len(tag.Attr) != 1 || tag.Attr[0].Name != (xml.Name{Local: "id"}) ||
+				strings.TrimSpace(tag.Attr[0].Value) == "" {
+				return false
+			}
+			next, err := decoder.Token()
+			if err != nil || next != tag.End() {
+				return false
+			}
 		default:
 			return false
 		}
 	}
+}
+
+// Grok can put an image invocation in the text of a tool_call. Read only the observed
+// operations. A prompt can contain commas and parentheses. Preserve any surrounding prose.
+func xaiImageToolCall(decoder *xml.Decoder, tag *xml.StartElement) bool {
+	token, err := decoder.Token()
+	body, ok := token.(xml.CharData)
+	if len(tag.Attr) != 0 || err != nil || !ok {
+		return false
+	}
+	// CharData is valid only until the next call to Token.
+	name, args, ok := strings.Cut(strings.TrimSpace(string(body)), "(")
+	if !ok || (name != "imagine_text_to_image" && name != "imagine_image_to_image") {
+		return false
+	}
+	end, err := decoder.Token()
+	if err != nil || end != tag.End() {
+		return false
+	}
+	args, ok = strings.CutSuffix(args, ")")
+	if !ok || !balancedImageArguments(args) {
+		return false
+	}
+	var prompt, imageID bool
+	var previous string
+	for field := range strings.SplitSeq(args, ",") {
+		key, value, named := strings.Cut(strings.TrimSpace(field), "=")
+		if !named {
+			if previous != "prompt" {
+				return false
+			}
+			continue
+		}
+		switch strings.TrimSpace(value) {
+		case "", `""`, "''":
+			return false
+		}
+		previous = strings.TrimSpace(key)
+		switch previous {
+		case "prompt":
+			if prompt {
+				return false
+			}
+			prompt = true
+		case "image_id":
+			if imageID {
+				return false
+			}
+			imageID = true
+		case "aspect_ratio":
+		default:
+			return false
+		}
+	}
+	return prompt && (name == "imagine_text_to_image" || imageID)
+}
+
+// The outer call must end at its final parenthesis. A second invocation or a caption after
+// the first one is ordinary assistant text.
+func balancedImageArguments(args string) bool {
+	depth := 0
+	for _, char := range args {
+		switch char {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0
 }
 
 func xaiImageTag(decoder *xml.Decoder, tag *xml.StartElement) bool {
