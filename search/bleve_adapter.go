@@ -18,9 +18,8 @@ import (
 //
 // # Snippet Generation
 //
-// BleveIndex uses Bleve's built-in highlighting to populate SearchResult.Snippet. If the
-// adapter's Mapping does not configure a highlighter or the query doesn't produce highlights,
-// the document ID is used as the snippet fallback.
+// BleveIndex returns a display highlight and a separate source location for one matched term.
+// The document ID is used when no highlighted fragment is available.
 //
 // # Example for tools
 //

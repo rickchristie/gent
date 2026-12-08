@@ -9,9 +9,10 @@ import (
 
 // storedVector is a single embedded chunk with its parent document ID.
 type storedVector struct {
-	docID   string
-	snippet string    // text to show in search results
-	vector  []float32 // the embedding
+	docID         string
+	snippet       string    // text to show in search results
+	snippetOffset *int      // optional raw UTF-8 byte start in canonical source
+	vector        []float32 // the embedding
 }
 
 // FlatIndex provides brute-force vector search using cosine similarity.
@@ -80,9 +81,10 @@ func (f *FlatIndex[Doc]) Search(
 	f.mu.RLock()
 
 	type scored struct {
-		docID   string
-		snippet string
-		score   float64
+		docID         string
+		snippet       string
+		snippetOffset *int
+		score         float64
 	}
 
 	all := make([]scored, len(f.vectors))
@@ -99,9 +101,10 @@ func (f *FlatIndex[Doc]) Search(
 			)
 		}
 		all[i] = scored{
-			docID:   sv.docID,
-			snippet: sv.snippet,
-			score:   score,
+			docID:         sv.docID,
+			snippet:       sv.snippet,
+			snippetOffset: sv.snippetOffset,
+			score:         score,
 		}
 	}
 
@@ -121,19 +124,25 @@ func (f *FlatIndex[Doc]) Search(
 		}
 	}
 
-	// Sort by score descending, return top-K.
-	results := make([]SearchResult, 0, len(best))
+	// Rank the matches before allocating locations. A small top-K query needs only
+	// its returned locations, even when every document supplied an offset.
+	all = all[:0]
 	for _, s := range best {
-		results = append(results, SearchResult{
-			Id: s.docID, Score: s.score, Snippet: s.snippet,
-		})
+		all = append(all, s)
 	}
-	sort.Slice(results, func(i, j int) bool { return results[i].Score > results[j].Score })
-	if topK > 0 && len(results) > topK {
-		results = results[:topK]
+	sort.Slice(all, func(i, j int) bool { return all[i].score > all[j].score })
+	if topK > 0 && len(all) > topK {
+		all = all[:topK]
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	results := make([]SearchResult, len(all))
+	for i, s := range all {
+		results[i] = SearchResult{Id: s.docID, Score: s.score, Snippet: s.snippet}
+		if s.snippetOffset != nil {
+			results[i].SnippetLocation = &SnippetLocation{Start: *s.snippetOffset}
+		}
 	}
 	return results, nil
 }
@@ -150,9 +159,9 @@ func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
 		return fmt.Errorf("search: chunk adapter failed: %w", err)
 	}
 
-	texts := make([]string, len(chunks))
-	for i, c := range chunks {
-		texts[i] = c.Text
+	texts, err := chunkTexts(id, chunks)
+	if err != nil {
+		return err
 	}
 
 	embeddings, err := f.embedder.EmbedTextBatch(ctx, texts)
@@ -172,7 +181,10 @@ func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
 			snippet = chunk.Snippet
 		}
 		newVectors[i] = storedVector{
-			docID: id, snippet: snippet, vector: embeddings[i],
+			docID:         id,
+			snippet:       snippet,
+			snippetOffset: copyIntPtr(chunk.SnippetOffset),
+			vector:        embeddings[i],
 		}
 	}
 
@@ -210,9 +222,9 @@ func (f *FlatIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
 		if err != nil {
 			return fmt.Errorf("search: chunk adapter failed for %s: %w", id, err)
 		}
-		texts := make([]string, len(chunks))
-		for i, c := range chunks {
-			texts[i] = c.Text
+		texts, err := chunkTexts(id, chunks)
+		if err != nil {
+			return err
 		}
 		embeddings, err := f.embedder.EmbedTextBatch(ctx, texts)
 		if err != nil {
@@ -229,7 +241,10 @@ func (f *FlatIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
 				snippet = chunk.Snippet
 			}
 			newVectors = append(newVectors, storedVector{
-				docID: id, snippet: snippet, vector: embeddings[i],
+				docID:         id,
+				snippet:       snippet,
+				snippetOffset: copyIntPtr(chunk.SnippetOffset),
+				vector:        embeddings[i],
 			})
 		}
 	}
@@ -301,6 +316,28 @@ func cosineSimilarity(a, b []float32) (float64, error) {
 		dot += a[i] * b[i]
 	}
 	return float64(dot), nil
+}
+
+// Validate known offsets before spending an embedding request on an unusable chunk.
+func chunkTexts(id string, chunks []Chunk) ([]string, error) {
+	texts := make([]string, len(chunks))
+	for i, chunk := range chunks {
+		if start := chunk.SnippetOffset; start != nil && *start < 0 {
+			return nil, fmt.Errorf("search: document %q chunk %d has negative snippet offset %d",
+				id, i, *start)
+		}
+		texts[i] = chunk.Text
+	}
+	return texts, nil
+}
+
+// copyIntPtr detaches pointer ownership so caller mutations cannot alias index/result state.
+func copyIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // Compile-time check.

@@ -83,6 +83,23 @@ func newEmbedder() (search.Embedder, error) {
 The `gent model download <model-name>` command prints the exact `common.FindConfig` and
 `search.OnnxOptions` snippet for the downloaded model.
 
+### Build context around a search match
+
+Use `SearchResult.SnippetLocation.Start` as a UTF-8 byte offset into the same document
+version used for indexing. To bound context by character count, walk UTF-8 characters
+backward and forward from that offset.
+
+- For a Bleve match, the offset points to a matched term. Gent selects the first occurrence
+  by field name, array path, then start byte. An empty array path denotes a scalar.
+  The display highlight is selected separately and can cover a different occurrence.
+- For a FlatIndex result, the field is empty. The offset points to the winning chunk's snippet
+  in the adapter's canonical source. Supply `Chunk.SnippetOffset` when you know its start.
+- Fusion carries the location and display text from the same winning result. If sources have
+  equal weighted scores for that document, the first source by name supplies both.
+
+When the index has no usable offset, callers can show the display snippet. A matched term
+can have a location even when Bleve has no stored text to highlight.
+
 ### Post-processing Hook
 
 Some models need custom post-processing between pooling and L2 normalization. This is configured

@@ -47,17 +47,20 @@ func TestSearchExamples(t *testing.T) {
 	assert.NoError(t, err)
 	// This is Bleve's fixed score and highlighted ID for this one-document fixture.
 	assert.Equal(t, []search.SearchResult{{Id: "refund", Score: 0.07122961654954943,
-		Snippet: "<mark>refund</mark>"}}, keyword)
+		Snippet:         "<mark>refund</mark>",
+		SnippetLocation: &search.SnippetLocation{Field: "id", Start: 0}}}, keyword)
 	vector, err := vectorSearch(ctx, embedder)
 	assert.NoError(t, err)
 	assert.Equal(t, []search.SearchResult{{Id: "refund", Score: 1,
 		Snippet: `# refund
 
-Refunds are available within 30 days.`}}, vector)
+Refunds are available within 30 days.`,
+		SnippetLocation: &search.SnippetLocation{Start: 0}}}, vector)
 	articles, err := articleSearch(ctx, embedder)
 	assert.NoError(t, err)
 	assert.Equal(t, []search.SearchResult{{Id: "refund", Score: 1,
-		Snippet: "Refunds are available within 30 days."}}, articles)
+		Snippet:         "Refunds are available within 30 days.",
+		SnippetLocation: &search.SnippetLocation{Start: 0}}}, articles)
 	first := search.NewFlatIndex(&policy.PolicyChunkAdapter{}, embedder)
 	second := search.NewFlatIndex(&policy.PolicyChunkAdapter{}, embedder)
 	index := fusedSearch(first, second)
@@ -67,7 +70,9 @@ Refunds are available within 30 days.`}}, vector)
 	assert.Equal(t, []search.SearchResult{{Id: "refund", Score: 1,
 		Snippet: `# refund
 
-Refunds are available within 14 days.`, Metadata: map[string]any{
+Refunds are available within 14 days.`,
+		SnippetLocation: &search.SnippetLocation{Start: 0},
+		Metadata: map[string]any{
 			"keyword_raw": float64(1), "keyword_normalized": float64(1),
 			"keyword_weighted": 0.4, "vector_raw": float64(1), "vector_weighted": 0.6,
 			"vector_normalized": float64(1),
