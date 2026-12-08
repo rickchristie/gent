@@ -31,7 +31,7 @@ When `result.SnippetLocation` is present, use `location.Start` as a UTF-8 byte o
 For a Bleve hit, it points to a matched term in the field and array element identified by
 `location.Field` and `location.ArrayPositions`. Bleve selects the display highlight separately.
 For a vector match, the offset points to the chunk snippet in the adapter's canonical text.
-Choose the context on each side of that offset. When the location is absent, show the returned snippet.
+Choose the context on each side of that offset. When the location is absent, show the snippet.
 The application owns the shared embedder. Close it after all indexes and queries finish.
 
 ## Combine results

@@ -1,6 +1,10 @@
 package search
 
-import "sort"
+import (
+	"maps"
+	"slices"
+	"sort"
+)
 
 // Fuser combines ranked results from multiple named search sources into a single ranked list.
 //
@@ -28,7 +32,7 @@ type Fuser interface {
 // is already in [0, 1]).
 //
 // The snippet for each fused result comes from the source with the highest weighted
-// contribution for that document.
+// contribution for that document. Equal contributions use the first source by name.
 //
 // # Why weighted linear over RRF (Reciprocal Rank Fusion)
 //
@@ -121,9 +125,9 @@ func (f *WeightedLinearFuser) Fuse(
 	}
 	merged := map[string]*mergedEntry{}
 
-	for name, sourceResults := range normalized {
+	for _, name := range slices.Sorted(maps.Keys(normalized)) {
 		weight := f.Weights[name]
-		for _, r := range sourceResults {
+		for _, r := range normalized[name] {
 			entry, ok := merged[r.Id]
 			if !ok {
 				entry = &mergedEntry{metadata: map[string]any{}}

@@ -124,21 +124,25 @@ func (f *FlatIndex[Doc]) Search(
 		}
 	}
 
-	// Sort by score descending, return top-K.
-	results := make([]SearchResult, 0, len(best))
+	// Rank the matches before allocating locations. A small top-K query needs only
+	// its returned locations, even when every document supplied an offset.
+	all = all[:0]
 	for _, s := range best {
-		result := SearchResult{Id: s.docID, Score: s.score, Snippet: s.snippet}
-		if s.snippetOffset != nil {
-			result.SnippetLocation = &SnippetLocation{Start: *s.snippetOffset}
-		}
-		results = append(results, result)
+		all = append(all, s)
 	}
-	sort.Slice(results, func(i, j int) bool { return results[i].Score > results[j].Score })
-	if topK > 0 && len(results) > topK {
-		results = results[:topK]
+	sort.Slice(all, func(i, j int) bool { return all[i].score > all[j].score })
+	if topK > 0 && len(all) > topK {
+		all = all[:topK]
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	results := make([]SearchResult, len(all))
+	for i, s := range all {
+		results[i] = SearchResult{Id: s.docID, Score: s.score, Snippet: s.snippet}
+		if s.snippetOffset != nil {
+			results[i].SnippetLocation = &SnippetLocation{Start: *s.snippetOffset}
+		}
 	}
 	return results, nil
 }
@@ -155,9 +159,9 @@ func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
 		return fmt.Errorf("search: chunk adapter failed: %w", err)
 	}
 
-	texts := make([]string, len(chunks))
-	for i, c := range chunks {
-		texts[i] = c.Text
+	texts, err := chunkTexts(id, chunks)
+	if err != nil {
+		return err
 	}
 
 	embeddings, err := f.embedder.EmbedTextBatch(ctx, texts)
@@ -218,9 +222,9 @@ func (f *FlatIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
 		if err != nil {
 			return fmt.Errorf("search: chunk adapter failed for %s: %w", id, err)
 		}
-		texts := make([]string, len(chunks))
-		for i, c := range chunks {
-			texts[i] = c.Text
+		texts, err := chunkTexts(id, chunks)
+		if err != nil {
+			return err
 		}
 		embeddings, err := f.embedder.EmbedTextBatch(ctx, texts)
 		if err != nil {
@@ -312,6 +316,19 @@ func cosineSimilarity(a, b []float32) (float64, error) {
 		dot += a[i] * b[i]
 	}
 	return float64(dot), nil
+}
+
+// Validate known offsets before spending an embedding request on an unusable chunk.
+func chunkTexts(id string, chunks []Chunk) ([]string, error) {
+	texts := make([]string, len(chunks))
+	for i, chunk := range chunks {
+		if start := chunk.SnippetOffset; start != nil && *start < 0 {
+			return nil, fmt.Errorf("search: document %q chunk %d has negative snippet offset %d",
+				id, i, *start)
+		}
+		texts[i] = chunk.Text
+	}
+	return texts, nil
 }
 
 // copyIntPtr detaches pointer ownership so caller mutations cannot alias index/result state.

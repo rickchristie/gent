@@ -366,21 +366,21 @@ func (c *MarkdownChunker) splitRecursive(
 	return result
 }
 
-// applyOverlap adds overlap between consecutive chunks by prepending trailing characters
-// from the previous chunk. Overlap is approximated as ChunkOverlap * 4 raw bytes. The
-// snippet keeps the current chunk's literal source range; overlap is embedding context only.
+// applyOverlap adds complete characters from the previous chunk to the embedding text.
+// It budgets four bytes per overlap token. The snippet keeps its literal source range.
 func (c *MarkdownChunker) applyOverlap(chunks []Chunk) []Chunk {
-	overlapChars := c.ChunkOverlap * 4
 	result := make([]Chunk, len(chunks))
 	result[0] = chunks[0]
 	for i := 1; i < len(chunks); i++ {
 		prev := chunks[i-1].Text
-		overlap := ""
-		if len(prev) > overlapChars {
-			overlap = prev[len(prev)-overlapChars:]
-		} else {
-			overlap = prev
+		start := 0
+		if c.ChunkOverlap <= len(prev)/4 {
+			start = len(prev) - c.ChunkOverlap*4
+			for start < len(prev) && !utf8.RuneStart(prev[start]) {
+				start++
+			}
 		}
+		overlap := prev[start:]
 		snippet := chunks[i].Snippet
 		if snippet == "" {
 			snippet = chunks[i].Text

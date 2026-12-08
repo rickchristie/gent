@@ -92,7 +92,8 @@ backward and forward from that offset.
   The display highlight is selected separately and can cover a different occurrence.
 - For a FlatIndex result, the field is empty. The offset points to the winning chunk's snippet
   in the adapter's canonical source. Supply `Chunk.SnippetOffset` when you know its start.
-- Fusion carries the location and display text from the same winning result.
+- Fusion carries the location and display text from the same winning result. If sources have
+  equal weighted scores for that document, the first source by name supplies both.
 
 When the index has no usable offset, callers can show the display snippet. A matched term
 can have a location even when Bleve has no stored text to highlight.

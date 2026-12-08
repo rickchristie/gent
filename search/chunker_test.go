@@ -283,14 +283,11 @@ If the complaint requires compensation, the case handler must follow the compens
 func TestMarkdownChunker_DeepNesting_AncestorOverheadForcesSplit(t *testing.T) {
 	const department = `## Customer Service Department`
 	const complaints = `### Complaint Handling Process`
-	const writtenResponse = `#### Written Complaint Response
-
-All written complaints received via email or postal mail must be acknowledged within 24 hours of receipt. The acknowledgment must include the complaint reference number, the name of the assigned case handler, and an estimated response timeline. For complaints involving safety concerns, the acknowledgment must also include contact information for the safety department and a statement that the matter has been flagged for priority review.
-
-The case handler must review all relevant documentation including booking records, flight logs, crew reports, and any previous correspondence with the customer. A detailed response must be drafted within 5 business days addressing each specific concern raised by the customer. The response must reference specific policies and procedures that were followed, explain any deviations from standard practice, and outline corrective actions taken or planned.`
+	// These byte ranges select the complete expected sections in the source fixture.
+	writtenResponse := deepNestedSOP[105:1032]
 	const ancestors = "h1: Airline Standard Operating Procedures | " +
 		"h2: Customer Service Department | h3: Complaint Handling Process\n"
-	const compensation = `If the complaint requires compensation, the case handler must follow the compensation guidelines in section 4.2. Compensation offers must be approved by a supervisor before being communicated to the customer. The complete complaint file must be retained for a minimum of 3 years from the date of resolution.`
+	compensation := deepNestedSOP[1034:1341]
 
 	chunker := &MarkdownChunker{ChunkSize: 190, TokenCount: wordCount}
 	chunks := chunker.Chunk(deepNestedSOP)
@@ -320,7 +317,7 @@ The case handler must review all relevant documentation including booking record
 		{
 			Text:          ancestors + writtenResponse,
 			Snippet:       writtenResponse,
-			SnippetOffset: intPtr(strings.Index(deepNestedSOP, writtenResponse)),
+			SnippetOffset: intPtr(105),
 			Metadata: map[string]string{
 				"h1": "Airline Standard Operating Procedures",
 				"h2": "Customer Service Department",
@@ -330,7 +327,7 @@ The case handler must review all relevant documentation including booking record
 		{
 			Text:          ancestors + compensation,
 			Snippet:       compensation,
-			SnippetOffset: intPtr(strings.Index(deepNestedSOP, compensation)),
+			SnippetOffset: intPtr(1034),
 			Metadata: map[string]string{
 				"h1": "Airline Standard Operating Procedures",
 				"h2": "Customer Service Department",
@@ -363,20 +360,13 @@ Cancellation requests must be processed according to the fare rules associated w
 When a customer reports missing baggage, create a Property Irregularity Report immediately. Record the flight details, baggage tag numbers, and a description of each missing bag.`
 
 func TestMarkdownChunker_AirlineSOP_256Tokens(t *testing.T) {
-	const rebooking = `## 1. Flight Rebooking and Schedule Changes
+	// These byte ranges select the complete expected sections in the source fixture.
+	rebooking := airlineSOP[58:1086]
+	refunds := airlineSOP[1088:1443]
+	baggage := airlineSOP[1445:1647]
 
-When a customer requests to change their flight, follow these steps in order. First, verify the customer's identity by confirming their booking reference, full name, and email address on file. Never proceed with any changes without positive identity verification.
-
-Check the booking status. Only confirmed bookings are eligible for rebooking. Cancelled bookings must be reinstated first through a separate process. Checked-in bookings can be rebooked but the customer must be informed that their check-in will be voided and they will need to check in again.
-
-For same-day changes, check seat availability on the requested flight. If seats are available in the same cabin class, process the change with no fare difference for Gold and Platinum frequent flyer members. Silver and Bronze members pay the published same-day change fee of $75 per passenger per segment. If the customer needs to change to a different cabin class, quote the fare difference plus any applicable change fees.`
-	const refunds = `## 2. Cancellation and Refund Policy
-
-Cancellation requests must be processed according to the fare rules associated with the ticket. Fully refundable tickets (Flex fare) can be cancelled at any time with a full refund to the original payment method. Processing time is 5-7 business days for credit card refunds and 10-14 business days for bank transfers.`
-	const baggage = `## 3. Baggage Handling
-
-When a customer reports missing baggage, create a Property Irregularity Report immediately. Record the flight details, baggage tag numbers, and a description of each missing bag.`
-
+	const prefix = `h1: Airline Customer Service Standard Operating Procedures
+`
 	chunker := &MarkdownChunker{ChunkSize: 256, TokenCount: wordCount}
 	assert.Equal(t, []Chunk{
 		{
@@ -385,25 +375,25 @@ When a customer reports missing baggage, create a Property Irregularity Report i
 			SnippetOffset: intPtr(0),
 		},
 		{
-			Text:          "h1: Airline Customer Service Standard Operating Procedures\n" + rebooking,
+			Text:          prefix + rebooking,
 			Snippet:       rebooking,
-			SnippetOffset: intPtr(strings.Index(airlineSOP, rebooking)),
+			SnippetOffset: intPtr(58),
 			Metadata: map[string]string{
 				"h1": "Airline Customer Service Standard Operating Procedures",
 			},
 		},
 		{
-			Text:          "h1: Airline Customer Service Standard Operating Procedures\n" + refunds,
+			Text:          prefix + refunds,
 			Snippet:       refunds,
-			SnippetOffset: intPtr(strings.Index(airlineSOP, refunds)),
+			SnippetOffset: intPtr(1088),
 			Metadata: map[string]string{
 				"h1": "Airline Customer Service Standard Operating Procedures",
 			},
 		},
 		{
-			Text:          "h1: Airline Customer Service Standard Operating Procedures\n" + baggage,
+			Text:          prefix + baggage,
 			Snippet:       baggage,
-			SnippetOffset: intPtr(strings.Index(airlineSOP, baggage)),
+			SnippetOffset: intPtr(1445),
 			Metadata: map[string]string{
 				"h1": "Airline Customer Service Standard Operating Procedures",
 			},
@@ -432,17 +422,10 @@ Refunds are processed to the original payment method within 5-7 business days af
 If a customer disputes a charge related to an order, the billing team investigates within 48 hours. For double charges, the duplicate payment is refunded immediately without requiring a return.`
 
 func TestMarkdownChunker_EcommercePolicy_384Tokens(t *testing.T) {
-	const eligibility = `## Eligibility for Returns
-
-Products may be returned within 30 days of delivery for a full refund, provided they are in their original condition with all tags attached and original packaging intact. Electronics and appliances must include all accessories, manuals, and cables that were included in the original shipment.
-
-The following items are not eligible for return: personalized or custom-made products, intimate apparel and swimwear for hygiene reasons, perishable goods including food and flowers, downloadable software and digital content once accessed, and gift cards or store credit vouchers.`
-	const refunds = `## Refund Processing
-
-Refunds are processed to the original payment method within 5-7 business days after we receive and inspect the returned item. Credit card refunds may take an additional 3-5 business days to appear on the customer's statement depending on their bank's processing time.`
-	const disputes = `## Dispute Resolution
-
-If a customer disputes a charge related to an order, the billing team investigates within 48 hours. For double charges, the duplicate payment is refunded immediately without requiring a return.`
+	// These byte ranges select the complete expected sections in the source fixture.
+	eligibility := ecommercePolicy[40:642]
+	refunds := ecommercePolicy[644:933]
+	disputes := ecommercePolicy[935:1151]
 
 	chunker := &MarkdownChunker{ChunkSize: 384, TokenCount: wordCount}
 	assert.Equal(t, []Chunk{
@@ -454,19 +437,19 @@ If a customer disputes a charge related to an order, the billing team investigat
 		{
 			Text:          "h1: E-Commerce Returns and Refund Policy\n" + eligibility,
 			Snippet:       eligibility,
-			SnippetOffset: intPtr(strings.Index(ecommercePolicy, eligibility)),
+			SnippetOffset: intPtr(40),
 			Metadata:      map[string]string{"h1": "E-Commerce Returns and Refund Policy"},
 		},
 		{
 			Text:          "h1: E-Commerce Returns and Refund Policy\n" + refunds,
 			Snippet:       refunds,
-			SnippetOffset: intPtr(strings.Index(ecommercePolicy, refunds)),
+			SnippetOffset: intPtr(644),
 			Metadata:      map[string]string{"h1": "E-Commerce Returns and Refund Policy"},
 		},
 		{
 			Text:          "h1: E-Commerce Returns and Refund Policy\n" + disputes,
 			Snippet:       disputes,
-			SnippetOffset: intPtr(strings.Index(ecommercePolicy, disputes)),
+			SnippetOffset: intPtr(935),
 			Metadata:      map[string]string{"h1": "E-Commerce Returns and Refund Policy"},
 		},
 	}, chunker.Chunk(ecommercePolicy))
@@ -508,12 +491,9 @@ Tamu dapat membatalkan reservasi hingga 24 jam sebelum tanggal check-in tanpa di
 
 Pengembalian dana untuk pembatalan yang memenuhi syarat akan diproses dalam waktu 5-7 hari kerja.`
 
-	const cancellation = `## Pembatalan Standar
-
-Tamu dapat membatalkan reservasi hingga 24 jam sebelum tanggal check-in tanpa dikenakan biaya pembatalan.`
-	const refunds = `## Pengembalian Dana
-
-Pengembalian dana untuk pembatalan yang memenuhi syarat akan diproses dalam waktu 5-7 hari kerja.`
+	// These byte ranges select the complete expected sections in the source fixture.
+	cancellation := indonesian[40:168]
+	refunds := indonesian[170:289]
 
 	chunker := &MarkdownChunker{ChunkSize: 256, TokenCount: wordCount}
 	assert.Equal(t, []Chunk{
@@ -525,13 +505,13 @@ Pengembalian dana untuk pembatalan yang memenuhi syarat akan diproses dalam wakt
 		{
 			Text:          "h1: Kebijakan Pembatalan Reservasi Hotel\n" + cancellation,
 			Snippet:       cancellation,
-			SnippetOffset: intPtr(strings.Index(indonesian, cancellation)),
+			SnippetOffset: intPtr(40),
 			Metadata:      map[string]string{"h1": "Kebijakan Pembatalan Reservasi Hotel"},
 		},
 		{
 			Text:          "h1: Kebijakan Pembatalan Reservasi Hotel\n" + refunds,
 			Snippet:       refunds,
-			SnippetOffset: intPtr(strings.Index(indonesian, refunds)),
+			SnippetOffset: intPtr(170),
 			Metadata:      map[string]string{"h1": "Kebijakan Pembatalan Reservasi Hotel"},
 		},
 	}, chunker.Chunk(indonesian))
@@ -681,6 +661,14 @@ Same paragraph.`,
 Body.`,
 					SnippetOffset: intPtr(27),
 				},
+			}},
+		},
+		{
+			name:  "overlap starts on a complete UTF-8 character",
+			input: input{text: "界界 next", size: 1, overlap: 1},
+			expected: expected{chunks: []Chunk{
+				{Text: "界界", SnippetOffset: intPtr(0)},
+				{Text: "界 next", Snippet: "next", SnippetOffset: intPtr(7)},
 			}},
 		},
 		{

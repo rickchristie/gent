@@ -234,6 +234,50 @@ func TestFlatIndex_SnippetAfterSwap(t *testing.T) {
 	assert.Equal(t, &SnippetLocation{Start: 24}, results[0].SnippetLocation)
 }
 
+func TestFlatIndex_RejectsNegativeSnippetOffset(t *testing.T) {
+	type input struct {
+		update func(*FlatIndex[string], context.Context) error
+	}
+	type expected struct {
+		message string
+		results []SearchResult
+	}
+	type testCase struct {
+		name  string
+		input input
+	}
+	want := expected{
+		message: "search: document \"policy\" chunk 0 has negative snippet offset -1",
+		results: []SearchResult{{Id: "policy", Score: 1, Snippet: "original",
+			SnippetLocation: &SnippetLocation{Start: 0}}},
+	}
+	for _, tc := range []testCase{
+		{"add", input{func(index *FlatIndex[string], ctx context.Context) error {
+			return index.Add(ctx, "policy", "replacement")
+		}}},
+		{"swap", input{func(index *FlatIndex[string], ctx context.Context) error {
+			return index.Swap(ctx, map[string]string{"policy": "replacement"})
+		}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter := &fixedChunkAdapter{chunksByDoc: map[string][]Chunk{
+				"original":    {{Text: "original", SnippetOffset: intPtr(0)}},
+				"replacement": {{Text: "replacement", SnippetOffset: intPtr(-1)}},
+			}}
+			embedder := newMockEmbedder(map[string][]float32{
+				"original": {1, 0, 0}, "replacement": {0, 1, 0}, "query": {1, 0, 0},
+			})
+			index := NewFlatIndex(adapter, embedder)
+			ctx := context.Background()
+			require.NoError(t, index.Add(ctx, "policy", "original"))
+			assert.EqualError(t, tc.input.update(index, ctx), want.message)
+			got, err := index.Search(ctx, "query", 1)
+			require.NoError(t, err)
+			assert.Equal(t, want.results, got)
+		})
+	}
+}
+
 // offsetBleveAdapter indexes the same stored fields with configurable term vectors.
 type offsetBleveAdapter struct {
 	termVectors bool
@@ -430,5 +474,29 @@ func TestFusedIndex_SnippetFromOnlyMatchingSource(t *testing.T) {
 				"semantic_weighted": weighted,
 			},
 		}, results[i])
+	}
+}
+
+func TestFusedIndex_SnippetFromTiedSources(t *testing.T) {
+	fuser := &WeightedLinearFuser{Weights: map[string]float64{"bm25": 0.5, "semantic": 0.5}}
+	keyword := SearchResult{Id: "doc", Score: 1, Snippet: "pay <mark>bill</mark>",
+		SnippetLocation: &SnippetLocation{Field: "body", Start: 4}}
+	vector := SearchResult{Id: "doc", Score: 1, Snippet: "pay bill",
+		SnippetLocation: &SnippetLocation{Start: 0}}
+	index := NewFusedIndex(fuser, map[string]SearchIndex[string]{
+		"bm25":     &mockSearchIndex{results: []SearchResult{keyword}},
+		"semantic": &mockSearchIndex{results: []SearchResult{vector}},
+	}, map[string]int{"bm25": 1, "semantic": 1})
+	want := []SearchResult{{Id: "doc", Score: 1, Snippet: keyword.Snippet,
+		SnippetLocation: &SnippetLocation{Field: "body", Start: 4},
+		Metadata: map[string]any{
+			"bm25_raw": 1.0, "bm25_normalized": 1.0, "bm25_weighted": 0.5,
+			"semantic_raw": 1.0, "semantic_normalized": 1.0, "semantic_weighted": 0.5,
+		},
+	}}
+	for range 64 {
+		got, err := index.Search(context.Background(), "bill", 1)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
 	}
 }
