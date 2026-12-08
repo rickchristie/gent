@@ -50,6 +50,29 @@ const ApplyInvalid ApplyStateStatus = core.ApplyInvalid
 // ApplyIncompatible means required format or codec support is unavailable.
 const ApplyIncompatible ApplyStateStatus = core.ApplyIncompatible
 
+// ApplyFailureReason identifies the cause of ApplyInvalid or ApplyIncompatible.
+type ApplyFailureReason = core.ApplyFailureReason
+
+// ApplyReasonInvalidData means the document, batch, or proposed replay state is invalid.
+const ApplyReasonInvalidData ApplyFailureReason = core.ApplyReasonInvalidData
+
+// ApplyReasonReceiptMismatch means a stored ID or event position differs from the batch.
+const ApplyReasonReceiptMismatch ApplyFailureReason = core.ApplyReasonReceiptMismatch
+
+// ApplyReasonCodecUnavailable means a required codec, codec version, or type is unavailable.
+const ApplyReasonCodecUnavailable ApplyFailureReason = core.ApplyReasonCodecUnavailable
+
+// ApplyReasonUnsupportedFormat means Gent cannot read the storage envelope version.
+const ApplyReasonUnsupportedFormat ApplyFailureReason = core.ApplyReasonUnsupportedFormat
+
+// ApplyReasonUnsupportedRunSchema means Gent cannot replay the saved run schema.
+const ApplyReasonUnsupportedRunSchema ApplyFailureReason = core.ApplyReasonUnsupportedRunSchema
+
+// ApplyReasonUnsupportedCheckpoint means Gent cannot use the checkpoint version or phase.
+const ApplyReasonUnsupportedCheckpoint ApplyFailureReason = core.ApplyReasonUnsupportedCheckpoint
+
+// ApplyStateResult describes one replay attempt. Reason is set for ApplyInvalid and
+// ApplyIncompatible. The two cursor fields are set for ApplyCursorConflict.
 type ApplyStateResult = core.ApplyStateResult
 
 // RunState holds the accepted logical execution state. Its private fields keep its cursor,

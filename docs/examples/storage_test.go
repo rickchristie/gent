@@ -2,6 +2,7 @@ package examples
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"testing"
 
@@ -93,9 +94,9 @@ func TestRecorderCapturesCompaction(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, gent.RunStateReady, loaded.Status)
 			var replayedCaptures []gent.ExecutionPhase
-			for _, data := range saved.Batches {
+			for _, row := range saved.Batches {
 				var batch gent.SaveBatch
-				require.NoError(t, codecs.Unmarshal(data, &batch))
+				require.NoError(t, codecs.Unmarshal(row.Data, &batch))
 				if batch.ShouldCaptureRunStateSnapshot(0) {
 					replayedCaptures = append(replayedCaptures, batch.Checkpoint.Phase)
 				}
@@ -179,10 +180,18 @@ func TestReplayExamples(t *testing.T) {
 			if !assert.NoError(t, err) {
 				return
 			}
-			view, err := replayArchive(execCtx.RunId(), saved.Batches, config.Codecs)
+			view, err := replayArchive(execCtx.RunId(), saved, config.Codecs)
 			assert.NoError(t, err)
 			assert.Equal(t, saved.Head, view.LastAppliedEventSequenceNumber)
 			assert.Equal(t, view.Activity, accepted.Events)
+			// Even valid rows cannot prove that a page contained the last accepted batch.
+			short := saved
+			last := saved.Batches[len(saved.Batches)-1]
+			short.Batches = saved.Batches[:len(saved.Batches)-1]
+			partial, err := replayArchive(execCtx.RunId(), short, config.Codecs)
+			assert.EqualError(t, err, fmt.Sprintf("archive ends at %d, expected %d",
+				last.Receipt.FirstEventSequenceNumber-1, saved.Head))
+			assert.Nil(t, partial)
 			response := httptest.NewRecorder()
 			require.NoError(t, writeRunDisplay(response, config.Codecs, view))
 			display, err := config.Codecs.MarshalRunViewDisplay(view)
@@ -199,12 +208,10 @@ func TestReplayExamples(t *testing.T) {
 				loaded, err := config.Codecs.UnmarshalRunState(captures.first)
 				assert.NoError(t, err)
 				var tail [][]byte
-				for _, data := range saved.Batches {
-					var batch gent.SaveBatch
-					assert.NoError(t, config.Codecs.Unmarshal(data, &batch))
-					if batch.PreviousEventSequenceNumber >=
+				for _, row := range saved.Batches {
+					if row.Receipt.FirstEventSequenceNumber >
 						loaded.State.LastAppliedEventSequenceNumber() {
-						tail = append(tail, data)
+						tail = append(tail, row.Data)
 					}
 				}
 				assert.NotEmpty(t, tail)
@@ -240,7 +247,7 @@ func TestReplayExamples(t *testing.T) {
 			assert.NotEqual(t, originalTurn, restored.TurnId())
 			// The exact retry is a no-op, including when its savepoint is old.
 			var batch gent.SaveBatch
-			assert.NoError(t, config.Codecs.Unmarshal(saved.Batches[0], &batch))
+			assert.NoError(t, config.Codecs.Unmarshal(saved.Batches[0].Data, &batch))
 			storedBefore := store.Read(execCtx.RunId())
 			assert.NoError(t, base.Save(context.Background(), &batch, nil))
 			assert.Equal(t, storedBefore, store.Read(execCtx.RunId()))

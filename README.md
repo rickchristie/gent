@@ -47,7 +47,7 @@ Gent's reference explorer.
 | Write a custom agent loop | [Custom loops](docs/content/extend/loops.md) |
 | Use optional local embeddings | [Local embeddings](docs/content/search/embeddings.md) |
 
-Use [Setup](docs/content/start/setup.md) to install Gent v0.11.0 or try a development checkout.
+Use [Setup](docs/content/start/setup.md) to install a Gent release or try a development checkout.
 
 ## Examples and verification
 

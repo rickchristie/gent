@@ -21,6 +21,12 @@ func NewRunView(runId string) *RunView {
 // reachable values are read-only outside Apply. Duplicate or rejected Apply leaves both inputs
 // unchanged. Unlike RunState, the complete archive keeps every accepted batch receipt.
 func (view *RunView) Apply(batch *SaveBatch, codecs *CodecRegistry) (*ApplyStateResult, error) {
+	return view.apply(batch, nil, codecs)
+}
+
+func (view *RunView) apply(
+	batch *SaveBatch, expected *BatchReceipt, codecs *CodecRegistry,
+) (*ApplyStateResult, error) {
 	state := view.replay
 	if state == nil {
 		var result *ApplyStateResult
@@ -31,10 +37,9 @@ func (view *RunView) Apply(batch *SaveBatch, codecs *CodecRegistry) (*ApplyState
 	}
 	if state.RunId() != view.RunId ||
 		state.LastAppliedEventSequenceNumber() != view.LastAppliedEventSequenceNumber {
-		return &ApplyStateResult{Status: ApplyInvalid,
-			Detail: "gent: archive identity or cursor changed outside Apply"}, nil
+		return invalidBatch("gent: archive identity or cursor changed outside Apply"), nil
 	}
-	batch, result, err := state.readBatch(batch, codecs)
+	batch, result, err := state.readBatch(batch, expected, codecs)
 	if err != nil {
 		return nil, err
 	}
@@ -84,15 +89,13 @@ func (view *RunView) replayState() (*RunState, *ApplyStateResult) {
 		if len(view.Activity) != 0 || !reflect.DeepEqual(view.History, HistorySnapshot{}) ||
 			view.Checkpoint != nil || len(view.Batches) != 0 ||
 			!reflect.DeepEqual(view.Runtime, RuntimeState{}) {
-			return nil, &ApplyStateResult{Status: ApplyInvalid,
-				Detail: "gent: empty archive cursor has accepted content"}
+			return nil, invalidBatch("gent: empty archive cursor has accepted content")
 		}
 		return state, nil
 	}
 	// Public archive fields do not include ordered batch receipts. They cannot supply the
 	// latest receipt for a reducer. Never guess it from an unordered map or rebuild partial state.
-	return nil, &ApplyStateResult{Status: ApplyInvalid,
-		Detail: "gent: nonempty archive lacks its saved replay state"}
+	return nil, invalidBatch("gent: nonempty archive lacks its saved replay state")
 }
 
 // The archive codec includes its compact reducer position so a decoded view can accept more
@@ -146,7 +149,10 @@ func registerRunViewCodec(codecs *CodecRegistry) {
 				view.replay = &RunState{data: *data.State}
 				if result := view.replay.validate(); result != nil {
 					if result.Status == RunStateIncompatible {
-						decoder.status = valueDecodeIncompatible
+						decoder.status = valueDecodeUnsupportedCheckpoint
+						if data.State.SchemaVersion != RunSchemaVersion {
+							decoder.status = valueDecodeUnsupportedRunSchema
+						}
 					}
 					return RunView{}, fmt.Errorf("gent: invalid archive replay state: %s", result.Detail)
 				}

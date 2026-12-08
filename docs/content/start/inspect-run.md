@@ -1,6 +1,22 @@
-Show an accepted run in Gent's reference explorer. First, use your registry to replay the saved
-batches into a `*gent.RunView`. You can also load a saved view with the same registry.
-[Replay a run](/storage/history/).
+Load the archive for a known run ID with the same codec registrations used to save it.
+If you already have a saved RunView, load it with `codecs.Unmarshal`.
+
+## Replay stored batches
+
+In `Recorder.Save`, store `batch.Receipt()` with the bytes from `codecs.Marshal(batch)` in one
+transaction. The receipt contains the batch ID and its first and last event numbers. Read the
+accepted head and its rows from the same database snapshot, with rows in ascending event order.
+
+{{example:archive-replay}}
+
+This archive scan expects each row exactly once. `ApplyStoredBatch` checks the row against the
+document before it changes the view. A damaged document gives `ApplyInvalid`. A mismatch with
+the row gives `ApplyInvalid` with `ApplyReasonReceiptMismatch`. A missing codec gives
+`ApplyIncompatible` with `ApplyReasonCodecUnavailable`. Use `result.Reason` when the application
+needs a different action for each cause. An error from application codec code is returned in `err`.
+
+For a store that keeps only bytes, call `view.ApplyStoredBatch(data, nil, codecs)`. To recover
+execution, use the same call on a RunState. [Restore and Continue](/storage/restore/).
 
 ## Send the display JSON
 

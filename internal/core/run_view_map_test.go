@@ -260,7 +260,7 @@ func verifyMapReceipts(t *testing.T, codecs *CodecRegistry, data []byte,
 		batch.Checkpoint.Contexts[0].Name = "altered"
 		result, err = apply(&batch, codecs)
 		assert.NoError(t, err)
-		assert.Equal(t, &ApplyStateResult{Status: ApplyInvalid,
+		assert.Equal(t, &ApplyStateResult{Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
 			Detail: "gent: batch digest mismatch"}, result)
 	}
 	assert.Equal(t, stateBefore, encodeRunState(t, codecs, state))

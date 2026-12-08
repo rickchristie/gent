@@ -14,6 +14,10 @@ batch metadata, encoded batch, and optional encoded RunStateSnapshot.
 
 {{example:recorder-save}}
 
+In the same commit, `batch.Receipt()` gives the fixed batch ID and both event positions for your
+index. When you read a row, pass its stored receipt to `ApplyStoredBatch` before using the new
+cursor. [Inspect a saved run](/start/inspect-run/#replay-stored-batches).
+
 The complete source includes a memory store for tests. It does not survive process exit. A durable
 store must atomically accept bytes, the expected cursor, and the exact duplicate receipt. A shared
 store must also verify the current writer lease or fence in that transaction.

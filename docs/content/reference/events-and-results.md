@@ -68,6 +68,8 @@ See the [typed chunk example](/observe/streaming/#read-a-model-chunk) for a chec
 
 {{values:ApplyStateStatus}}
 
+{{values:ApplyFailureReason}}
+
 {{values:RunStateLoadStatus}}
 
 {{values:RestoreStatus}}

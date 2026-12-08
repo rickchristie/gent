@@ -16,18 +16,44 @@ const (
 	// valueDecodeIncompatible means a required codec, version, or declared type is unavailable.
 	valueDecodeIncompatible valueDecodeStatus = "incompatible"
 
+	// valueDecodeUnsupportedFormat means the storage envelope requires another reader.
+	valueDecodeUnsupportedFormat valueDecodeStatus = "unsupported_format"
+
+	// valueDecodeUnsupportedRunSchema means the saved run requires another replay schema.
+	valueDecodeUnsupportedRunSchema valueDecodeStatus = "unsupported_run_schema"
+
+	// valueDecodeUnsupportedCheckpoint means the recovery state needs another version or phase.
+	valueDecodeUnsupportedCheckpoint valueDecodeStatus = "unsupported_checkpoint"
+
 	// valueDecodeOperationFailed means application codec code failed to produce a valid value.
 	valueDecodeOperationFailed valueDecodeStatus = "operation_failed"
 )
 
+func (status valueDecodeStatus) incompatibleReason() ApplyFailureReason {
+	switch status {
+	case valueDecodeIncompatible:
+		return ApplyReasonCodecUnavailable
+	case valueDecodeUnsupportedFormat:
+		return ApplyReasonUnsupportedFormat
+	case valueDecodeUnsupportedRunSchema:
+		return ApplyReasonUnsupportedRunSchema
+	case valueDecodeUnsupportedCheckpoint:
+		return ApplyReasonUnsupportedCheckpoint
+	default:
+		return ""
+	}
+}
+
 type valueDecoder struct {
 	*CodecRegistry
-	status       valueDecodeStatus
-	documentRead bool
-	texts        *runTexts
-	cloning      bool
-	clone        *cloneBatchBases
-	strings      map[savedJSONValue]string
+	status        valueDecodeStatus
+	documentRead  bool
+	batchDocument bool
+	batchTarget   *RunState
+	texts         *runTexts
+	cloning       bool
+	clone         *cloneBatchBases
+	strings       map[savedJSONValue]string
 }
 
 // Framework codecs keep nested validation on the same decoder. Application codecs retain their

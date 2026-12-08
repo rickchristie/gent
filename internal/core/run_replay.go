@@ -256,8 +256,13 @@ func validateRuntime(previous, next RuntimeState) error {
 }
 
 func validateCheckpoint(checkpoint Checkpoint, view RunView) error {
-	if checkpoint.SchemaVersion != RunSchemaVersion || checkpoint.RunId != view.RunId {
-		return ErrIncompatibleCheckpoint
+	if checkpoint.RunId != view.RunId {
+		return fmt.Errorf("%w: expected checkpoint run %q, received %q",
+			ErrWrongRun, view.RunId, checkpoint.RunId)
+	}
+	if checkpoint.SchemaVersion != RunSchemaVersion {
+		return fmt.Errorf("%w: expected schema %d, received %d",
+			ErrIncompatibleCheckpoint, RunSchemaVersion, checkpoint.SchemaVersion)
 	}
 	if checkpoint.EventSequenceNumber != view.LastAppliedEventSequenceNumber ||
 		checkpoint.Revision != view.History.Revision {
@@ -272,7 +277,7 @@ func validateCheckpoint(checkpoint Checkpoint, view RunView) error {
 		PhaseIterationCompleted, PhaseCompactionCompleted, PhaseTerminal, PhasePaused,
 		PhaseRecoveryCompleted:
 	default:
-		return ErrUnsupportedRecovery
+		return fmt.Errorf("%w: %q", ErrUnsupportedRecovery, checkpoint.Phase)
 	}
 	hasOutcome := checkpoint.Phase == PhaseTerminal || checkpoint.Phase == PhasePaused
 	if hasOutcome != (checkpoint.Outcome != nil) {

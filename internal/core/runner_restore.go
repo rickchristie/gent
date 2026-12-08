@@ -154,7 +154,7 @@ func checkRestoreValue(
 			return nil, nil, fmt.Errorf("gent: restore %s: %w", name, err)
 		}
 		status := RestoreInvalid
-		if decoder.status == valueDecodeIncompatible {
+		if decoder.status.incompatibleReason() != "" {
 			status = RestoreIncompatible
 		}
 		return nil, &RestoreResult{

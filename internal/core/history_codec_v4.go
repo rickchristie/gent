@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 )
 
 // A v4 run document has one local text dictionary. A batch can additionally refer to its
@@ -83,6 +84,9 @@ func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
 		return nil, err
 	}
 	if !run {
+		if decoder.batchDocument {
+			return nil, errors.New("gent: expected a SaveBatch document")
+		}
 		return decoder.readTypedTables(data)
 	}
 	body, err := tableObject(data, "texts", "tables")
@@ -135,10 +139,21 @@ func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
 		}
 		name = pointer.Element
 	}
+	isBatch := name == gentWirePrefix+"SaveBatch"
+	if decoder.batchDocument && !isBatch {
+		// An application can bind *SaveBatch itself. Let the registry identify that document
+		// or report its missing codec. A known archive or snapshot is a different root.
+		if binding, ok := decoder.lookupId(name); ok {
+			if binding.typ != reflect.TypeFor[*SaveBatch]() {
+				return nil, fmt.Errorf("gent: expected a SaveBatch document, found %q", name)
+			}
+			isBatch = true
+		}
+	}
 	decoder.texts = newRunTexts(basis)
 	decoder.texts.reading = true
 	decoder.texts.limit, _ = decoder.expandedLimits()
-	decoder.texts.resolving = name != "github.com/rickchristie/gent/SaveBatch"
+	decoder.texts.resolving = !isBatch
 	decoder.documentRead = true
 	result, err := decoder.decodedValue(value, 0)
 	if err != nil {
@@ -147,6 +162,9 @@ func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
 	if len(decoder.texts.definitions) != len(basis.local) {
 		return nil, errors.New("gent: run document contains an unused text definition")
 	}
+	// Only the IDs actually read from the prefix belong to the receipt. A local definition
+	// stays local even if the same text also exists in the target's history.
+	basis.prefix = nil
 	switch v := result.(type) {
 	case SaveBatch:
 		v.texts = basis

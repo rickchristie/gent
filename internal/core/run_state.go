@@ -67,8 +67,34 @@ const (
 	ApplyIncompatible ApplyStateStatus = "incompatible"
 )
 
+// ApplyFailureReason identifies the cause of ApplyInvalid or ApplyIncompatible.
+type ApplyFailureReason string
+
+const (
+	// ApplyReasonInvalidData means the document, batch, or proposed replay state is invalid.
+	ApplyReasonInvalidData ApplyFailureReason = "invalid_data"
+
+	// ApplyReasonReceiptMismatch means a stored ID or event position differs from the batch.
+	ApplyReasonReceiptMismatch ApplyFailureReason = "receipt_mismatch"
+
+	// ApplyReasonCodecUnavailable means a required codec, codec version, or type is unavailable.
+	ApplyReasonCodecUnavailable ApplyFailureReason = "codec_unavailable"
+
+	// ApplyReasonUnsupportedFormat means Gent cannot read the storage envelope version.
+	ApplyReasonUnsupportedFormat ApplyFailureReason = "unsupported_format"
+
+	// ApplyReasonUnsupportedRunSchema means Gent cannot replay the saved run schema.
+	ApplyReasonUnsupportedRunSchema ApplyFailureReason = "unsupported_run_schema"
+
+	// ApplyReasonUnsupportedCheckpoint means Gent cannot use the checkpoint version or phase.
+	ApplyReasonUnsupportedCheckpoint ApplyFailureReason = "unsupported_checkpoint"
+)
+
+// ApplyStateResult describes one replay attempt. Reason is set for ApplyInvalid and
+// ApplyIncompatible. The two cursor fields are set for ApplyCursorConflict.
 type ApplyStateResult struct {
 	Status                              ApplyStateStatus
+	Reason                              ApplyFailureReason
 	Detail                              string
 	ExpectedPreviousEventSequenceNumber uint64
 	ReceivedPreviousEventSequenceNumber uint64
@@ -130,7 +156,13 @@ func (state *RunState) LastAppliedEventSequenceNumber() uint64 {
 // A successful Apply takes ownership of retained values; those values must remain read-only.
 // Older unknown receipts require proof from application storage. RunState keeps only the latest.
 func (state *RunState) Apply(batch *SaveBatch, codecs *CodecRegistry) (*ApplyStateResult, error) {
-	batch, result, err := state.readBatch(batch, codecs)
+	return state.apply(batch, nil, codecs)
+}
+
+func (state *RunState) apply(
+	batch *SaveBatch, expected *BatchReceipt, codecs *CodecRegistry,
+) (*ApplyStateResult, error) {
+	batch, result, err := state.readBatch(batch, expected, codecs)
 	if result != nil || err != nil {
 		return result, err
 	}
@@ -143,10 +175,10 @@ func (state *RunState) Apply(batch *SaveBatch, codecs *CodecRegistry) (*ApplySta
 }
 
 func (state *RunState) checkBatch(
-	batch *SaveBatch, encoder *valueEncoder,
+	batch *SaveBatch, expected *BatchReceipt, encoder *valueEncoder,
 ) (*ApplyStateResult, error) {
 	invalid := func(detail string) (*ApplyStateResult, error) {
-		return &ApplyStateResult{Status: ApplyInvalid, Detail: detail}, nil
+		return invalidBatch(detail), nil
 	}
 	if state.data.RunId == "" {
 		return invalid("gent: replay target run ID is empty")
@@ -158,7 +190,7 @@ func (state *RunState) checkBatch(
 		return invalid(fmt.Sprintf("gent: expected run %q, received %q", state.data.RunId, batch.RunId))
 	}
 	if state.data.SchemaVersion != RunSchemaVersion || batch.SchemaVersion != RunSchemaVersion {
-		return &ApplyStateResult{Status: ApplyIncompatible,
+		return &ApplyStateResult{Status: ApplyIncompatible, Reason: ApplyReasonUnsupportedRunSchema,
 			Detail: fmt.Sprintf("gent: expected run schema %d; state has %d, batch has %d",
 				RunSchemaVersion, state.data.SchemaVersion, batch.SchemaVersion)}, nil
 	}
@@ -181,7 +213,8 @@ func (state *RunState) checkBatch(
 	if err != nil {
 		switch encoder.status {
 		case valueEncodeIncompatible:
-			return &ApplyStateResult{Status: ApplyIncompatible, Detail: err.Error()}, nil
+			return &ApplyStateResult{Status: ApplyIncompatible, Reason: ApplyReasonCodecUnavailable,
+				Detail: err.Error()}, nil
 		case valueEncodeInvalid:
 			return invalid(err.Error())
 		}
@@ -189,6 +222,17 @@ func (state *RunState) checkBatch(
 	}
 	if batch.BatchId == "" || batch.BatchId != digest {
 		return invalid("gent: batch digest mismatch")
+	}
+	// Check indexed columns against the verified batch before accepting even an exact retry.
+	if expected != nil {
+		actual := batch.Receipt()
+		if actual != *expected {
+			return &ApplyStateResult{Status: ApplyInvalid, Reason: ApplyReasonReceiptMismatch,
+				Detail: fmt.Sprintf("gent: stored receipt expects batch %q events %d..%d, "+
+					"decoded batch %q events %d..%d", expected.BatchId,
+					expected.FirstEventSequenceNumber, expected.LastEventSequenceNumber,
+					actual.BatchId, actual.FirstEventSequenceNumber, actual.LastEventSequenceNumber)}, nil
+		}
 	}
 	if state.data.LastBatchId == batch.BatchId {
 		return &ApplyStateResult{Status: ApplyDuplicate}, nil
@@ -227,11 +271,11 @@ func (state *RunState) prepare(batch *SaveBatch) (runStateData, *ApplyStateResul
 		state.data.HistorySources,
 	)
 	if err != nil {
-		status := ApplyInvalid
 		if errors.Is(err, ErrIncompatibleCheckpoint) || errors.Is(err, ErrUnsupportedRecovery) {
-			status = ApplyIncompatible
+			return runStateData{}, &ApplyStateResult{Status: ApplyIncompatible,
+				Reason: ApplyReasonUnsupportedCheckpoint, Detail: err.Error()}
 		}
-		return runStateData{}, &ApplyStateResult{Status: status, Detail: err.Error()}
+		return runStateData{}, invalidBatch(err.Error())
 	}
 	data := state.data
 	data.EventSequenceNumber = next.LastAppliedEventSequenceNumber

@@ -53,13 +53,27 @@ func TestReleasedV4ImportedNativeTask(t *testing.T) {
 			state := fixtureState(t, codecs, fixtureFile(t, files, in.snapshot))
 			var view gent.RunView
 			require.NoError(t, codecs.Unmarshal(fixtureFile(t, files, in.view), &view))
+			var batch gent.SaveBatch
+			require.NoError(t, codecs.Unmarshal(tail, &batch))
+			digest, err := gent.BatchDigest(&batch, codecs)
+			require.NoError(t, err)
+			require.Equal(t, batch.BatchId, digest)
+			receipt := batch.Receipt()
 			if in.tail {
-				applyFixtureBatch(t, codecs, tail, state.Apply, gent.ApplyApplied)
-				applyFixtureBatch(t, codecs, tail, view.Apply, gent.ApplyApplied)
+				result, err := state.ApplyStoredBatch(tail, &receipt, codecs)
+				require.NoError(t, err)
+				assert.Equal(t, &gent.ApplyStateResult{Status: gent.ApplyApplied}, result)
+				result, err = view.ApplyStoredBatch(tail, &receipt, codecs)
+				require.NoError(t, err)
+				assert.Equal(t, &gent.ApplyStateResult{Status: gent.ApplyApplied}, result)
 			}
 			if in.tail || in.snapshot == "accepted-state" {
-				applyFixtureBatch(t, codecs, tail, state.Apply, gent.ApplyDuplicate)
-				applyFixtureBatch(t, codecs, tail, view.Apply, gent.ApplyDuplicate)
+				result, err := state.ApplyStoredBatch(tail, &receipt, codecs)
+				require.NoError(t, err)
+				assert.Equal(t, &gent.ApplyStateResult{Status: gent.ApplyDuplicate}, result)
+				result, err = view.ApplyStoredBatch(tail, &receipt, codecs)
+				require.NoError(t, err)
+				assert.Equal(t, &gent.ApplyStateResult{Status: gent.ApplyDuplicate}, result)
 			}
 			recorder := &memoryRecorder{codecs: codecs}
 			model := tt.NewMockModel().AddResponse(want.answer, 3, 2).AddResponse(want.next, 2, 3)

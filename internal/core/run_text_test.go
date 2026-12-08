@@ -38,9 +38,13 @@ func TestRunTextTailRequiresItsAcceptedDefinition(t *testing.T) {
 		"github.com/rickchristie/gent/Checkpoint.Contexts: " +
 		"github.com/rickchristie/gent/ContextCheckpoint.Task: "
 	assert.Equal(t, &ApplyStateResult{
-		Status: ApplyInvalid,
+		Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
 		Detail: fields + "gent: missing run text \"" + missing + "\" at this savepoint",
 	}, result)
+	assert.Equal(t, before, encodeRunState(t, codecs, state))
+	stored, err := state.ApplyStoredBatch(wire, nil, codecs)
+	require.NoError(t, err)
+	assert.Equal(t, result, stored)
 	assert.Equal(t, before, encodeRunState(t, codecs, state))
 	applyRecordedState(t, state, codecs, batches[1])
 
@@ -183,7 +187,8 @@ func TestNestedCloneKeepsBatchReceiptsAndOwnedEvents(t *testing.T) {
 			pointers[0].Events[0].EventName = "changed"
 			damaged, err := NewRunState(run).Apply(pointers[0], codecs)
 			require.NoError(t, err)
-			assert.Equal(t, &ApplyStateResult{Status: ApplyInvalid, Detail: "gent: batch digest mismatch"},
+			assert.Equal(t, &ApplyStateResult{Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
+				Detail: "gent: batch digest mismatch"},
 				damaged)
 			for _, other := range []*SaveBatch{originals[0], fromMap[0]} {
 				wire, err := codecs.Marshal(other)

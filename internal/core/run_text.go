@@ -52,6 +52,7 @@ func batchTextBasis(value any) *runTextBasis {
 type runTexts struct {
 	*runTextBasis
 	definitions map[string]string
+	loadPrefix  func() (map[string]string, error)
 	resolving   bool
 	reading     bool
 	collect     bool
@@ -102,7 +103,21 @@ func (texts *runTexts) resolve(id string) (string, error) {
 	if ok {
 		texts.definitions[id] = value
 	} else {
+		// Stored replay resolves earlier text on its first use. Locally complete batches
+		// never index the retained history. Keep the original receipt's external IDs.
+		if texts.loadPrefix != nil {
+			prefix, err := texts.loadPrefix()
+			if err != nil {
+				return "", err
+			}
+			texts.loadPrefix = nil
+			texts.prefix = prefix
+			texts.external = make(map[string]bool)
+		}
 		value, ok = texts.prefix[id]
+		if ok && texts.external != nil {
+			texts.external[id] = true
+		}
 	}
 	if !ok {
 		return "", fmt.Errorf("gent: missing run text %q at this savepoint", id)
@@ -143,31 +158,31 @@ func (texts *runTexts) keepRef(id string) error {
 
 // A locally complete batch needs no second projection. For a detached tail, reconstruct the
 // text in a separate value. A missing reference must leave the replay target and batch intact.
-func (state *RunState) readBatch(batch *SaveBatch, codecs *CodecRegistry) (
-	*SaveBatch, *ApplyStateResult, error,
-) {
+func (state *RunState) readBatch(
+	batch *SaveBatch, expected *BatchReceipt, codecs *CodecRegistry,
+) (*SaveBatch, *ApplyStateResult, error) {
 	encoder := newValueEncoder(codecs)
-	result, err := state.checkBatch(batch, encoder)
+	result, err := state.checkBatch(batch, expected, encoder)
 	if result != nil || err != nil || encoder.receipt == nil {
 		return batch, result, err
 	}
 	prefix, err := state.textPrefix(codecs)
 	if err != nil {
-		return nil, &ApplyStateResult{Status: ApplyInvalid, Detail: err.Error()}, nil
+		return nil, invalidBatch(err.Error()), nil
 	}
 	// Reuse the bytes just verified by checkBatch. A second encode could run an application
 	// codec twice. A limit on stored bytes must never apply to a temporary expanded batch.
 	payload, err := indexSavedJSON(encoder.receipt)
 	if err != nil {
-		return nil, &ApplyStateResult{Status: ApplyInvalid, Detail: err.Error()}, nil
+		return nil, invalidBatch(err.Error()), nil
 	}
 	fields, err := tableObject(payload, "Batch", "Texts")
 	if err != nil {
-		return nil, &ApplyStateResult{Status: ApplyInvalid, Detail: err.Error()}, nil
+		return nil, invalidBatch(err.Error()), nil
 	}
 	value, err := fields["Batch"].envelope()
 	if err != nil {
-		return nil, &ApplyStateResult{Status: ApplyInvalid, Detail: err.Error()}, nil
+		return nil, invalidBatch(err.Error()), nil
 	}
 	decoder := valueDecoder{CodecRegistry: codecs, documentRead: true}
 	decoder.texts = newRunTexts(&runTextBasis{local: encoder.texts.definitions, prefix: prefix})
@@ -175,10 +190,8 @@ func (state *RunState) readBatch(batch *SaveBatch, codecs *CodecRegistry) (
 	decoder.texts.limit, _ = codecs.expandedLimits()
 	resolved, err := decoder.decodedValue(value, 0)
 	if err != nil {
-		if decoder.status == valueDecodeOperationFailed {
-			return nil, nil, err
-		}
-		return nil, &ApplyStateResult{Status: ApplyInvalid, Detail: err.Error()}, nil
+		result, err := decoder.batchFailure(err)
+		return nil, result, err
 	}
 	owned := resolved.(*SaveBatch)
 	owned.BatchId = batch.BatchId // The receipt preimage clears this field.

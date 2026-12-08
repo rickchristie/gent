@@ -237,20 +237,29 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 			return reflect.Value{}, err
 		}
 	}
-	for name, field := range fields {
+	decodeField := func(name string, field decodingValue) error {
 		target := result.FieldByName(name)
 		if !target.IsValid() || !target.CanSet() {
-			continue
+			return nil
 		}
 		if !r.matchesDeclaredType(target.Type(), field.DeclaredType) {
 			r.status = valueDecodeIncompatible
-			return reflect.Value{}, fmt.Errorf("gent: changed declared type for %s.%s", value.Type, name)
+			return fmt.Errorf("gent: changed declared type for %s.%s", value.Type, name)
 		}
 		decoded, err := r.decodeExpected(field, depth+1, target.Type())
 		if err != nil {
-			return reflect.Value{}, fmt.Errorf("%s.%s: %w", value.Type, name, err)
+			return fmt.Errorf("%s.%s: %w", value.Type, name, err)
 		}
-		if err := setDecoded(target, decoded); err != nil {
+		return setDecoded(target, decoded)
+	}
+	if r.batchTarget != nil && registration.typ == reflect.TypeFor[SaveBatch]() {
+		batch := result.Addr().Interface().(*SaveBatch)
+		if err := r.readBatchHeader(batch, fields, decodeField); err != nil {
+			return reflect.Value{}, err
+		}
+	}
+	for name, field := range fields {
+		if err := decodeField(name, field); err != nil {
 			return reflect.Value{}, err
 		}
 	}

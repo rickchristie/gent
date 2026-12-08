@@ -138,7 +138,7 @@ func (writer *memoryRecorder) commit(ctx context.Context, batch *gent.SaveBatch,
 	// One in-memory transaction accepts bytes, ordering, retry receipt, and optional capture.
 	store.values[key] = data
 	run.batches = append(run.batches, key)
-	run.head = batch.Events[len(batch.Events)-1].EventSequenceNumber
+	run.head = batch.Receipt().LastEventSequenceNumber
 	if captured != nil {
 		run.capture = writer.runId + "/state"
 		store.values[run.capture] = captured
@@ -186,12 +186,7 @@ func (store *memoryStore) load(runId string, data *storedBytes, path replayPath)
 		state, start = loaded.State, data.tail
 	}
 	for _, encoded := range data.batches[start:] {
-		var batch gent.SaveBatch
-		if err := store.codecs.Unmarshal(encoded, &batch); err != nil {
-			return nil, err
-		}
-		result, err := state.Apply(&batch, store.codecs)
-		if err := checkApply(result, err); err != nil {
+		if err := checkApply(state.ApplyStoredBatch(encoded, nil, store.codecs)); err != nil {
 			return nil, err
 		}
 	}
@@ -211,12 +206,7 @@ func checkApply(result *gent.ApplyStateResult, err error) error {
 func (store *memoryStore) archive(runId string, data *storedBytes) (*gent.RunView, error) {
 	view := gent.NewRunView(runId)
 	for _, encoded := range data.batches {
-		var batch gent.SaveBatch
-		if err := store.codecs.Unmarshal(encoded, &batch); err != nil {
-			return nil, err
-		}
-		result, err := view.Apply(&batch, store.codecs)
-		if err := checkApply(result, err); err != nil {
+		if err := checkApply(view.ApplyStoredBatch(encoded, nil, store.codecs)); err != nil {
 			return nil, err
 		}
 	}

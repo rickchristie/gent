@@ -40,8 +40,13 @@ type ContextRuntime = core.ContextRuntime
 // the same BatchId/digest only once. The application also checks its worker lease in that
 // transaction.
 // Use CodecRegistry.Marshal for portable JSON that preserves concrete content and metadata types.
+// Receipt supplies the ID and event range to store with the bytes for ApplyStoredBatch.
 // Use SaveBatch.ShouldCaptureRunStateSnapshot to choose when to save optional recovery state.
 type SaveBatch = core.SaveBatch
+
+// BatchReceipt identifies a complete batch and its inclusive event range in one run.
+// Save batch.Receipt() with the bytes to verify indexed columns during ApplyStoredBatch.
+type BatchReceipt = core.BatchReceipt
 
 // Recorder is the application's persistence boundary. Configure it in Config when execution
 // must survive worker replacement. Without a recorder, accepted state remains only in memory.

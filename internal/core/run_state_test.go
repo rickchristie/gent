@@ -297,14 +297,15 @@ func TestRunStateRejectsBatchesWithoutMutation(t *testing.T) {
 	tests := []testCase{
 
 		{"empty target", input{"", 0, 0, nil}, expected{ApplyStateResult{
-			Status: ApplyInvalid, Detail: "gent: replay target run ID is empty"}, nil}},
+			Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
+			Detail: "gent: replay target run ID is empty"}, nil}},
 		{
 			"wrong run",
 			input{"different", 0, 0, nil},
 			expected{
 				ApplyStateResult{
 
-					Status: ApplyInvalid,
+					Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
 					Detail: fmt.Sprintf(
 						"gent: expected run %q, received %q",
 						"different",
@@ -315,22 +316,24 @@ func TestRunStateRejectsBatchesWithoutMutation(t *testing.T) {
 			},
 		},
 		{"empty batch run", input{runId, 0, 0, func(batch *SaveBatch) { batch.RunId = "" }},
-			expected{ApplyStateResult{Status: ApplyInvalid, Detail: "gent: batch run ID is empty"}, nil}},
+			expected{ApplyStateResult{Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
+				Detail: "gent: batch run ID is empty"}, nil}},
 		{
 			"both run IDs empty",
 			input{"", 0, 0, func(batch *SaveBatch) { batch.RunId = "" }},
 			expected{
 				ApplyStateResult{
-					Status: ApplyInvalid,
+					Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
 					Detail: "gent: replay target run ID is empty",
 				},
 				nil,
 			},
 		},
 		{"wrong digest", input{runId, 1, 1, func(batch *SaveBatch) { batch.BatchId = "altered" }},
-			expected{ApplyStateResult{Status: ApplyInvalid, Detail: "gent: batch digest mismatch"}, nil}},
+			expected{ApplyStateResult{Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
+				Detail: "gent: batch digest mismatch"}, nil}},
 		{"newer schema", input{runId, 1, 1, func(batch *SaveBatch) { batch.SchemaVersion++ }},
-			expected{ApplyStateResult{Status: ApplyIncompatible,
+			expected{ApplyStateResult{Status: ApplyIncompatible, Reason: ApplyReasonUnsupportedRunSchema,
 				Detail: fmt.Sprintf("gent: expected run schema %d; state has %d, batch has %d",
 					RunSchemaVersion, RunSchemaVersion, RunSchemaVersion+1)}, nil}},
 		{"gap", input{runId, 0, 1, nil}, expected{ApplyStateResult{

@@ -219,6 +219,8 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
   control state. The Recorder capture callback returns a stable value for that exact batch.
 - CodecRegistry validates format, integrity, and typed data. Register codecs before decoding. Apply,
   UnmarshalRunState, and Restore report expected outcomes with typed results.
+  ApplyStoredBatch checks the stored bytes and optional batch.Receipt() before changing RunState
+  or RunView. Use the typed status and reason. A failed application codec returns a wrapped error.
 - See `docs/content/storage/history.md` for archive contracts and links to savepoints, recovery,
   retention, and ownership.
 

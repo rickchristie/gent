@@ -19,7 +19,8 @@ func TestReplayRejectsMalformedCheckpointWithoutMutation(t *testing.T) {
 		expected expected
 	}
 	invalid := func(detail string) expected {
-		return expected{result: &ApplyStateResult{Status: ApplyInvalid, Detail: detail}}
+		return expected{result: &ApplyStateResult{Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
+			Detail: detail}}
 	}
 	tests := []testCase{
 		{"missing turn", input{func(c *Checkpoint) { c.Contexts[0].TurnId = "" }},

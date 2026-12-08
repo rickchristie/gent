@@ -174,13 +174,15 @@ func TestRunViewRejectsInvalidDeltas(t *testing.T) {
 	}
 	cases := []testCase{
 		{"wrong run", input{"other", 0, 1}, expected{ApplyStateResult{
-			Status: ApplyInvalid, Detail: `gent: expected run "fixture", received "other"`}, nil}},
+			Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
+			Detail: `gent: expected run "fixture", received "other"`}, nil}},
 		{"missing predecessor", input{"fixture", 1, 2}, expected{ApplyStateResult{
 			Status:                              ApplyCursorConflict,
 			Detail:                              "gent: batch does not follow the accepted event sequence",
 			ReceivedPreviousEventSequenceNumber: 1}, nil}},
 		{"number gap", input{"fixture", 0, 2}, expected{ApplyStateResult{
-			Status: ApplyInvalid, Detail: "gent: nonconsecutive event at batch position 0"}, nil}},
+			Status: ApplyInvalid, Reason: ApplyReasonInvalidData,
+			Detail: "gent: nonconsecutive event at batch position 0"}, nil}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

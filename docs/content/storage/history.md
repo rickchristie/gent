@@ -3,9 +3,10 @@ accepted archive. Compaction changes active selection, not archived originals.
 
 ## Reconstruct the archive
 
-`saved` contains complete batches from the first batch through the desired accepted savepoint.
-
-{{example:archive-replay}}
+Start with `gent.NewRunView(runId)` and apply every row from the first batch through the accepted
+head. Use `view.ApplyStoredBatch(row.Data, &row.Receipt, codecs)` when the store keeps receipt
+columns. Compare the final cursor with the head before returning the archive to the caller.
+[Quick Start replay example](/start/inspect-run/#replay-stored-batches).
 
 Read RunView's events, history, requests, responses, tool evidence, and accepted outcomes as
 read-only values. EventSequenceNumber defines event order. Timestamps are for display and diagnosis.

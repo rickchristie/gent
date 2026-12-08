@@ -1,13 +1,13 @@
 Gent is a Go library. Your application owns its process, model credentials, and storage.
-The Quick Start uses Go 1.24.10 or later. Gent v0.11.0 includes file references and shared prompt
-text in saved runs.
+The Quick Start uses Go 1.24.10 or later. Its examples follow the revision of these pages.
+To try an API from an unreleased checkout, use the local module replacement below.
 
 ## Install Gent in your application
 
-Run this command in your application's Go module to use the release with these features.
+Run this command in your application's Go module to install the latest release.
 
 ```bash
-go get github.com/rickchristie/gent@v0.11.0
+go get github.com/rickchristie/gent@latest
 ```
 
 ## Use the current checkout

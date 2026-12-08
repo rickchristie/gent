@@ -71,7 +71,7 @@ func TestReplaySeparatesMissingEncoderAndOperationFailure(t *testing.T) {
 	failure := errors.New("encode service failed")
 	failureMessage := fmt.Sprintf("gent: validate batch for run %q: %s: %s", runId, path,
 		"encode test/run-state-value: encode service failed")
-	missing := &ApplyStateResult{Status: ApplyIncompatible,
+	missing := &ApplyStateResult{Status: ApplyIncompatible, Reason: ApplyReasonCodecUnavailable,
 		Detail: path + ": gent: no codec for gent.runStateCustomValue"}
 	tests := []testCase{
 		{"state missing codec", input{}, expected{result: missing}},

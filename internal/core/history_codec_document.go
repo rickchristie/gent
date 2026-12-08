@@ -30,7 +30,7 @@ func (decoder *valueDecoder) document(data []byte) (any, error) {
 	case savedDocumentVersion:
 		return decoder.documentV4(object)
 	default:
-		decoder.status = valueDecodeIncompatible
+		decoder.status = valueDecodeUnsupportedFormat
 		return nil, fmt.Errorf("gent: unsupported saved document version %d", version)
 	}
 }
@@ -65,7 +65,7 @@ func (decoder *valueDecoder) documentVersion(object savedJSONValue) (uint64, err
 	if !marker.present() {
 		// The pre-baseline component and RunStateSnapshot wrappers have no storage version.
 		if (oldType && oldVersion) || (oldState && oldSchema) {
-			decoder.status = valueDecodeIncompatible
+			decoder.status = valueDecodeUnsupportedFormat
 			return 0, errors.New("gent: unsupported saved envelope format")
 		}
 		return 0, errors.New(`gent: missing saved document field "formatVersion"`)

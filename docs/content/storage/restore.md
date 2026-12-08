@@ -9,12 +9,15 @@ See [Storage compatibility](/storage/codecs/#upgrade-gent-with-saved-runs).
 
 ## Replay all batches
 
-`saved` contains complete encoded batches in accepted order. `runId` is the known non-empty run ID.
+`saved` contains complete encoded batches and their stored receipts in accepted order.
+`runId` is the known non-empty run ID.
 
 {{example:restore-batches}}
 
-Apply checks the whole batch. Rejected or duplicate Apply leaves the inputs unchanged. A successful
-Apply takes ownership of retained values. Do not apply those same mutable values to another target.
+Pass the stored row receipt to check the ID and inclusive event range. A duplicate or rejected
+row leaves the state unchanged. A byte-only store passes nil for the receipt. Gent still checks
+the document, digest, run identity, and event sequence. After the last page, check the state cursor
+against the accepted head from the same storage read.
 
 ## Load a RunStateSnapshot
 
@@ -53,9 +56,11 @@ reset counters or grant a new allowance.
 | Operation | Outcomes to handle |
 | --- | --- |
 | Decode RunState | Ready, Invalid, Incompatible |
-| Apply | Applied, Duplicate, CursorConflict, ReceiptRequired, Invalid, Incompatible |
+| Batch replay | Applied, Duplicate, CursorConflict, ReceiptRequired, Invalid, Incompatible |
 | Restore | Ready, Invalid, Incompatible |
 
-Status controls the branch. Detail explains the condition. Unexpected operation failures use error.
+Use Status for the replay decision. For Invalid or Incompatible, Reason identifies the cause.
+Detail supplies diagnostic text. A failed application codec returns a nil result and a wrapped
+error. [Replay reasons](/reference/events-and-results/#replay-and-load-states).
 An empty ID is allowed at target construction but rejected at Apply or Restore. Gent never invents
 an ID to make replay fit. Do not skip a gap or assume a missing duplicate receipt proves acceptance.

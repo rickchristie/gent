@@ -3,7 +3,8 @@
 Decisions through D145 cover multi-turn execution, recovery, and capture. D146–D148 define
 [content references and attachments](#content-references-and-attachments). D149 sets the
 [storage compatibility baseline at v4](#storage-compatibility-from-v4). D150 defines
-[RunView display JSON](#runview-display-json).
+[RunView display JSON](#runview-display-json). D151 defines
+[stored batch replay](#replay-and-load-interfaces).
 
 The latest locked decision governs each topic. Superseded declarations and review questions have
 been removed. Decision IDs below identify approval sources; they do not define competing versions.
@@ -1161,6 +1162,21 @@ not repeat ResetTurn or admit input twice. (D54/D57/D84/D114)
 
 ### Replay and load interfaces
 
+**D151, locked 2026-12-08. Stored batch replay.** Recorder.Save can store `batch.Receipt()` with
+the batch bytes. The receipt holds BatchId, FirstEventSequenceNumber, and LastEventSequenceNumber.
+RunView and RunState each expose ApplyStoredBatch(data, expected, codecs). Read the document once
+with its historical reader. Verify the digest and any supplied receipt before reporting a
+duplicate or accepting the transition. A nil expected receipt selects the same replay checks
+without comparing external columns. A supplied receipt does not prove an unknown older batch
+was accepted. An indexed ID or range mismatch returns ApplyInvalid with ApplyReasonReceiptMismatch.
+Only ApplyApplied changes the target. Do not copy the entire archive to implement atomic replay.
+
+For ApplyInvalid or ApplyIncompatible, ApplyStateResult.Reason distinguishes invalid data, an
+external receipt mismatch, a missing codec or codec version, an unsupported storage format, run
+schema, or checkpoint. Other statuses need no reason. An unexpected application codec failure
+returns a nil result and its wrapped error. The caller checks the final cursor against the head
+from the same storage read to detect a missing final row. Keep the original v4 bytes and receipts.
+
 **Replay declarations — D46/D66/D79/D112/D126.** Detail is diagnostic text. Callers branch on Status
 and structured cursor fields. The byte layout is a private implementation choice:
 
@@ -1174,6 +1190,18 @@ func (state *RunState) LastAppliedEventSequenceNumber() uint64
 func (state *RunState) Apply(
     batch *SaveBatch, codecs *CodecRegistry,
 ) (*ApplyStateResult, error)
+
+func (state *RunState) ApplyStoredBatch(
+    data []byte, expected *BatchReceipt, codecs *CodecRegistry,
+) (*ApplyStateResult, error)
+
+func (batch *SaveBatch) Receipt() BatchReceipt
+
+type BatchReceipt struct {
+    BatchId                  string
+    FirstEventSequenceNumber uint64
+    LastEventSequenceNumber  uint64
+}
 
 type RunStateLoadStatus string
 
@@ -1237,6 +1265,7 @@ const (
 
 type ApplyStateResult struct {
     Status                              ApplyStateStatus
+    Reason                              ApplyFailureReason
     Detail                              string
     ExpectedPreviousEventSequenceNumber uint64
     ReceivedPreviousEventSequenceNumber uint64
@@ -1257,7 +1286,7 @@ Duplicate. A wholly older unknown batch returns ReceiptRequired rather than bein
 overlapping batch that extends past the cursor is a conflict, not an older duplicate. Retain the
 most recent receipt in compact state; do not retain an unbounded receipt map merely to accelerate
 execution. The application resolves older receipts in storage, verifies the exact BatchId/digest,
-and skips only a proven duplicate. No extra receipt-store interface or Apply overload is proposed.
+and skips only a proven duplicate. The receipt supplied under D151 checks the external row.
 
 Framework-known structural/schema/version failures use the typed results. A custom codec or custom
 restore callback that returns an operation error keeps that wrapped error; do not classify it by its
@@ -1316,6 +1345,9 @@ declarations for full accepted-history replay:
 func NewRunView(runId string) *RunView
 func (view *RunView) Apply(
     batch *SaveBatch, codecs *CodecRegistry,
+) (*ApplyStateResult, error)
+func (view *RunView) ApplyStoredBatch(
+    data []byte, expected *BatchReceipt, codecs *CodecRegistry,
 ) (*ApplyStateResult, error)
 ```
 

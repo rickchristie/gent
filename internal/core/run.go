@@ -102,6 +102,7 @@ type ContextRuntime struct {
 // the same BatchId/digest only once. The application also checks its worker lease in that
 // transaction.
 // Use CodecRegistry.Marshal for portable JSON that preserves concrete content and metadata types.
+// Receipt supplies the ID and event range to store with the bytes for ApplyStoredBatch.
 // Use SaveBatch.ShouldCaptureRunStateSnapshot to choose when to save optional recovery state.
 type SaveBatch struct {
 	texts *runTextBasis `gent:"runtime"`

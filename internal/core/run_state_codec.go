@@ -40,14 +40,13 @@ func (codecs *CodecRegistry) UnmarshalRunState(data []byte) (*RunStateLoadResult
 	decoder := valueDecoder{CodecRegistry: codecs, status: valueDecodeInvalid}
 	decoded, err := decoder.document(data)
 	if err != nil {
-		switch decoder.status {
-		case valueDecodeOperationFailed:
+		if decoder.status == valueDecodeOperationFailed {
 			return nil, fmt.Errorf("gent: decode RunStateSnapshot: %w", err)
-		case valueDecodeIncompatible:
-			return &RunStateLoadResult{Status: RunStateIncompatible, Detail: err.Error()}, nil
-		default:
-			return invalid(err.Error())
 		}
+		if decoder.status.incompatibleReason() != "" {
+			return &RunStateLoadResult{Status: RunStateIncompatible, Detail: err.Error()}, nil
+		}
+		return invalid(err.Error())
 	}
 	saved, ok := decoded.(runStateData)
 	if !ok {
