@@ -252,6 +252,14 @@ func (r *CodecRegistry) lookupId(id string) (registeredValue, bool) {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	// A released application can own this identifier. Only reads without that binding
+	// can interpret it as the old spelling of json.RawMessage.
+	if id == rawJSONReadAlias {
+		if binding, ok := r.registeredID(id); ok {
+			return binding, true
+		}
+		id = rawJSONWireName
+	}
 	return r.registeredID(id)
 }
 
@@ -411,7 +419,8 @@ func (r *valueEncoder) encodeExpected(
 	if registered && registration.codec != nil {
 		data, err := r.encodeCodec(registration.codec, v.Interface(), depth)
 		if err != nil {
-			return encodingValue{}, fmt.Errorf("encode %s: %w", registration.id, err)
+			return r.inspection.failed(registration, fmt.Errorf("encode %s: %w",
+				registration.id, err))
 		}
 		return encodingValue{
 			Type:    registration.id,
@@ -527,8 +536,11 @@ func (r *valueEncoder) encodeExpected(
 			return encodingValue{}, err
 		}
 		value, err := encoded(registration.id, v.Interface())
+		if err != nil {
+			return r.inspection.failed(registration, err)
+		}
 		value.Version = registration.version
-		return value, err
+		return value, nil
 	default:
 		return encodingValue{}, fmt.Errorf("gent: unsupported value %s", v.Type())
 	}

@@ -32,6 +32,8 @@ type valueEncoder struct {
 	cloning      bool
 	clone        *cloneBatchBases
 	texts        *runTexts
+	// Set only for display. A failed leaf can then keep its place in a readable typed record.
+	inspection *inspectionErrors
 	// Only an unresolved tail needs its checked receipt bytes for the following replay step.
 	receipt []byte
 }
@@ -64,6 +66,7 @@ func (encoder *valueEncoder) valueExpected(
 	value any, depth int, expected reflect.Type,
 ) (EncodedValue, error) {
 	before := encoder.clone.overhead()
+	start := encoder.inspection.count()
 	result, err := encoder.encodeExpected(reflect.ValueOf(value), depth, expected)
 	if err != nil {
 		return EncodedValue{}, err
@@ -75,9 +78,18 @@ func (encoder *valueEncoder) valueExpected(
 			return EncodedValue{}, err
 		}
 	}
+	wire := EncodedValue{Type: result.Type, DeclaredType: result.DeclaredType,
+		Version: result.Version, Data: data}
+	if encoder.inspection != nil {
+		if encoder.inspection.count() != start {
+			// Keep the partial key for inspection after sorting gives it a stable path.
+			encoder.inspection.keys[&data[0]] = result
+		}
+		// A display diagnostic can exceed the stored component limit. Keep its neighbors.
+		return wire, nil
+	}
 	size := len(data) - (encoder.clone.overhead() - before)
-	return EncodedValue{Type: result.Type, DeclaredType: result.DeclaredType,
-		Version: result.Version, Data: data}, encoder.checkEncodedSize(size)
+	return wire, encoder.checkEncodedSize(size)
 }
 
 func (encoder *valueEncoder) documentValue(value any) (encodingValue, error) {

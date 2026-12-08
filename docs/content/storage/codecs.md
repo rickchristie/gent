@@ -147,7 +147,9 @@ Every document has a top-level integer `formatVersion`. Run schema and component
 independent. Gent writes all durable documents in v4, including standalone registered values.
 Versions 1 through 3 are unsupported. A v3 load leaves the Unmarshal target intact.
 `UnmarshalRunState` reports `RunStateIncompatible`. V4 batches written by v0.11.0 retain their
-original receipts.
+original receipts. V4 checkpoints can contain an imported native JSON component. Gent reads
+both Go type names used for `json.RawMessage` and preserves the exact native bytes. If an
+application explicitly registered the older name, values of that type keep their binding.
 
 Gent reads its old types and representations. Your application supplies compatible readers for its
 own custom data and the recovery binding for any unfinished tool operation. A provider can still

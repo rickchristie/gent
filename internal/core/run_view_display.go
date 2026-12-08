@@ -61,14 +61,28 @@ func (d *displayEncoder) value(v reflect.Value) int {
 	if !v.IsValid() {
 		return d.literal("null")
 	}
+	if v.Kind() == reflect.Interface {
+		return d.value(v.Elem())
+	}
+	// A concrete typed nil inside an error interface can have a saved value and a message.
+	// Give the application codec the same input it received when the event was saved.
+	if binding, ok := d.codecs.lookupType(v.Type()); ok && binding.codec != nil {
+		if _, framework := binding.codec.(savedValueEncoder); !framework {
+			return d.codecValue(v)
+		}
+	}
 	switch v.Kind() {
-	case reflect.Interface, reflect.Pointer, reflect.Slice, reflect.Map:
+	case reflect.Pointer:
 		if v.IsNil() {
 			return d.literal("null")
 		}
-	}
-	if v.Kind() == reflect.Interface {
-		return d.value(v.Elem())
+		// After a codec on the pointer itself, storage uses the target's representation.
+		// A pointer-only JSON summary cannot replace a saved application value.
+		return d.pointer(v)
+	case reflect.Slice, reflect.Map:
+		if v.IsNil() {
+			return d.literal("null")
+		}
 	}
 	switch data := v.Interface().(type) {
 	case DataContent:
@@ -78,35 +92,17 @@ func (d *displayEncoder) value(v reflect.Value) int {
 		return d.record(reflect.ValueOf(data.data))
 	case ToolCallRecord:
 		return d.record(reflect.ValueOf(data.data))
-	case *DataContent, *ToolCallRecord, *ModelToolCallResponse:
-		return d.pointer(v)
-	case *SavedError:
-		return d.pointer(v)
 	case json.RawMessage:
 		return d.raw(data, v)
 	}
 
-	// A concrete application error can have no public fields or an unsupported JSON map key.
-	// Its registered representation and its readable message must both survive inspection.
-	if binding, ok := d.codecs.lookupType(v.Type()); ok && binding.codec != nil {
-		if _, framework := binding.codec.(savedValueEncoder); !framework {
-			return d.codecValue(v)
-		}
-	}
 	switch v.Interface().(type) {
 	case json.Number, json.Marshaler, encoding.TextMarshaler:
 		// RegisterType saves a container's contents even if its ordinary JSON method omits
 		// them. Keep that evidence. Scalar methods supply their actual saved representation.
-		t := v.Type()
-		if t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
-		switch t.Kind() {
+		switch v.Kind() {
 		case reflect.Struct, reflect.Map, reflect.Slice, reflect.Array:
-			if _, app := d.applicationShape(t); app {
-				if v.Kind() == reflect.Pointer {
-					return d.pointer(v)
-				}
+			if _, app := d.applicationShape(v.Type()); app {
 				return d.codecValue(v)
 			}
 		}
@@ -117,12 +113,10 @@ func (d *displayEncoder) value(v reflect.Value) int {
 		return d.raw(raw, v)
 	}
 	switch v.Kind() {
-	case reflect.Pointer:
-		return d.pointer(v)
 	case reflect.Struct:
 		return d.record(v)
 	case reflect.Map:
-		if v.Type().Key().Kind() != reflect.String {
+		if !displayPropertyKey(v.Type().Key()) {
 			return d.codecValue(v)
 		}
 		keys := v.MapKeys()
@@ -137,7 +131,7 @@ func (d *displayEncoder) value(v reflect.Value) int {
 		}
 		return d.composite('{', names, items)
 	case reflect.Slice, reflect.Array:
-		if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
+		if v.Kind() == reflect.Slice && v.Type().Elem() == reflect.TypeFor[byte]() {
 			break // Use the standard JSON byte encoding.
 		}
 		items := make([]int, v.Len())
@@ -159,6 +153,17 @@ func (d *displayEncoder) value(v reflect.Value) int {
 		return d.codecValue(v)
 	}
 	return d.literal(string(raw))
+}
+
+// Built-in text keys include the framework's metadata names. An application key needs its
+// registered type and data. A JSON property name cannot carry that data or distinguish keys
+// whose underlying bytes would both encode as the same replacement character.
+func displayPropertyKey(t reflect.Type) bool {
+	if t.Kind() != reflect.String || t == reflect.TypeFor[json.Number]() {
+		return false
+	}
+	binding, ok := builtinCodecRegistry().byType[t]
+	return ok && binding.shape != nil && !binding.shape.scalarMethods
 }
 
 func (d *displayEncoder) pointer(v reflect.Value) int {
@@ -199,9 +204,11 @@ func (d *displayEncoder) recordFields(t reflect.Type) displayRecord {
 			record.useCodec = true
 		}
 		tag := "," + t.FieldByIndex(field.Index).Tag.Get("json") + ","
+		// Application storage keeps these fields. Nil can mean inherit, and empty can mean
+		// clear. Only framework records use omission to define their public display layout.
 		record.fields = append(record.fields, displayField{Field: field,
-			omitEmpty: strings.Contains(tag, ",omitempty,"),
-			omitZero:  strings.Contains(tag, ",omitzero,")})
+			omitEmpty: !app && strings.Contains(tag, ",omitempty,"),
+			omitZero:  !app && strings.Contains(tag, ",omitzero,")})
 	}
 	d.records[t] = record
 	return record
@@ -302,9 +309,19 @@ func (d *displayEncoder) rawNode(v savedJSONValue) (int, error) {
 func (d *displayEncoder) codecValue(v reflect.Value) int {
 	// The storage byte limit applies to a saved component or document. A readable compressed
 	// archive can hold a larger logical value. Inspection needs only this component's encoding.
-	enc, err := newValueEncoder(d.codecs).encode(v, 0)
+	encoder := newValueEncoder(d.codecs)
+	issues := &inspectionErrors{}
+	encoder.inspection = issues
+	enc, err := encoder.encode(v, 0)
 	if err != nil {
 		return d.unavailable(v, err)
+	}
+	if issue, ok := enc.Data.(inspectionError); ok {
+		return d.unavailable(v, issue)
+	}
+	if issues.count() > 0 {
+		d.failures += issues.count()
+		enc.Data = issues.data(enc.Data, displayPath(d.path), enc.Type)
 	}
 	raw, err := json.Marshal(enc.Data)
 	if err != nil {
@@ -315,22 +332,30 @@ func (d *displayEncoder) codecValue(v reflect.Value) int {
 		d.raw(raw, v)}
 	if cause, ok := v.Interface().(error); ok {
 		names = append(names, "message")
-		items = append(items, d.text(cause.Error()))
+		items = append(items, d.errorMessage(v, cause))
 	}
 	return d.composite('{', names, items)
 }
 
+// A codec can represent a typed nil pointer even when its Error method requires a receiver.
+// Keep the codec data and report a failed message read at its own path.
+func (d *displayEncoder) errorMessage(v reflect.Value, cause error) (id int) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			d.path = append(d.path, "message")
+			id = d.unavailable(v, fmt.Errorf("read error message: %v", problem))
+			d.path = d.path[:len(d.path)-1]
+		}
+	}()
+	return d.text(cause.Error())
+}
+
 func (d *displayEncoder) unavailable(v reflect.Value, err error) int {
 	d.failures++
-	var pointer strings.Builder
-	for _, field := range d.path {
-		pointer.WriteByte('/')
-		pointer.WriteString(strings.ReplaceAll(strings.ReplaceAll(field, "~", "~0"), "/", "~1"))
-	}
 	name := v.Type().String()
 	if binding, ok := d.codecs.lookupType(v.Type()); ok {
 		name = binding.id
 	}
 	return d.composite('{', []string{"unavailable", "path", "type", "error"},
-		[]int{d.literal("true"), d.text(pointer.String()), d.text(name), d.text(err.Error())})
+		[]int{d.literal("true"), d.text(displayPath(d.path)), d.text(name), d.text(err.Error())})
 }

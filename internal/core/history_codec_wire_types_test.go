@@ -44,3 +44,30 @@ func TestReleasedWireDeclarations(t *testing.T) {
 		}
 	}
 }
+
+// Only a reader can use the Go alias. A new writer always uses the canonical name, and an
+// application that registered the old spelling can still load its own independently typed data.
+func TestRawJSONComponentReadAlias(t *testing.T) {
+	type applicationRecord struct{ Label string }
+	codecs := NewCodecRegistry()
+	want := []json.RawMessage{json.RawMessage(` { "id": "old item" } `)}
+	component, err := codecs.Encode(want)
+	require.NoError(t, err)
+	var wire encodedContainer[EncodedValue]
+	require.NoError(t, json.Unmarshal(component.Data, &wire))
+	require.Equal(t, rawJSONWireName, wire.Element)
+	wire.Element = rawJSONReadAlias
+	component.Data, err = json.Marshal(wire)
+	require.NoError(t, err)
+	got, err := codecs.Decode(component)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	require.NoError(t, codecs.RegisterType(rawJSONReadAlias, 1, applicationRecord{}))
+	records := []applicationRecord{{Label: "Registered application value"}}
+	data, err := codecs.Marshal(records)
+	require.NoError(t, err)
+	var result []applicationRecord
+	require.NoError(t, codecs.Unmarshal(data, &result))
+	assert.Equal(t, records, result)
+}

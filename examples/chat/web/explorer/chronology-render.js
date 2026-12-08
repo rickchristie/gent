@@ -1,6 +1,7 @@
 import {disclosure, element, jsonTree} from './dom.js';
 import {facts, section, sourceFields} from './fields.js';
 import {compareRequestMessages} from './request-diff.js';
+import {isNumberField} from './numbers.js';
 
 function label(value) {
   const text = String(value).replaceAll('_', ' ');
@@ -23,7 +24,8 @@ function renderParts(parts = []) {
         renderParts(part.Parts));
     } else {
       const tree = element('div', 'json-tree');
-      tree.append(jsonTree(Object.hasOwn(part, 'Data') ? part.Data : part, 'Content'));
+      tree.append(jsonTree(Object.hasOwn(part, 'Data') ? part.Data : part, 'Content', 0,
+        isNumberField(part, 'Data')));
       block.append(tree);
     }
     node.append(block);
@@ -60,8 +62,9 @@ function renderMessages(messages, start = 0) {
 function errorPanel(error) {
   const panel = section('Error');
   panel.classList.add('ge-error');
-  const message = typeof error === 'string' ? error :
-    error.message || error.Message || error.data?.message || 'Saved diagnostic data';
+  const message = typeof error === 'string' ? error : error.message?.unavailable ?
+    error.message.error : error.message || error.Message || error.data?.message ||
+      'Saved diagnostic data';
   panel.append(element('div', 'ge-content', message), sourceFields(error, '', 'Error details'));
   return panel;
 }

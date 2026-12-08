@@ -4,11 +4,13 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readRunData, parseInspectionJSON} from '../web/explorer/data.js';
+import {checkDisplayValues} from './browser-display-values.mjs';
+import {checkDisplayPolicies} from './browser-display-policies.mjs';
 
 // Open the exact v4 replay that Go checked. Compare the complete logical view before testing
 // navigation, so a missing field outside the rendered panel cannot pass unnoticed.
 export async function checkDisplay(browser, url, folder, expect) {
-  execFileSync('go', ['test', '.', '-run', '^TestRunViewDisplayFromSavedBatches$',
+  execFileSync('go', ['test', '.', '-run', '^TestRunViewDisplay.*FromSavedBatches$',
     '-count=1', '-timeout', '300s'], {cwd: fileURLToPath(new URL('../', import.meta.url)),
     env: {...process.env, GENT_DISPLAY_TEST_DIR: folder}});
   const load = name => readFile(join(folder, name + '.json'), 'utf8');
@@ -81,6 +83,8 @@ export async function checkDisplay(browser, url, folder, expect) {
     await buttons.nth(1).click();
     await expect(region.getByRole('link', {name: 'Download file'})).toBeVisible();
     assert.deepEqual(await region.evaluate(host => host.reads), [refs[1]]);
+    await checkDisplayValues(page, load, expect, openSource);
+    await checkDisplayPolicies(page, load, expect, openSource);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

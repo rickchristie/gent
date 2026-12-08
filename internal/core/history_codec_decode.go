@@ -242,7 +242,7 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 		if !target.IsValid() || !target.CanSet() {
 			continue
 		}
-		if field.DeclaredType != r.declaredFieldType(target.Type()) {
+		if !r.matchesDeclaredType(target.Type(), field.DeclaredType) {
 			r.status = valueDecodeIncompatible
 			return reflect.Value{}, fmt.Errorf("gent: changed declared type for %s.%s", value.Type, name)
 		}
@@ -428,6 +428,25 @@ func (r *valueDecoder) decodeContainer(value decodingValue, depth int,
 // Named types retain identity while their exported fields can evolve. Container declarations
 // remain exact. In particular, replacing string with any must not pass by assignability alone.
 func (r *CodecRegistry) declaredFieldType(t reflect.Type) string {
+	return r.fieldTypeName(t, rawJSONWireName)
+}
+
+func (r *CodecRegistry) matchesDeclaredType(t reflect.Type, saved string) bool {
+	if saved == r.declaredFieldType(t) {
+		return true
+	}
+	if !strings.Contains(saved, rawJSONReadAlias) {
+		return false
+	}
+	// A field supplies its destination type. An unrelated application binding for the old
+	// spelling still owns values resolved by ID, and must not change a known native field.
+	return saved == r.fieldTypeName(t, rawJSONReadAlias)
+}
+
+func (r *CodecRegistry) fieldTypeName(t reflect.Type, rawJSONName string) string {
+	if t == reflect.TypeFor[json.RawMessage]() {
+		return rawJSONName
+	}
 	if registration, ok := r.lookupType(t); ok && t.Name() != "" {
 		return registration.id
 	}
@@ -438,14 +457,14 @@ func (r *CodecRegistry) declaredFieldType(t reflect.Type) string {
 	case reflect.Struct:
 		return "struct"
 	case reflect.Pointer:
-		return "*" + r.declaredFieldType(t.Elem())
+		return "*" + r.fieldTypeName(t.Elem(), rawJSONName)
 	case reflect.Slice:
-		return "[]" + r.declaredFieldType(t.Elem())
+		return "[]" + r.fieldTypeName(t.Elem(), rawJSONName)
 	case reflect.Array:
-		return fmt.Sprintf("[%d]%s", t.Len(), r.declaredFieldType(t.Elem()))
+		return fmt.Sprintf("[%d]%s", t.Len(), r.fieldTypeName(t.Elem(), rawJSONName))
 	case reflect.Map:
-		return "map[" + r.declaredFieldType(t.Key()) + "]" +
-			r.declaredFieldType(t.Elem())
+		return "map[" + r.fieldTypeName(t.Key(), rawJSONName) + "]" +
+			r.fieldTypeName(t.Elem(), rawJSONName)
 	default:
 		return t.String()
 	}

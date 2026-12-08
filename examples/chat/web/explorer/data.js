@@ -1,17 +1,9 @@
 import {readDisplay} from './display.js';
 import {partText} from './content.js';
 import {buildChronology} from './chronology.js';
+import {parseInspectionJSON} from './numbers.js';
 export {partText} from './content.js';
-
-// Inspection keeps unsafe integer tokens as text. Run positions must not round in JavaScript.
-// The original JSON string remains the source for export and for Go recovery APIs.
-export function parseInspectionJSON(json) {
-  const tokens = /"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
-  return JSON.parse(json.replace(tokens, (token, number) => {
-    if (!number || /[.eE]/.test(number) || Number.isSafeInteger(Number(number))) return token;
-    return JSON.stringify(number);
-  }));
-}
+export {parseInspectionJSON};
 
 export function readRunData({kind, json}) {
   if (!['state', 'view'].includes(kind)) throw new Error('Select RunState or RunView.');

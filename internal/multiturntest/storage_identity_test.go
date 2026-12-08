@@ -81,8 +81,8 @@ func TestCloneKeepsLiveAndDetachedFormsOfOneBatch(t *testing.T) {
 	}
 }
 
-// These two files came from the released v0.10.1 writer. Each toolchain used a different
-// declaration for the same native JSON type. Keep both original envelopes and their digests.
+// The fixed v4 archive contains references to two distinct files. Restoring a typed image
+// result or reading its native evidence must fetch only the referenced image.
 func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 	const name = "testdata/storage/v4-files.zip"
 	const digest = "883f8e3e30cbabe96faa2ec44ebe55c303aeffaa5e666ff483fc7e00d3b93570"

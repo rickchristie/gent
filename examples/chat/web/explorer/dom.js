@@ -1,3 +1,5 @@
+import {isNumberField} from './numbers.js';
+
 export function element(tag, className = '', text = '') {
   const node = document.createElement(tag);
   node.className = className;
@@ -18,13 +20,14 @@ export function disclosure(className, title) {
 
 // Expand on demand and page large containers. Every field remains available without building
 // an archive-sized DOM tree on each stream chunk. This viewer treats codec output as plain JSON.
-export function jsonTree(value, name = 'data', depth = 0) {
+export function jsonTree(value, name = 'data', depth = 0, exactNumber = false) {
   const compound = value !== null && typeof value === 'object';
   const longText = typeof value === 'string' && value.length > 300;
   if (!compound && !longText) {
     const row = element('div', 'json-leaf');
     row.append(element('span', 'json-key', `${name}: `), element('span',
-      typeof value === 'string' ? 'json-string' : 'json-value', JSON.stringify(value)));
+      typeof value === 'string' && !exactNumber ? 'json-string' : 'json-value',
+      exactNumber ? value : JSON.stringify(value)));
     return row;
   }
   const entries = compound ? Object.entries(value) : [];
@@ -35,7 +38,10 @@ export function jsonTree(value, name = 'data', depth = 0) {
   function load() {
     if (loaded) return;
     loaded = true;
-    if (longText) { body.append(element('div', 'json-string', value)); return; }
+    if (longText) {
+      body.append(element('div', exactNumber ? 'json-value' : 'json-string', value));
+      return;
+    }
     let cursor = 0;
     const more = element('button', 'json-more', 'Show next 50 fields');
     function next() {
@@ -43,7 +49,7 @@ export function jsonTree(value, name = 'data', depth = 0) {
       const end = Math.min(entries.length, cursor + 50);
       for (; cursor < end; cursor++) {
         const [key, child] = entries[cursor];
-        body.append(jsonTree(child, key, depth + 1));
+        body.append(jsonTree(child, key, depth + 1, isNumberField(value, key)));
       }
       if (cursor < entries.length) body.append(more);
     }
@@ -54,4 +60,3 @@ export function jsonTree(value, name = 'data', depth = 0) {
   if (depth === 0) { node.open = true; load(); }
   return node;
 }
-

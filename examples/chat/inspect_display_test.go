@@ -21,7 +21,12 @@ import (
 // This concrete error is recoverable. Its boolean map key has no ordinary JSON encoding.
 type displayProblem map[bool]string
 
-func (p displayProblem) Error() string { return p[false] }
+func (p displayProblem) Error() string {
+	if p == nil {
+		return "No diagnostic details supplied."
+	}
+	return p[false]
+}
 
 type displayAudit struct {
 	Reason string `json:"-"`
@@ -39,9 +44,16 @@ func (c *displayProblemCodec) Encode(value any) (json.RawMessage, error) {
 	if c.fail {
 		return nil, errors.New("test provider codec unavailable")
 	}
-	return json.Marshal(value.(displayProblem).Error())
+	p := value.(displayProblem)
+	if p == nil {
+		return json.RawMessage(`{"details":"absent"}`), nil
+	}
+	return json.Marshal(p.Error())
 }
 func (*displayProblemCodec) Decode(raw json.RawMessage) (any, error) {
+	if string(raw) == `{"details":"absent"}` {
+		return displayProblem(nil), nil
+	}
 	var message string
 	err := json.Unmarshal(raw, &message)
 	return displayProblem{false: message}, err

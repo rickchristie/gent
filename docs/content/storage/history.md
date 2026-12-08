@@ -21,6 +21,10 @@ Call `codecs.MarshalRunViewDisplay(view)` on the registry that replayed the arch
 version 1 uses the public RunView paths and shares repeated values inside one JSON document.
 The explorer shows custom values through their registered codec when needed. If that codec
 cannot encode a field, its type, path, and error stay visible beside the other fields.
+Maps with application key types show ordered key and value pairs. The key keeps its codec data,
+even when two keys cannot be distinguished by a JSON property name. A registered record shows
+both nil and empty collections, so an operator can distinguish inherited and cleared settings.
+A pointer uses the codec bound to the pointer, or the representation of its target.
 [Inspect a saved run](/start/inspect-run/).
 
 ## Compare original and effective content

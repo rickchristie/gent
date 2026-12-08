@@ -17,6 +17,14 @@ definition in the array, or any definition from the root. A literal object whose
 paths, order, and source links stay intact. Copy and Download return the original input string.
 An unknown display version produces an explicit error. Use Gent's storage codecs for recovery.
 
+A saved message can contain only a provider continuation. Open its source to see the original
+native items. A registered application error keeps its codec data and readable message, including
+an error backed by a nil map. If that codec fails during inspection, the field shows its type,
+path, and error. The other fields of the same record stay readable.
+An application map key keeps its type and codec data in a list of key and value pairs.
+Ordinary text keys remain JSON property names. An application's saved record fields include
+zero values, nil collections, and empty collections even when its JSON tags omit them.
+
 ```html
 <link rel="stylesheet" href="/explorer/style.css">
 <div id="saved-run"></div>
@@ -149,7 +157,10 @@ use a smaller indent so deeply nested data stays readable. Use the shared `discl
 This shared layout also applies to the raw JSON, Activity, and State tabs. Source data still loads
 on demand, and opening a node again reuses its existing body.
 
-Unsafe JSON integer tokens remain decimal strings for display. Counter subtraction uses BigInt.
+The explorer keeps the digits of unsafe integers and of decimals or exponents that would round
+on display. Selection callbacks receive these tokens as strings. Source fields show a numeric
+token without quotes and retain quotes on text with the same digits. Request comparison keeps
+that distinction through shared references. Counter subtraction uses BigInt.
 Pass the JSON **string**, not an object already parsed with `JSON.parse`, to avoid rounding an event
 sequence before the component receives it. The original string remains the source for export.
 

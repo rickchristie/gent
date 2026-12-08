@@ -8,6 +8,10 @@ import (
 // Go can define json.RawMessage as an alias. Its wire name must survive a toolchain upgrade.
 const rawJSONWireName = "encoding/json/RawMessage"
 
+// Released v4 writers kept opaque checkpoint components from imported runs. Such a component
+// can name json.RawMessage by its Go alias. New components always use rawJSONWireName.
+const rawJSONReadAlias = "encoding/json/jsontext/Value"
+
 // These names describe values or types without a registry binding. Reject them before changing
 // either map: a collision can make accepted state unreadable or change an unrelated container's
 // type. Reserve the full derived-type prefixes, including names with incomplete syntax. Keep this

@@ -12,6 +12,12 @@ the first content-reference writer. A local model accepted an imported assistant
 native JSON and returned a text answer. Current tests verify the fixed ZIP digest, original
 receipts, duplicate and tail replay, Continue, and NewTurn.
 
+`v4-imported-native.zip` holds five unchanged v4 documents from Gent v0.11.0
+(`ea39a0d7ae4deabbf893aed97e1751e65de93a6c`). The released writer resumed an imported
+conversation, retained its opaque native JSON component, and paused it. The ZIP contains the
+snapshots and views before and after the pause, and its accepted batch. Tests check the original
+receipt, task bytes, Continue, and NewTurn with the same saved files on both Go toolchains.
+
 `v4-files.zip` holds a fixed PDF task, a typed image result, and a native JSON response. Only
 separate fixture members hold the original files. Tests replay the archive with an empty file
 store and then supply only the output image for its typed answer and native response.

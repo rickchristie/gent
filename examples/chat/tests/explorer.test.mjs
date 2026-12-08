@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {counterRows, filterRows, parseInspectionJSON, readRunData} from '../web/explorer/data.js';
+import {isNumberField} from '../web/explorer/numbers.js';
+import {compareRequestMessages} from '../web/explorer/request-diff.js';
+import {partText} from '../web/explorer/content.js';
 
 for (const scenario of [
   {name: 'normal values', input: '{"n":7,"text":"123","flag":true,"none":null}',
@@ -15,6 +18,61 @@ for (const scenario of [
     assert.deepEqual(parseInspectionJSON(scenario.input), scenario.expected);
   });
 }
+
+for (const scenario of [
+  {name: 'equivalent ordinary decimal and exponent', input: '[1.2500,125e-2,0e45,12e1]',
+    expected: [1.25, 1.25, 0, 120], numbers: []},
+  {name: 'rounded fraction and exponent ID',
+    input: '[12345678901234567890.25,9.007199254740993e15,1.00000000000000001]',
+    expected: ['12345678901234567890.25', '9.007199254740993e15', '1.00000000000000001'],
+    numbers: [0, 1, 2]},
+  {name: 'overflow, underflow, and signed zero', input: '[1e999999,-1e-999999,-0.0]',
+    expected: ['1e999999', '-1e-999999', '-0.0'], numbers: [0, 1, 2]},
+  {name: 'quoted digits and literal leading NULs',
+    input: String.raw`["1.00000000000000001","\u00001e999","\u0000\u0000","\\u0000",1e999]`,
+    expected: ['1.00000000000000001', '\u00001e999', '\0\0', '\\u0000', '1e999'], numbers: [4]},
+]) {
+  test(`inspect exact numbers: ${scenario.name}`, () => {
+    const data = parseInspectionJSON(scenario.input);
+    assert.deepEqual(data, scenario.expected);
+    assert.deepEqual(data.map((_, i) => i).filter(i => isNumberField(data, i)), scenario.numbers);
+  });
+}
+
+test('number protection preserves field names and JSON syntax', () => {
+  const data = parseInspectionJSON(String.raw`{"\u0000":1e999,"q":"\u0000text"}`);
+  assert.deepEqual(data, {'\0': '1e999', q: '\0text'});
+  assert.equal(isNumberField(data, '\0'), true);
+  for (const invalid of ['{9007199254740993:0}', '[0009007199254740993]']) {
+    assert.throws(() => parseInspectionJSON(invalid), SyntaxError);
+  }
+});
+
+test('shared number references keep their type through request comparison', () => {
+  const json = `{"displayVersion":1,"runId":"run","history":{"revision":1},
+    "displayValues":[1.00000000000000001,{"$":0},"1.00000000000000001"],
+    "numbers":[{"value":{"$":1}},{"value":{"$":0}},{"value":{"$":2}}]}`;
+  const {numbers} = readRunData({kind: 'view', json}).source;
+  assert.deepEqual(numbers, Array.from({length: 3}, () => ({value: '1.00000000000000001'})));
+  assert.deepEqual(numbers.map(item => isNumberField(item, 'value')), [true, true, false]);
+  const repeated = {repeated: [true], repeatedCount: 1, shownCount: 0};
+  const changed = {repeated: [false], repeatedCount: 0, shownCount: 1};
+  assert.deepEqual(compareRequestMessages([numbers[0]], [numbers[1]]), repeated);
+  assert.deepEqual(compareRequestMessages([numbers[0]], [numbers[2]]), changed);
+  assert.deepEqual(compareRequestMessages([numbers[2]], [numbers[0]]), changed);
+});
+
+test('message data previews retain JSON number and string types at every depth', () => {
+  const input = parseInspectionJSON('[{"Data":{"rate":[1e999,"1e999"]}},{"Data":1e999}]');
+  assert.equal(partText(input), `{
+  "rate": [
+    1e999,
+    "1e999"
+  ]
+}
+
+1e999`);
+});
 
 const history = {
   revision: 2,
