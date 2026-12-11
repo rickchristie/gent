@@ -21,7 +21,7 @@ func testFiles() *fixturefiles.Store[AttachmentRef] {
 }
 
 func expectedFile(runId, mime string, data []byte) *AttachmentRef {
-	return &AttachmentRef{RunId: runId, Id: fileID(data), MIMEType: mime, SizeBytes: int64(len(data))}
+	return &AttachmentRef{RunId: runId, Id: fileID(data), MIMEType: mime, SizeBytes: len(data)}
 }
 
 // Exercise the same admission, model, Recorder, and restore paths an application uses.
@@ -205,7 +205,7 @@ func (s faultFileStore) Put(ctx context.Context, r *AttachmentRef, src io.Reader
 
 func (s faultFileStore) Open(ctx context.Context, r *AttachmentRef) (io.ReadCloser, error) {
 	if s.corrupt {
-		return io.NopCloser(strings.NewReader(strings.Repeat("!", int(r.SizeBytes)))), nil
+		return io.NopCloser(strings.NewReader(strings.Repeat("!", r.SizeBytes))), nil
 	}
 	return s.AttachmentStore.Open(ctx, r)
 }

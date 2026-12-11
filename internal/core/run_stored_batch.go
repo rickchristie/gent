@@ -6,8 +6,8 @@ import "fmt"
 // Store it with the batch bytes if the database indexes batches by ID or event position.
 type BatchReceipt struct {
 	BatchId                  string
-	FirstEventSequenceNumber uint64
-	LastEventSequenceNumber  uint64
+	FirstEventSequenceNumber int
+	LastEventSequenceNumber  int
 }
 
 // Receipt returns the ID and event range of a complete batch, such as the one in Recorder.Save.

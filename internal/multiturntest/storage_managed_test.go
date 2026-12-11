@@ -22,7 +22,7 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 	}
 	type expected struct {
 		state    string
-		sequence uint64
+		sequence int
 		visits   int
 		recovery int
 	}

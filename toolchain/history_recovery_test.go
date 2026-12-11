@@ -121,8 +121,8 @@ func TestRecoveryObservesUnfinishedBatchWithoutRetry(t *testing.T) {
 			assert.Equal(t, test.expected, expected{fourth.Kind(), status, recoveries})
 			assert.Equal(t, original, resumed.Results[:3])
 			assert.Equal(t, gent.ToolRecoveryNotStarted, resumed.Results[4].Recovery().Status)
-			assert.Equal(t, int64(4), fresh.Stats().GetCounter(gent.SCToolCalls))
-			expectedErrors := int64(0)
+			assert.Equal(t, 4, fresh.Stats().GetCounter(gent.SCToolCalls))
+			expectedErrors := 0
 			if test.expected.kind == gent.ToolResponseRecoveryError {
 				expectedErrors = 1
 			}

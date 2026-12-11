@@ -156,7 +156,7 @@ func TestAgent_NativePrefixLimit(t *testing.T) {
 		key      gent.StatKey
 	}
 	type expected struct {
-		alpha, beta int64
+		alpha, beta int
 		iterations  int
 	}
 	type testCase struct {

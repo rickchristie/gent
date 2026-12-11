@@ -151,7 +151,7 @@ func TestProvidersContinueRepeatedRejectionsAfterRestore(t *testing.T) {
 				defer execCtx.Release()
 				assert.Len(t, requests, 2, "Restore must not repeat accepted model work")
 			}
-			assert.Equal(t, int64(2), execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
+			assert.Equal(t, 2, execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
 			value, result, err = runner.Continue(execCtx)
 			if !assert.NoError(t, err) || !assert.Len(t, requests, 3) {
 				return

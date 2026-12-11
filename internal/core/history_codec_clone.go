@@ -126,6 +126,17 @@ func (r *CodecRegistry) cloneStruct(
 ) (reflect.Value, bool, error) {
 	result := reflect.New(v.Type()).Elem()
 	for i, field := range fields {
+		if field.wireInt {
+			if field.typ.Kind() == reflect.Uint64 && v.Field(i).Int() < 0 {
+				return reflect.Value{}, false, nil
+			}
+			if field.typ.Kind() == reflect.Map {
+				if binding, ok := r.lookupType(field.typ); ok && binding.codec != nil {
+					// Only the portable path can apply the historical map codec.
+					return reflect.Value{}, false, nil
+				}
+			}
+		}
 		if field.runtime {
 			// The private dictionary is immutable for the complete batch's lifetime.
 			result.Addr().Interface().(*SaveBatch).texts = v.Interface().(SaveBatch).texts
@@ -212,10 +223,7 @@ func (r *CodecRegistry) cloneMap(
 	}
 	// Bound keys and values separately, as on the portable path. Checking after MakeMapWithSize
 	// would reject the result only after the oversized copy had already consumed memory.
-	if err := r.checkValueAllocation(v.Type().Key(), v.Len()); err != nil {
-		return reflect.Value{}, false, nil
-	}
-	if err := r.checkValueAllocation(v.Type().Elem(), v.Len()); err != nil {
+	if err := r.checkMapAllocation(v.Type(), v.Len()); err != nil {
 		return reflect.Value{}, false, nil
 	}
 	result := reflect.MakeMapWithSize(v.Type(), v.Len())

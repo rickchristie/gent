@@ -68,7 +68,7 @@ func TestProvidersIncompleteRetriesWithoutValidationOrTools(t *testing.T) {
 	}
 	type expected struct {
 		requests, validations, tools int
-		iterations                   int64
+		iterations                   int
 		value                        string
 		reason                       gent.TerminationReason
 	}
@@ -139,7 +139,7 @@ func TestProvidersIncompleteRetriesWithoutValidationOrTools(t *testing.T) {
 				savedTask, err := execCtx.Task()
 				assert.NoError(t, err)
 				assert.Equal(t, task, savedTask)
-				assert.Equal(t, int64(0), execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
+				assert.Equal(t, 0, execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
 				var completions []gent.ModelStatus
 				for _, event := range providerEvents(execCtx) {
 					if after, ok := event.(*gent.AfterModelCallEvent); ok {

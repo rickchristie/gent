@@ -21,7 +21,7 @@ type subscriberWorker struct {
 	delivery   SubscriberDelivery
 	ctx        context.Context
 	cancel     context.CancelFunc
-	accepted   func() uint64
+	accepted   func() int
 	stopOwner  func() bool
 	wake       chan struct{}
 	done       chan struct{}
@@ -38,7 +38,7 @@ type subscriberWorker struct {
 
 func newSubscriberWorker(
 	ctx context.Context, runId, attemptId string,
-	registration *SubscriberRegistration, accepted func() uint64,
+	registration *SubscriberRegistration, accepted func() int,
 ) (*subscriberWorker, error) {
 	config, err := subscriberConfig(registration)
 	if err != nil {

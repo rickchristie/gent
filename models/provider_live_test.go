@@ -199,7 +199,7 @@ func checkLiveOutputs(t *testing.T, model gent.Model, native bool) {
 		value       liveOutputValue
 		validations []liveOutputValue
 		native      []bool
-		rejected    int64
+		rejected    int
 		result      *gent.ExecutionResult
 	}
 	type testCase struct {
@@ -322,7 +322,7 @@ including a caption, a link, a description, or a completion message.`)
 				return
 			}
 			assert.Equal(t, 2, validations)
-			assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedTotal))
+			assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedTotal))
 			ref := tt.FileRef(execCtx.RunId(), "image/jpeg", values[0].Data)
 			want := &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),
 				TerminationReason: gent.TerminationSuccess,

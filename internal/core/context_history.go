@@ -12,7 +12,7 @@ import (
 
 type executionRun struct {
 	subscribers  []*subscriberWorker
-	historyOrder uint64
+	historyOrder int
 
 	mu                      sync.RWMutex
 	flushMu                 sync.Mutex
@@ -22,17 +22,17 @@ type executionRun struct {
 	codecs                  *CodecRegistry
 	id                      string
 	attempt                 string
-	allocation              uint64
+	allocation              int
 	working                 HistorySnapshot
 	pending                 []*RecordedEvent
 	pendingSizes            []int
 	pendingBytes            int
 	policy                  RecordingConfig
-	nextEventSequenceNumber uint64
-	liveEventSequenceNumber uint64
+	nextEventSequenceNumber int
+	liveEventSequenceNumber int
 	deferLive               bool
 	err                     error
-	errRevision             uint64
+	errRevision             int
 	root                    *ExecutionContext
 	components              map[string]CheckpointState
 	extensions              map[string]SavedCheckpointState
@@ -198,7 +198,7 @@ func (execCtx *ExecutionContext) NewHistoryEntry(input *HistoryEntry) (*HistoryE
 	iteration := execCtx.Iteration()
 	execCtx.run.mu.Lock()
 	defer execCtx.run.mu.Unlock()
-	if execCtx.run.allocation == math.MaxUint64 {
+	if execCtx.run.allocation == math.MaxInt {
 		return nil, errors.New("gent: history identity allocation exhausted")
 	}
 	execCtx.run.allocation++
@@ -245,6 +245,10 @@ func (execCtx *ExecutionContext) UpdateHistory(update HistoryUpdate) error {
 		execCtx.run.mu.Unlock()
 		return err
 	}
+	if execCtx.run.working.Revision == math.MaxInt {
+		execCtx.run.mu.Unlock()
+		return errors.New("gent: history revision exhausted")
+	}
 	if update.ExpectedDraftRevision != execCtx.draftRevision {
 		execCtx.run.mu.Unlock()
 		return ErrHistoryConflict
@@ -267,7 +271,7 @@ func (execCtx *ExecutionContext) UpdateHistory(update HistoryUpdate) error {
 		Revision: execCtx.run.working.Revision + 1, AppendedEntries: update.AppendedEntries,
 		Selections:  []ContextSelection{{execCtx.contextId, append([]EntryId(nil), update.Active...)}},
 		CustomState: cloneWire(update.CustomState), Reason: update.Reason}
-	if uint64(len(change.AppendedEntries)) > math.MaxUint64-execCtx.run.historyOrder {
+	if len(change.AppendedEntries) > math.MaxInt-execCtx.run.historyOrder {
 		execCtx.run.mu.Unlock()
 		return errors.New("gent: history order exhausted")
 	}
@@ -277,14 +281,14 @@ func (execCtx *ExecutionContext) UpdateHistory(update HistoryUpdate) error {
 			execCtx.run.mu.Unlock()
 			return ErrWrongRun
 		}
-		entry.Order = execCtx.run.historyOrder + uint64(i) + 1
+		entry.Order = execCtx.run.historyOrder + i + 1
 	}
 	if err := applyHistoryAt(&execCtx.run.working, change, execCtx.run.id, execCtx.run.historyOrder,
 		execCtx.run.view.replay.data.HistorySources); err != nil {
 		execCtx.run.mu.Unlock()
 		return err
 	}
-	execCtx.run.historyOrder += uint64(len(change.AppendedEntries))
+	execCtx.run.historyOrder += len(change.AppendedEntries)
 	execCtx.active = append([]EntryId(nil), update.Active...)
 	for _, state := range change.CustomState {
 		execCtx.state[state.Name] = cloneWire(state.Value)

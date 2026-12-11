@@ -142,7 +142,7 @@ func TestCheckpointModelChunksGrouped(t *testing.T) {
 					}
 				}
 				assert.Equal(t, test.expected, actual)
-				assert.Equal(t, uint64(len(store.view.Activity)), store.view.LastAppliedEventSequenceNumber)
+				assert.Equal(t, len(store.view.Activity), store.view.LastAppliedEventSequenceNumber)
 			},
 		)
 	}

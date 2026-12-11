@@ -25,7 +25,7 @@ func TestVertexAIImageContractOverridesMetadata(t *testing.T) {
 	type expected struct {
 		image    gent.BinaryContent
 		requests int
-		rejected int64
+		rejected int
 		reason   gent.TerminationReason
 		err      string
 	}

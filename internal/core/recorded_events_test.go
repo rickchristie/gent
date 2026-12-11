@@ -99,7 +99,7 @@ func TestConcurrentPublicationKeepsEverySavedEvent(t *testing.T) {
 			}
 			got := map[string]int{}
 			for i, event := range savedTestEvents(t, recorder) {
-				assert.Equal(t, uint64(i+1), event.EventSequenceNumber)
+				assert.Equal(t, i+1, event.EventSequenceNumber)
 				if common, ok := event.Payload.(*CommonEvent); ok {
 					data := common.Data.(map[string]int)
 					got[fmt.Sprintf("%d/%d", data["worker"], data["event"])]++
@@ -215,7 +215,7 @@ func TestStatsLimitsSaveOneSpecificEvent(t *testing.T) {
 			}
 			loop := &turnTestLoop{next: func(execCtx *ExecutionContext) (*AgentLoopResult, error) {
 				if test.input.prefix && execCtx.Iteration() == 1 {
-					execCtx.Stats().IncrCounter("test:usage:alpha", int64(test.input.stop-1))
+					execCtx.Stats().IncrCounter("test:usage:alpha", test.input.stop-1)
 				}
 				if test.input.gauge {
 					execCtx.Stats().IncrGauge(key, 1)

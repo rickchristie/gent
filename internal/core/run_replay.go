@@ -9,7 +9,7 @@ import (
 
 // A compact projection retains absolute order separately from its remaining entry count.
 func prepareBatchAt(
-	view RunView, batch *SaveBatch, digest string, entryOrder uint64,
+	view RunView, batch *SaveBatch, digest string, entryOrder int,
 	sources map[EntryId]historySource,
 ) (RunView, error) {
 	if batch == nil {
@@ -64,7 +64,7 @@ func prepareBatchAt(
 			); err != nil {
 				return RunView{}, err
 			}
-			entryOrder += uint64(len(recordedHistoryChange(event).AppendedEntries))
+			entryOrder += len(recordedHistoryChange(event).AppendedEntries)
 		}
 		next.LastAppliedEventSequenceNumber = event.EventSequenceNumber
 	}
@@ -89,17 +89,17 @@ func prepareBatchAt(
 }
 
 func applyHistory(history *HistorySnapshot, change HistoryChange, runId string) error {
-	return applyHistoryAt(history, change, runId, uint64(len(history.Entries)), nil)
+	return applyHistoryAt(history, change, runId, len(history.Entries), nil)
 }
 
 func applyHistoryAt(
-	history *HistorySnapshot, change HistoryChange, runId string, entryOrder uint64,
+	history *HistorySnapshot, change HistoryChange, runId string, entryOrder int,
 	sources map[EntryId]historySource,
 ) error {
-	if history.Revision == math.MaxUint64 {
+	if history.Revision == math.MaxInt {
 		return errors.New("gent: history revision exhausted")
 	}
-	if uint64(len(change.AppendedEntries)) > math.MaxUint64-entryOrder {
+	if entryOrder < 0 || len(change.AppendedEntries) > math.MaxInt-entryOrder {
 		return errors.New("gent: history order exhausted")
 	}
 	if change.PreviousRevision != history.Revision || change.Revision != history.Revision+1 {
@@ -119,7 +119,7 @@ func applyHistoryAt(
 		if entry.Id == "" || entry.RunId != runId || entry.ContextId == "" {
 			return errors.New("gent: invalid history entry identity")
 		}
-		if entry.Order != entryOrder+uint64(i)+1 || entry.CreatedAt.IsZero() {
+		if entry.Order != entryOrder+i+1 || entry.CreatedAt.IsZero() {
 			return errors.New("gent: invalid history entry order or timestamp")
 		}
 		if _, exists := entries[entry.Id]; exists {
@@ -209,6 +209,9 @@ func validateSelection(
 }
 
 func validateRuntime(previous, next RuntimeState) error {
+	if next.Allocation < 0 {
+		return errors.New("gent: negative runtime allocation")
+	}
 	seen := map[string]bool{}
 	oldById := map[string]ContextRuntime{}
 	for _, old := range previous.Contexts {
@@ -331,7 +334,7 @@ func ValidateBundle(bundle RunView, registries ...*CodecRegistry) error {
 		if event.RunId != bundle.RunId {
 			return ErrWrongRun
 		}
-		if event.EventSequenceNumber != uint64(i+1) {
+		if event.EventSequenceNumber != i+1 {
 			return ErrEventGap
 		}
 		if event.Type == "" || event.Ts.IsZero() ||
@@ -348,7 +351,7 @@ func ValidateBundle(bundle RunView, registries ...*CodecRegistry) error {
 			checkpointRevision = history.Revision
 		}
 	}
-	if bundle.LastAppliedEventSequenceNumber != uint64(len(bundle.Activity)) {
+	if bundle.LastAppliedEventSequenceNumber != len(bundle.Activity) {
 		return ErrEventGap
 	}
 	encoder := newValueEncoder(registryOrDefault(registries))
@@ -360,7 +363,7 @@ func ValidateBundle(bundle RunView, registries ...*CodecRegistry) error {
 		return errors.New("gent: history does not match recorded transitions")
 	}
 	if bundle.Checkpoint != nil {
-		if bundle.Checkpoint.EventSequenceNumber == 0 ||
+		if bundle.Checkpoint.EventSequenceNumber <= 0 || bundle.Checkpoint.Revision < 0 ||
 			bundle.Checkpoint.Revision != checkpointRevision {
 			return errors.New("gent: checkpoint revision differs from its committed cursor")
 		}

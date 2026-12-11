@@ -29,9 +29,9 @@ func TestHooksAndStatistics(t *testing.T) {
 	config.ToolChain = chain
 	runCheck(t, config, func(execCtx *gent.ExecutionContext) error {
 		total, turn := counters(execCtx)
-		assert.Equal(t, int64(1), total)
-		assert.Equal(t, int64(1), turn)
-		assert.Equal(t, int64(1), execCtx.Stats().GetCounter("app:checked_files"))
+		assert.Equal(t, 1, total)
+		assert.Equal(t, 1, turn)
+		assert.Equal(t, 1, execCtx.Stats().GetCounter("app:checked_files"))
 		plan, err := chain.PrepareCalls(execCtx, []*gent.ModelToolCallRequest{
 			toolCall("lookup_order", `{"id":" ABC "}`)})
 		if err != nil {
@@ -176,7 +176,7 @@ func TestDiscoveryAndScripts(t *testing.T) {
 			return err
 		}
 		assert.Equal(t, gent.ToolExecuted, record.Execution().Status)
-		assert.Equal(t, int64(2), execCtx.Stats().GetCounter(gent.SCToolCalls))
+		assert.Equal(t, 2, execCtx.Stats().GetCounter(gent.SCToolCalls))
 		return nil
 	})
 }

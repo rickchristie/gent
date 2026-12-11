@@ -124,8 +124,8 @@ func TestSummarization_Compact(t *testing.T) {
 		keptOriginals    int
 		pinnedCount      int
 		summaryContains  string
-		inputTokensStat  int64
-		outputTokensStat int64
+		inputTokensStat  int
+		outputTokensStat int
 	}
 
 	pinned1 := makePinnedIter("important finding")

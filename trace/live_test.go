@@ -234,11 +234,11 @@ func TestLiveSubscriptionLimits(t *testing.T) {
 				t.Fatal("slow subscriber did not stop")
 			}
 			assert.ErrorIs(t, slow.Err(), test.expected.err)
-			var numbers []uint64
+			var numbers []int
 			for range test.input.count {
 				numbers = append(numbers, receiveLive(t, fast.Events()).EventSequenceNumber)
 			}
-			assert.Equal(t, uint64(test.input.count), seq.Snapshot().LastEventSequenceNumber)
+			assert.Equal(t, test.input.count, seq.Snapshot().LastEventSequenceNumber)
 			assert.Equal(t, StitchStatusOK, ValidateStitch(0, seq.Snapshot().RecentEvents).Status)
 			assert.Equal(t, seq.Snapshot().RecentEvents[len(numbers)-1].EventSequenceNumber,
 				numbers[len(numbers)-1])

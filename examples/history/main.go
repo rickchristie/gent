@@ -21,9 +21,9 @@ import (
 
 type memoryStore struct {
 	mu               sync.Mutex
-	lease            uint64
+	owner            *writer
 	runId            string
-	cursor           uint64
+	cursor           int
 	batches          [][]byte
 	receipts         map[string][]byte
 	runStateSnapshot []byte
@@ -87,16 +87,16 @@ func (s *memoryStore) loadArchive() (*gent.RunView, error) {
 	return archive, nil
 }
 
-func (s *memoryStore) nextLease() uint64 {
+// This store can identify its current writer by address because both live in the same process.
+func (s *memoryStore) claimWriter() *writer {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.lease++
-	return s.lease
+	s.owner = &writer{store: s}
+	return s.owner
 }
 
 type writer struct {
 	store   *memoryStore
-	lease   uint64
 	stop    gent.ExecutionPhase
 	cancel  context.CancelFunc
 	stopped bool
@@ -115,7 +115,7 @@ func (w *writer) Save(ctx context.Context, batch *gent.SaveBatch,
 		return err
 	}
 	w.store.mu.Lock()
-	if w.lease != w.store.lease {
+	if w != w.store.owner {
 		w.store.mu.Unlock()
 		return errors.New("writer lease expired")
 	}
@@ -228,7 +228,8 @@ func demonstrate(out io.Writer, stop gent.ExecutionPhase) error {
 		codecs: gent.NewCodecRegistry(), receipts: make(map[string][]byte)}
 	worker, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	firstWriter := &writer{store: store, lease: store.nextLease(), stop: stop, cancel: cancel}
+	firstWriter := store.claimWriter()
+	firstWriter.stop, firstWriter.cancel = stop, cancel
 	toolCalls := 0
 	runner := executor.NewRunner(react.NewAgent(&demoModel{}), &gent.Config{
 		Recorder: firstWriter, Codecs: store.codecs, ToolChain: newTools(&toolCalls)})
@@ -248,7 +249,7 @@ func demonstrate(out io.Writer, stop gent.ExecutionPhase) error {
 	}
 	next := executor.NewRunner(react.NewAgent(&demoModel{answer: true}), &gent.Config{
 		Codecs: store.codecs, ToolChain: newTools(&toolCalls),
-		Recorder: &writer{store: store, lease: store.nextLease()}})
+		Recorder: store.claimWriter()})
 	restored, err := next.Restore(context.Background(), state)
 	if err != nil {
 		return err

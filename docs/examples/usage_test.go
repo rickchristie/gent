@@ -143,7 +143,7 @@ func TestRecorderSetupExamples(t *testing.T) {
 		{"RunStateSnapshots", input{func(model gent.Model, codecs *gent.CodecRegistry,
 			store ByteStore,
 		) *executor.Runner[string] {
-			interval := uint64(1)
+			interval := 1
 			// docs:start snapshot-runner
 			recorder := &BatchRecorder{Codecs: codecs, Store: store, Every: interval}
 			loop := react.NewAgent(model)
@@ -202,7 +202,7 @@ func TestToolChainSetupExamples(t *testing.T) {
 	}
 	type expected struct {
 		answer    string
-		toolCalls int64
+		toolCalls int
 	}
 	type testCase struct {
 		name     string
@@ -297,7 +297,7 @@ func TestToolChainSetupExamples(t *testing.T) {
 			assert.Equal(t, test.expected.answer, answer)
 			assert.NoError(t, checkOutputResult(result))
 			assert.Equal(t, test.expected.toolCalls, execCtx.Stats().GetCounter(gent.SCToolCalls))
-			assert.Equal(t, int64(0), execCtx.Stats().GetCounter(gent.SCToolCallsErrorTotal))
+			assert.Equal(t, 0, execCtx.Stats().GetCounter(gent.SCToolCallsErrorTotal))
 		})
 	}
 }
@@ -455,7 +455,7 @@ func TestCustomCompactionSetupExamples(t *testing.T) {
 		configure func(*gent.Config)
 	}
 	type expected struct {
-		compactions int64
+		compactions int
 		summaries   int
 	}
 	type testCase struct {

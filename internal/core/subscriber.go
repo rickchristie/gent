@@ -69,8 +69,8 @@ type SubscriberStop struct {
 	RunId                            string
 	AttemptId                        string
 	Reason                           SubscriberStopReason
-	LastDeliveredEventSequenceNumber uint64
-	LastAcceptedEventSequenceNumber  uint64
+	LastDeliveredEventSequenceNumber int
+	LastAcceptedEventSequenceNumber  int
 	Error                            error
 }
 

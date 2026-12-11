@@ -113,7 +113,7 @@ func TestNativeRefusalSaveRestoreAndFailures(t *testing.T) {
 				assert.Len(t, model.requests, 1)
 				assert.Equal(t, 0, validationCalls)
 				assert.Equal(t, 0, toolCalls)
-				assert.Equal(t, int64(0), execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
+				assert.Equal(t, 0, execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
 				assert.Empty(t, acceptedContent(observer.recorded()))
 				if test.expected.err != nil {
 					assert.Nil(t, result)

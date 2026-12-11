@@ -40,7 +40,7 @@ type Checkpoint struct {
 	SchemaVersion       int                 `json:"schemaVersion"`
 	RunId               string              `json:"runId"`
 	Revision            HistoryRevision     `json:"revision"`
-	EventSequenceNumber uint64              `json:"eventSequenceNumber"`
+	EventSequenceNumber int                 `json:"eventSequenceNumber" gent:"uint64"`
 	Phase               ExecutionPhase      `json:"phase"`
 	Contexts            []ContextCheckpoint `json:"contexts"`
 	Outcome             *SavedOutcome       `json:"outcome,omitempty"`

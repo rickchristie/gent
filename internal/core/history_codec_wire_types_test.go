@@ -39,7 +39,7 @@ func TestReleasedWireDeclarations(t *testing.T) {
 		for name, typ := range fields {
 			field, ok := binding.typ.FieldByName(name)
 			require.True(t, ok, "%s.%s", binding.typ, name)
-			assert.Equal(t, full(typ), codecs.declaredFieldType(field.Type),
+			assert.Equal(t, full(typ), codecs.declaredFieldType(storedFieldType(binding.typ, field)),
 				"%s.%s", binding.typ, name)
 		}
 	}

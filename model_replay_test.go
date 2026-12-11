@@ -352,7 +352,7 @@ func TestModelReplayKeepsStreamAndUsage(t *testing.T) {
 	}
 	type expected struct {
 		providerCalls int
-		totalTokens   int64
+		totalTokens   int
 	}
 	type testCase struct {
 		name     string

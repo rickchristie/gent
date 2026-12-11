@@ -113,10 +113,10 @@ func retentionPartBytes(part gent.ContentPart) (int, error) {
 	case *gent.BinaryContent:
 		return len(part.Data), nil
 	case *gent.AttachmentRef:
-		if part.SizeBytes < 0 || int64(int(part.SizeBytes)) != part.SizeBytes {
+		if part.SizeBytes < 0 {
 			return 0, fmt.Errorf("gent: invalid user attachment size %d", part.SizeBytes)
 		}
-		return int(part.SizeBytes), nil
+		return part.SizeBytes, nil
 	case gent.ImageURLContent:
 		return len(part.URL), nil
 	case *gent.ImageURLContent:

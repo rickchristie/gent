@@ -100,18 +100,18 @@ for (const scenario of [
   });
 }
 
-test('RunState shows only retained evidence and preserves uint64 order', () => {
+test('RunState shows only retained evidence and orders large event positions exactly', () => {
   const input = {RunId: 'run', History: {revision: 1, entries: [
     {id: 'old-input', Origin: 'user_input', Messages: [message('human', 'Old task')]},
   ]}, Evidence: [
-    event('18446744073709551614', 'model_call_finished', {Request: request('Retained'),
+    event('9223372036854775807', 'model_call_finished', {Request: request('Retained'),
       Response: response}, modelIds),
-    event('18446744073709551613', 'model_call_started', {Request: request('Retained')}, modelIds),
+    event('9223372036854775806', 'model_call_started', {Request: request('Retained')}, modelIds),
   ]};
   const data = readRunData({kind: 'state', json: JSON.stringify(input)});
   assert.deepEqual(data.chronology.map(row => ({kind: row.type, sequence: row.order,
     paths: row.events.map(item => item.path), response: row.after.source.payload.Response})),
-  [{kind: 'model-step', sequence: '18446744073709551613',
+  [{kind: 'model-step', sequence: '9223372036854775806',
     paths: ['/Evidence/1', '/Evidence/0'], response}]);
 });
 

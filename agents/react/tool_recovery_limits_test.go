@@ -20,8 +20,9 @@ func TestRecoveryErrorLimitsAfterWorkerReplacement(t *testing.T) {
 		max       float64
 	}
 	type expected struct {
-		checks, alpha, beta int64
-		matched             gent.StatKey
+		checks      int64
+		alpha, beta int
+		matched     gent.StatKey
 	}
 	type testCase struct {
 		name     string
@@ -138,7 +139,7 @@ func TestRecoveryErrorLimitsAfterWorkerReplacement(t *testing.T) {
 					restored.Stats().GetCounter(gent.SCToolRecoveryErrorFor+"alpha"))
 				assert.Equal(t, test.expected.beta,
 					restored.Stats().GetCounter(gent.SCToolRecoveryErrorFor+"beta"))
-				assert.Equal(t, int64(0), restored.Stats().GetCounter(gent.SCToolCallsErrorTotal))
+				assert.Equal(t, 0, restored.Stats().GetCounter(gent.SCToolCallsErrorTotal))
 			},
 		)
 	}

@@ -88,8 +88,8 @@ func DownloadFileWithProgress(url, destPath string) error {
 	}
 	defer f.Close()
 
-	totalBytes := resp.ContentLength
-	written := int64(0)
+	totalBytes := int(resp.ContentLength)
+	written := 0
 	buf := make([]byte, 32*1024)
 
 	for {
@@ -98,7 +98,7 @@ func DownloadFileWithProgress(url, destPath string) error {
 			if _, err := f.Write(buf[:n]); err != nil {
 				return fmt.Errorf("write failed: %w", err)
 			}
-			written += int64(n)
+			written += n
 			if totalBytes > 0 {
 				printProgress(written, totalBytes)
 			}
@@ -114,7 +114,7 @@ func DownloadFileWithProgress(url, destPath string) error {
 	return nil
 }
 
-func printProgress(current, total int64) {
+func printProgress(current, total int) {
 	pct := float64(current) / float64(total)
 	barWidth := 32
 	filled := int(pct * float64(barWidth))

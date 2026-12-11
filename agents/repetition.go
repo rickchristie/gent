@@ -284,7 +284,7 @@ func simHash(data []byte) uint64 {
 		gram := joinWords(words[i : i+5])
 		h := fnvHash(gram)
 		for bit := range 64 {
-			if h&(1<<uint(bit)) != 0 {
+			if h&(1<<bit) != 0 {
 				counters[bit]++
 			} else {
 				counters[bit]--
@@ -296,7 +296,7 @@ func simHash(data []byte) uint64 {
 	var fingerprint uint64
 	for bit := range 64 {
 		if counters[bit] > 0 {
-			fingerprint |= 1 << uint(bit)
+			fingerprint |= 1 << bit
 		}
 	}
 	return fingerprint

@@ -34,7 +34,7 @@ func configuration() []*gent.Config {
 	return []*gent.Config{unlimited, standard, oneRule, runLimit}
 }
 
-func counters(execCtx *gent.ExecutionContext) (int64, int64) {
+func counters(execCtx *gent.ExecutionContext) (int, int) {
 	// docs:start stats-read
 	stats := execCtx.Stats()
 	total := stats.GetCounter(gent.SCIterations)

@@ -20,7 +20,7 @@ func TestAgent_ResponseGuardRecovery(t *testing.T) {
 		tool bool
 	}
 	type expected struct {
-		loops     int64
+		loops     int
 		gauges    []float64
 		toolCalls int
 	}

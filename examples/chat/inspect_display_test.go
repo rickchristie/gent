@@ -144,7 +144,7 @@ func TestRunViewDisplayFromSavedBatches(t *testing.T) {
 			execCtx, err := runner.NewExecutionContext(context.Background(), "inspector")
 			require.NoError(t, err)
 			defer execCtx.Release()
-			*writer = *store.claim(execCtx.RunId())
+			writer.claim(execCtx.RunId())
 			_, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart(tc.prompt),
 				gent.PDFPart([]byte("first PDF")), gent.PDFPart([]byte("second PDF"))))
 			require.NoError(t, err)

@@ -133,7 +133,7 @@ func TestNativeAgent_RequestAndToolHistory(t *testing.T) {
 		assert.Equal(t, wantOptions, gent.NewModelCallRequest(nil, options...).Options)
 	}
 	assert.Equal(t, []map[string]any{{"id": json.Number("7")}, {"id": json.Number("8")}}, inputs)
-	assert.Equal(t, int64(2), execCtx.Stats().GetCounter(gent.SCToolCalls))
+	assert.Equal(t, 2, execCtx.Stats().GetCounter(gent.SCToolCalls))
 	assert.NoError(t, gent.ValidateBundle(*recorder.view, execCtx.Codecs()))
 }
 
@@ -141,7 +141,7 @@ func TestNativeAgent_RetryInvalidCalls(t *testing.T) {
 	type input struct{ choice *gent.ContentChoice }
 	type expected struct {
 		feedback    string
-		parseErrors int64
+		parseErrors int
 	}
 	type testCase struct {
 		name     string
@@ -207,7 +207,7 @@ Expected input schema:
 				assert.True(t, present)
 				assert.Equal(t, gent.ToolInvalidArguments, status)
 				assert.Equal(t, test.expected.feedback, gent.ContentTextData(reply.Parts()))
-				assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCToolCallsInvalidArgumentsTotal))
+				assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCToolCallsInvalidArgumentsTotal))
 				return
 			}
 			wantMessages := []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeHuman, "Read.")}
@@ -269,9 +269,9 @@ func TestNativeAgent_JSONValidation(t *testing.T) {
 		gent.TextParts(gent.ChatMessageTypeHuman, "Check the status."),
 	}, thirdRequest[len(thirdRequest)-2:])
 	assert.Equal(t, []nativeAnswer{{"pending"}, {"done"}}, values)
-	assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCOutputLocalRejectedTotal))
-	assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedBy+"status"))
-	assert.Equal(t, int64(2), execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
+	assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCOutputLocalRejectedTotal))
+	assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedBy+"status"))
+	assert.Equal(t, 2, execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
 	assert.Equal(t, float64(0), execCtx.Stats().GetGauge(gent.SGOutputLocalRejectedConsecutive))
 	assert.Equal(t, float64(0), execCtx.Stats().GetGauge(gent.SGOutputCustomRejectedConsecutive))
 	assert.Equal(t, float64(0), execCtx.Stats().GetGauge(gent.SGOutputRejectedConsecutive))
@@ -283,7 +283,7 @@ func TestNativeAgent_FinalOnlySizeAndRepetition(t *testing.T) {
 		max           int
 		repetition    bool
 	}
-	type expected struct{ loops int64 }
+	type expected struct{ loops int }
 	type testCase struct {
 		name     string
 		input    input

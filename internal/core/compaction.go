@@ -17,7 +17,7 @@ package gent
 // # Implementing Custom Triggers
 //
 //	type TokenBudgetTrigger struct {
-//	    maxTokens int64
+//	    maxTokens int
 //	}
 //
 //	func (t *TokenBudgetTrigger) ShouldCompact(
@@ -82,7 +82,7 @@ type CompactionStrategy interface {
 
 // CompactionInput is a borrowed read-only view of exactly the entries selected for this decision.
 type CompactionInput struct {
-	Revision uint64
+	Revision int
 	Entries  []*HistoryEntry
 	// Required groups must remain selected until the next main model call consumes them.
 	// UpdateHistory preserves them even when a custom strategy omits them from its proposal.

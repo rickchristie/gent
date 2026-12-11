@@ -33,8 +33,8 @@ type SubscribeConfig struct {
 // OverflowInfo describes a bounded subscriber overflow.
 type OverflowInfo struct {
 	Policy                     OverflowPolicy
-	DroppedEventSequenceNumber uint64
-	NewEventSequenceNumber     uint64
+	DroppedEventSequenceNumber int
+	NewEventSequenceNumber     int
 	SubscriberClosed           bool
 }
 
@@ -81,16 +81,15 @@ func (s *Sequencer) SubscribeWithLimits(cfg gent.DeliveryConfig) (*Subscription,
 		cfg.Timeout = 30 * time.Second
 	}
 	queue := buffer.NewDelivery[*Event](cfg.MaxEvents, cfg.MaxBytes, cfg.Timeout)
+	sub := &liveSubscriber{delivery: queue}
 	s.mu.Lock()
-	s.nextLiveSubscriber++
-	id := s.nextLiveSubscriber
 	if s.closed {
 		queue.Close()
 	} else {
-		s.liveSubscribers[id] = &liveSubscriber{id: id, delivery: queue}
+		s.liveSubscribers[sub] = struct{}{}
 	}
 	s.mu.Unlock()
-	remove := func() { s.mu.Lock(); delete(s.liveSubscribers, id); s.mu.Unlock() }
+	remove := func() { s.mu.Lock(); delete(s.liveSubscribers, sub); s.mu.Unlock() }
 	go func() { <-queue.Done(); remove() }()
 	return &Subscription{queue: queue, close: func() {
 		remove()
@@ -112,10 +111,7 @@ func (s *Sequencer) SubscribeWithConfig(cfg SubscribeConfig) (<-chan *Event, fun
 		return ch, func() {}
 	}
 
-	s.nextLiveSubscriber++
-	id := s.nextLiveSubscriber
 	sub := &liveSubscriber{
-		id:         id,
 		policy:     cfg.OverflowPolicy,
 		onOverflow: cfg.OnOverflow,
 	}
@@ -134,11 +130,11 @@ func (s *Sequencer) SubscribeWithConfig(cfg SubscribeConfig) (<-chan *Event, fun
 		cfg.BufferSize = 4096
 	}
 	sub.bounded = make(chan *Event, cfg.BufferSize)
-	s.liveSubscribers[id] = sub
+	s.liveSubscribers[sub] = struct{}{}
 
 	unsubscribe := func() {
 		s.mu.Lock()
-		delete(s.liveSubscribers, id)
+		delete(s.liveSubscribers, sub)
 		s.mu.Unlock()
 		// Close removes the map entry, but the consumer still owns its unsubscribe handle.
 		sub.discard()

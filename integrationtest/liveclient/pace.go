@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,9 +15,12 @@ import (
 	"time"
 )
 
-type tokenCost struct{ input, output int64 }
+type tokenCost struct {
+	input  int
+	output int
+}
 
-func (c tokenCost) units(dimension string) int64 {
+func (c tokenCost) units(dimension string) int {
 	switch dimension {
 	case "requests":
 		return 1
@@ -25,18 +29,22 @@ func (c tokenCost) units(dimension string) int64 {
 	case "output":
 		return c.output
 	default:
+		if c.output > 0 && c.input > math.MaxInt-c.output {
+			return math.MaxInt
+		}
 		return c.input + c.output
 	}
 }
 
 type allowance struct {
-	Remaining int64
+	Remaining int
 	Reset     time.Time
 }
 
 type charge struct {
-	At            time.Time
-	Input, Output int64
+	At     time.Time
+	Input  int
+	Output int
 }
 
 // The gate runs one process per provider at a time. Keep its last admission and remaining quotas
@@ -44,8 +52,8 @@ type charge struct {
 type schedule struct {
 	Last        time.Time
 	RetryAfter  time.Time
-	HeaderRPM   int64
-	TokenLimits map[string]int64
+	HeaderRPM   int
+	TokenLimits map[string]int
 	Windows     map[string]allowance
 	Charges     []charge
 }
@@ -53,7 +61,7 @@ type schedule struct {
 type pacer struct {
 	mu       sync.Mutex
 	schedule schedule
-	rpm, tpm int64
+	rpm, tpm int
 	path     string
 }
 
@@ -94,7 +102,7 @@ func sharedPacer(provider, dir string) (*pacer, error) {
 	return p, nil
 }
 
-func rateSetting(key string, fallback int64) (int64, error) {
+func rateSetting(key string, fallback int) (int, error) {
 	value := os.Getenv(key)
 	if value == "" {
 		return fallback, nil
@@ -103,7 +111,7 @@ func rateSetting(key string, fallback int64) (int64, error) {
 	if err != nil || n <= 0 {
 		return 0, fmt.Errorf("%s must be a positive integer", key)
 	}
-	return n, nil
+	return int(n), nil
 }
 
 func (p *pacer) save() error {
@@ -159,7 +167,7 @@ func (p *pacer) admit(now time.Time, cost tokenCost) (time.Time, error) {
 	if s.HeaderRPM > 0 {
 		rpm = min(rpm, s.HeaderRPM)
 	}
-	gap := time.Duration((int64(time.Minute) + rpm - 1) / rpm)
+	gap := (time.Minute-1)/time.Duration(rpm) + 1
 	until := later(s.Last.Add(gap), s.RetryAfter)
 	for name, window := range s.Windows {
 		if !now.Before(window.Reset) {
@@ -201,14 +209,14 @@ func (p *pacer) admit(now time.Time, cost tokenCost) (time.Time, error) {
 	return time.Time{}, p.save()
 }
 
-func lowerLimit(a, b int64) int64 {
+func lowerLimit(a, b int) int {
 	if a == 0 || b > 0 && b < a {
 		return b
 	}
 	return a
 }
 
-func (s *schedule) tokenReset(name string, room int64) time.Time {
+func (s *schedule) tokenReset(name string, room int) time.Time {
 	for i := len(s.Charges) - 1; i >= 0; i-- {
 		c := s.Charges[i]
 		room -= (tokenCost{c.Input, c.Output}).units(name)
@@ -253,15 +261,15 @@ func (p *pacer) update(now time.Time, status int, headers http.Header) {
 		limit, err := strconv.ParseInt(headers.Get(fmt.Sprintf(h.pattern, "limit")), 10, 32)
 		if err == nil && limit > 0 {
 			if h.name == "requests" {
-				s.HeaderRPM = lowerLimit(s.HeaderRPM, limit)
+				s.HeaderRPM = lowerLimit(s.HeaderRPM, int(limit))
 			} else {
 				if s.TokenLimits == nil {
-					s.TokenLimits = map[string]int64{}
+					s.TokenLimits = map[string]int{}
 				}
-				s.TokenLimits[h.name] = lowerLimit(s.TokenLimits[h.name], limit)
+				s.TokenLimits[h.name] = lowerLimit(s.TokenLimits[h.name], int(limit))
 			}
 		}
-		n, err := strconv.ParseInt(headers.Get(fmt.Sprintf(h.pattern, "remaining")), 10, 64)
+		n, err := strconv.Atoi(headers.Get(fmt.Sprintf(h.pattern, "remaining")))
 		if err != nil || n < 0 {
 			continue
 		}
@@ -281,7 +289,7 @@ func (p *pacer) update(now time.Time, status int, headers http.Header) {
 	}
 }
 
-func allowanceReset(now time.Time, value string, old allowance, remaining int64) time.Time {
+func allowanceReset(now time.Time, value string, old allowance, remaining int) time.Time {
 	if value == "" {
 		// xAI can report remaining tokens without a reset. Keep a conservative minute window.
 		// An unchanged report must not extend that window on every successful response.

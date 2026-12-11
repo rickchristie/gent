@@ -17,7 +17,7 @@ type AttachmentRef struct {
 	RunId     string `json:"runId"`
 	Id        string `json:"id"`
 	MIMEType  string `json:"mimeType"`
-	SizeBytes int64  `json:"sizeBytes"`
+	SizeBytes int    `json:"sizeBytes" gent:"int64"`
 }
 
 func (*AttachmentRef) isContentPart() {}
@@ -42,7 +42,7 @@ func (ref *AttachmentRef) validate(runId string) error {
 	if !validContentID(ref.Id) {
 		return fmt.Errorf("gent: invalid attachment ID %q", ref.Id)
 	}
-	if ref.SizeBytes < 0 || ref.SizeBytes == math.MaxInt64 {
+	if ref.SizeBytes < 0 || ref.SizeBytes == math.MaxInt {
 		return fmt.Errorf("gent: invalid attachment size %d", ref.SizeBytes)
 	}
 	return nil
@@ -60,11 +60,11 @@ func (ref *AttachmentRef) read(ctx context.Context, store AttachmentStore) ([]by
 		return nil, fmt.Errorf("gent: open attachment %q in run %q: %w", ref.Id, ref.RunId, err)
 	}
 	// Read one extra byte to detect a longer object. Do not allocate from the saved length.
-	data, readErr := io.ReadAll(io.LimitReader(src, ref.SizeBytes+1))
+	data, readErr := io.ReadAll(io.LimitReader(src, int64(ref.SizeBytes)+1))
 	if err := errors.Join(readErr, src.Close()); err != nil {
 		return nil, fmt.Errorf("gent: read attachment %q: %w", ref.Id, err)
 	}
-	if int64(len(data)) != ref.SizeBytes || fileID(data) != ref.Id {
+	if len(data) != ref.SizeBytes || fileID(data) != ref.Id {
 		return nil, fmt.Errorf("gent: attachment %q failed its size or digest check", ref.Id)
 	}
 	return data, nil
@@ -82,13 +82,13 @@ type attachmentPass struct {
 	written        map[string]bool
 	read           map[string][]byte
 	known          map[string]*AttachmentRef
-	lengths        map[int64]bool
+	lengths        map[int]bool
 }
 
 func (p *attachmentPass) remember(ref *AttachmentRef) {
 	if p.known == nil {
 		p.known = make(map[string]*AttachmentRef)
-		p.lengths = make(map[int64]bool)
+		p.lengths = make(map[int]bool)
 	}
 	// A Hook can edit the descriptor it receives. Keep a value with the sizes that this
 	// operation actually verified so a later comparison cannot read back a Hook mutation.
@@ -110,7 +110,7 @@ func (p *attachmentPass) put(file BinaryContent) (*AttachmentRef, error) {
 		return nil, errors.New("gent: file bytes require Config.AttachmentStore")
 	}
 	ref := &AttachmentRef{RunId: p.runId, Id: fileID(file.Data),
-		MIMEType: file.MIMEType, SizeBytes: int64(len(file.Data))}
+		MIMEType: file.MIMEType, SizeBytes: len(file.Data)}
 	if p.written[ref.Id] {
 		return ref, nil
 	}
@@ -131,7 +131,7 @@ func (p *attachmentPass) open(ref *AttachmentRef) ([]byte, error) {
 		return nil, err
 	}
 	if data, ok := p.read[ref.Id]; ok {
-		if int64(len(data)) != ref.SizeBytes {
+		if len(data) != ref.SizeBytes {
 			return nil, fmt.Errorf("gent: conflicting sizes for attachment %q", ref.Id)
 		}
 		return data, nil

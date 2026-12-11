@@ -7,16 +7,19 @@ var ErrReplayUnavailable = gent.ErrReplayUnavailable
 
 // CanStitch reports whether the first buffered event could stitch to a snapshot.
 func CanStitch(
-	snapshotLastEventSequenceNumber uint64,
-	firstBufferedEventSequenceNumber uint64,
+	snapshotLastEventSequenceNumber int,
+	firstBufferedEventSequenceNumber int,
 ) bool {
-	return firstBufferedEventSequenceNumber <= snapshotLastEventSequenceNumber+1
+	return snapshotLastEventSequenceNumber >= 0 && firstBufferedEventSequenceNumber > 0 &&
+		firstBufferedEventSequenceNumber-1 <= snapshotLastEventSequenceNumber
 }
 
 // StitchStatus describes whether buffered events can be applied to a snapshot.
 type StitchStatus string
 
 const (
+	// StitchStatusInvalid means the saved cursor is negative or an event position is nonpositive.
+	StitchStatusInvalid StitchStatus = "invalid"
 	// StitchStatusOK means buffered events can follow the saved cursor without a gap.
 	StitchStatusOK StitchStatus = "ok"
 	// StitchStatusGap means an event is missing between the saved cursor and buffered events.
@@ -31,33 +34,40 @@ const (
 // MissingBeforeEventSequenceNumber.
 type StitchResult struct {
 	Status                           StitchStatus `json:"status"`
-	SnapshotLastEventSequenceNumber  uint64       `json:"snapshotLastEventSequenceNumber"`
-	FirstBufferedEventSequenceNumber uint64       `json:"firstBufferedEventSequenceNumber,omitempty"`
-	MissingAfterEventSequenceNumber  uint64       `json:"missingAfterEventSequenceNumber,omitempty"`
-	MissingBeforeEventSequenceNumber uint64       `json:"missingBeforeEventSequenceNumber,omitempty"`
+	SnapshotLastEventSequenceNumber  int          `json:"snapshotLastEventSequenceNumber"`
+	FirstBufferedEventSequenceNumber int          `json:"firstBufferedEventSequenceNumber,omitempty"`
+	MissingAfterEventSequenceNumber  int          `json:"missingAfterEventSequenceNumber,omitempty"`
+	MissingBeforeEventSequenceNumber int          `json:"missingBeforeEventSequenceNumber,omitempty"`
 }
 
 // ValidateStitch validates that events are sorted, contiguous, and can apply to a snapshot.
-func ValidateStitch(snapshotLastEventSequenceNumber uint64, events []*Event) StitchResult {
+func ValidateStitch(snapshotLastEventSequenceNumber int, events []*Event) StitchResult {
 	result := StitchResult{
 		Status:                          StitchStatusOK,
 		SnapshotLastEventSequenceNumber: snapshotLastEventSequenceNumber,
 	}
-	if len(events) == 0 {
+	if snapshotLastEventSequenceNumber < 0 {
+		result.Status = StitchStatusInvalid
 		return result
 	}
-	result.FirstBufferedEventSequenceNumber = events[0].EventSequenceNumber
 
-	var previous uint64
-	for i, event := range events {
+	var previous int
+	for _, event := range events {
 		if event == nil {
 			continue
 		}
-		if i > 0 && event.EventSequenceNumber <= previous {
+		if previous == 0 {
+			result.FirstBufferedEventSequenceNumber = event.EventSequenceNumber
+		}
+		if event.EventSequenceNumber <= 0 {
+			result.Status = StitchStatusInvalid
+			return result
+		}
+		if event.EventSequenceNumber <= previous {
 			result.Status = StitchStatusUnsorted
 			return result
 		}
-		if i > 0 && event.EventSequenceNumber != previous+1 {
+		if previous > 0 && event.EventSequenceNumber-1 != previous {
 			result.Status = StitchStatusGap
 			result.MissingAfterEventSequenceNumber = previous
 			result.MissingBeforeEventSequenceNumber = event.EventSequenceNumber
@@ -70,7 +80,7 @@ func ValidateStitch(snapshotLastEventSequenceNumber uint64, events []*Event) Sti
 		if event == nil || event.EventSequenceNumber <= snapshotLastEventSequenceNumber {
 			continue
 		}
-		if event.EventSequenceNumber != snapshotLastEventSequenceNumber+1 {
+		if event.EventSequenceNumber-1 != snapshotLastEventSequenceNumber {
 			result.Status = StitchStatusGap
 			result.MissingAfterEventSequenceNumber = snapshotLastEventSequenceNumber
 			result.MissingBeforeEventSequenceNumber = event.EventSequenceNumber

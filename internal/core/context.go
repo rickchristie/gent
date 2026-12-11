@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"sync"
 	"time"
@@ -41,7 +42,7 @@ type ExecutionContext struct {
 	run                *executionRun
 	savedTask          EncodedValue
 	active             []EntryId
-	draftRevision      uint64
+	draftRevision      int
 	state              map[string]EncodedValue
 	phase              ExecutionPhase
 	completedIteration int
@@ -71,8 +72,8 @@ type ExecutionContext struct {
 	contextId string
 
 	// Per-context call sequences for generated model/tool call IDs.
-	nextModelCallSeq uint64
-	nextToolCallSeq  uint64
+	nextModelCallSeq int
+	nextToolCallSeq  int
 	modelReplay      modelReplay
 
 	// Current position (auto-tracked)
@@ -509,12 +510,12 @@ func (execCtx *ExecutionContext) updateStatsForEvent(event Event) {
 
 	// Increment AFTER events (for recording)
 	case *AfterModelCallEvent:
-		totalTokens := int64(e.InputTokens) + int64(e.OutputTokens)
+		totalTokens := e.InputTokens + e.OutputTokens
 		execCtx.stats.incrCounterDirect(
-			SCInputTokens, int64(e.InputTokens),
+			SCInputTokens, e.InputTokens,
 		)
 		execCtx.stats.incrCounterDirect(
-			SCOutputTokens, int64(e.OutputTokens),
+			SCOutputTokens, e.OutputTokens,
 		)
 		execCtx.stats.incrCounterDirect(
 			SCTotalTokens, totalTokens,
@@ -522,11 +523,11 @@ func (execCtx *ExecutionContext) updateStatsForEvent(event Event) {
 		if e.Model != "" {
 			execCtx.stats.incrCounterDirect(
 				SCInputTokensFor+StatKey(e.Model),
-				int64(e.InputTokens),
+				e.InputTokens,
 			)
 			execCtx.stats.incrCounterDirect(
 				SCOutputTokensFor+StatKey(e.Model),
-				int64(e.OutputTokens),
+				e.OutputTokens,
 			)
 			execCtx.stats.incrCounterDirect(
 				SCTotalTokensFor+StatKey(e.Model),
@@ -704,8 +705,8 @@ func (execCtx *ExecutionContext) nextToolCallId() (string, error) {
 
 // The caller holds mu. Allocation must never wrap, because accepted identities remain valid
 // after their source records leave the compact execution state.
-func (execCtx *ExecutionContext) allocateCallId(kind string, sequence *uint64) (string, error) {
-	if *sequence == ^uint64(0) {
+func (execCtx *ExecutionContext) allocateCallId(kind string, sequence *int) (string, error) {
+	if *sequence == math.MaxInt {
 		return "", fmt.Errorf("gent: %s call sequence exhausted: run=%s turn=%s context=%s",
 			kind, execCtx.run.id, execCtx.turnId, execCtx.contextId)
 	}

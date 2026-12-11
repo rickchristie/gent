@@ -124,7 +124,7 @@ func (execCtx *ExecutionContext) startDelivery(attempt *executionAttempt) error 
 	execCtx.run.mu.Unlock()
 	for _, registration := range execCtx.config.Subscribers {
 		worker, err := newSubscriberWorker(attempt.deliveryCtx, execCtx.RunId(), attemptId,
-			registration, func() uint64 {
+			registration, func() int {
 				execCtx.run.mu.RLock()
 				defer execCtx.run.mu.RUnlock()
 				return execCtx.run.view.LastAppliedEventSequenceNumber

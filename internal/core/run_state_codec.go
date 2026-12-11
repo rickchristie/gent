@@ -71,6 +71,9 @@ func (state *RunState) validate() *RunStateLoadResult {
 	if data.RunId == "" {
 		return invalid("gent: saved run ID is empty")
 	}
+	if data.EventSequenceNumber < 0 || data.History.Revision < 0 || data.HistoryOrder < 0 {
+		return invalid("gent: negative saved event or history position")
+	}
 	if (data.EventSequenceNumber == 0) != (data.LastBatchId == "") {
 		return invalid("gent: saved event cursor and latest receipt disagree")
 	}
@@ -87,7 +90,7 @@ func (state *RunState) validate() *RunStateLoadResult {
 		return invalid("gent: saved latest receipt is not a batch digest")
 	}
 	entries := make(map[EntryId]*HistoryEntry, len(data.History.Entries))
-	var order uint64
+	var order int
 	for _, entry := range data.History.Entries {
 		if entry == nil || entry.Id == "" || entry.RunId != data.RunId || entry.ContextId == "" ||
 			entry.CreatedAt.IsZero() || entry.Order <= order || entry.Order > data.HistoryOrder {
@@ -103,7 +106,8 @@ func (state *RunState) validate() *RunStateLoadResult {
 	}
 	var revision HistoryRevision
 	for _, change := range data.History.Changes {
-		if change.Revision < revision || change.Revision > data.History.Revision {
+		if change.PreviousRevision < 0 || change.Revision < revision ||
+			change.Revision > data.History.Revision {
 			return invalid("gent: invalid retained selection revision")
 		}
 		revision = change.Revision
@@ -116,7 +120,7 @@ func (state *RunState) validate() *RunStateLoadResult {
 	if err := validateRuntime(RuntimeState{}, data.Runtime); err != nil {
 		return invalid(err.Error())
 	}
-	var sequence uint64
+	var sequence int
 	for _, event := range data.Evidence {
 		if event == nil || event.RunId != data.RunId || event.EventSequenceNumber <= sequence ||
 			event.EventSequenceNumber > data.EventSequenceNumber || event.Type == "" || event.Ts.IsZero() {
@@ -134,7 +138,7 @@ func (state *RunState) validate() *RunStateLoadResult {
 	if !reflect.DeepEqual(data.LastOutcome, checkpoint.LastOutcome) {
 		return invalid("gent: saved last completed result differs from its checkpoint")
 	}
-	if checkpoint.EventSequenceNumber == 0 ||
+	if checkpoint.EventSequenceNumber <= 0 || checkpoint.Revision < 0 ||
 		checkpoint.EventSequenceNumber > data.EventSequenceNumber ||
 		checkpoint.Revision > data.History.Revision {
 		return invalid("gent: checkpoint is outside the accepted state")

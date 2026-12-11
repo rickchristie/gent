@@ -56,8 +56,8 @@ func TestRestoredCallSequenceExhaustion(t *testing.T) {
 			runId, saved := recordedStateFixture(t, 1, codecs, nil)
 			var batch SaveBatch
 			assert.NoError(t, codecs.Unmarshal(saved[0], &batch))
-			batch.Runtime.Contexts[0].NextModelCall = math.MaxUint64
-			batch.Runtime.Contexts[0].NextToolCall = math.MaxUint64
+			batch.Runtime.Contexts[0].NextModelCall = math.MaxInt
+			batch.Runtime.Contexts[0].NextToolCall = math.MaxInt
 			batch.Checkpoint.Contexts[0].Runtime = batch.Runtime.Contexts[0]
 			var err error
 			batch.BatchId, err = BatchDigest(&batch, codecs)
@@ -93,8 +93,8 @@ func TestRestoredCallSequenceExhaustion(t *testing.T) {
 			var accepted SaveBatch
 			assert.NoError(t, codecs.Unmarshal(recorder.batches[0], &accepted))
 			assert.Equal(t, PhaseIterationReady, accepted.Checkpoint.Phase)
-			assert.Equal(t, uint64(math.MaxUint64), accepted.Runtime.Contexts[0].NextModelCall)
-			assert.Equal(t, uint64(math.MaxUint64), accepted.Runtime.Contexts[0].NextToolCall)
+			assert.Equal(t, math.MaxInt, accepted.Runtime.Contexts[0].NextModelCall)
+			assert.Equal(t, math.MaxInt, accepted.Runtime.Contexts[0].NextToolCall)
 		})
 	}
 }

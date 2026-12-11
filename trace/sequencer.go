@@ -21,7 +21,7 @@ type Sequencer struct {
 	cfg              config
 
 	closed                  bool
-	nextEventSequenceNumber uint64
+	nextEventSequenceNumber int
 
 	snapshot Snapshot
 
@@ -34,8 +34,7 @@ type Sequencer struct {
 	toolById       map[string]*ToolCall
 	iterationByKey map[string]*Iteration
 
-	liveSubscribers    map[uint64]*liveSubscriber
-	nextLiveSubscriber uint64
+	liveSubscribers map[*liveSubscriber]struct{}
 }
 
 // NewSequencer creates one conversation view. Empty runId binds the first observed event. This
@@ -58,7 +57,7 @@ func NewSequencer(runId string, cfg Config) (*Sequencer, error) {
 		modelById:       make(map[string]*ModelCall),
 		toolById:        make(map[string]*ToolCall),
 		iterationByKey:  make(map[string]*Iteration),
-		liveSubscribers: make(map[uint64]*liveSubscriber),
+		liveSubscribers: make(map[*liveSubscriber]struct{}),
 	}
 	return seq, nil
 }
@@ -102,10 +101,13 @@ func (s *Sequencer) Snapshot() *Snapshot {
 }
 
 // EventsAfter returns replay events after lastEventSequenceNumber from the contiguous recent
-// buffer.
-func (s *Sequencer) EventsAfter(lastEventSequenceNumber uint64) ([]*Event, error) {
+// buffer. A negative cursor is outside the replay range.
+func (s *Sequencer) EventsAfter(lastEventSequenceNumber int) ([]*Event, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if lastEventSequenceNumber < 0 {
+		return nil, ErrReplayUnavailable
+	}
 	if lastEventSequenceNumber == s.snapshot.LastEventSequenceNumber {
 		return []*Event{}, nil
 	}
@@ -113,7 +115,7 @@ func (s *Sequencer) EventsAfter(lastEventSequenceNumber uint64) ([]*Event, error
 		return nil, ErrReplayUnavailable
 	}
 	first := s.recentEvents[0].EventSequenceNumber
-	if lastEventSequenceNumber+1 < first {
+	if lastEventSequenceNumber < first-1 {
 		return nil, ErrReplayUnavailable
 	}
 	result := make([]*Event, 0)
@@ -143,10 +145,10 @@ func (s *Sequencer) Close() {
 	}
 	s.closed = true
 	subs := s.liveSubscribers
-	s.liveSubscribers = make(map[uint64]*liveSubscriber)
+	s.liveSubscribers = nil
 	s.mu.Unlock()
 
-	for _, sub := range subs {
+	for sub := range subs {
 		sub.close()
 	}
 }
@@ -217,16 +219,15 @@ func appendCapped(events []*Event, event *Event, max int) []*Event {
 }
 
 func (s *Sequencer) sendLive(event *Event) {
-	for id, sub := range s.liveSubscribers {
+	for sub := range s.liveSubscribers {
 		if sub.send(cloneEvent(event)) {
 			continue
 		}
-		delete(s.liveSubscribers, id)
+		delete(s.liveSubscribers, sub)
 	}
 }
 
 type liveSubscriber struct {
-	id       uint64
 	delivery *buffer.Delivery[*Event]
 
 	bounded    chan *Event
@@ -336,7 +337,7 @@ func (s *liveSubscriber) discard() {
 	}
 }
 
-func eventSequenceNumber(event *Event) uint64 {
+func eventSequenceNumber(event *Event) int {
 	if event == nil {
 		return 0
 	}

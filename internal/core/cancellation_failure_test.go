@@ -131,7 +131,7 @@ func TestSubscriberTimeoutPreservesJoinedCallbackFailure(t *testing.T) {
 			var returned error
 			var stop SubscriberStop
 			var stops int
-			var acceptedAtStop uint64
+			var acceptedAtStop int
 			loopReady := make(chan struct{})
 			subscriberStopped := make(chan struct{})
 			codecs := NewCodecRegistry()

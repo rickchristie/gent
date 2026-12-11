@@ -187,13 +187,13 @@ func TestHistoryRecovery_Boundaries(t *testing.T) {
 			assert.Equal(t, []gent.ContentPart{gent.TextPart("Policy P10 permits it.")}, result.Output)
 			assert.Equal(t, test.expected, expected{
 				len(requests), len(model.requests), len(earlierCalls), len(calls)})
-			assert.Equal(t, int64(40), execCtx.Stats().GetCounter(gent.SCTotalTokens))
+			assert.Equal(t, 40, execCtx.Stats().GetCounter(gent.SCTotalTokens))
 			// A saved BeforeToolCall also counts the interrupted call, even if it never ran.
 			expectedTools := test.expected.toolsBefore + test.expected.toolsAfter
 			if test.input.phase == gent.PhaseToolReady || test.input.event != "" {
 				expectedTools++
 			}
-			assert.Equal(t, int64(expectedTools), execCtx.Stats().GetCounter(gent.SCToolCalls))
+			assert.Equal(t, expectedTools, execCtx.Stats().GetCounter(gent.SCToolCalls))
 			allCalls := append(earlierCalls, calls...)
 			if len(allCalls) == 2 {
 				assert.NotEqual(t, allCalls[0].ToolCallId, allCalls[1].ToolCallId)
@@ -243,7 +243,7 @@ func TestHistoryRecovery_FreshProcess(t *testing.T) {
 		assert.Equal(t, []gent.ContentPart{gent.TextPart("Policy P10 permits it.")}, result.Output)
 		assert.Empty(t, calls)
 		assert.Len(t, model.requests, 1)
-		assert.Equal(t, int64(40), execCtx.Stats().GetCounter(gent.SCTotalTokens))
+		assert.Equal(t, 40, execCtx.Stats().GetCounter(gent.SCTotalTokens))
 		baselineModel := &recoveryModel{}
 		var baselineCalls []gent.ToolIdentity
 		baselineAgent, baselineConfig := newRecoveryAgent(baselineModel, &baselineCalls)

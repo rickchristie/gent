@@ -52,8 +52,8 @@ func (s *Sequencer) applyContextFinished(event *Event) {
 	ctx.LastEventSequenceNumber = event.EventSequenceNumber
 	ctx.CompletedEventSequenceNumber = event.EventSequenceNumber
 	ctx.CompletedTs = &event.Ts
-	if durationMs, ok := payload["durationMs"].(int64); ok {
-		ctx.DurationMs = durationMs
+	if duration, ok := payload["durationMs"].(int); ok {
+		ctx.DurationMs = duration
 	}
 	if event.Error != nil {
 		ctx.Error = cloneError(event.Error)
@@ -84,7 +84,7 @@ func (s *Sequencer) applyExecutionFinished(event *Event) {
 	}
 	s.snapshot.Status = status
 	s.snapshot.CompletedTs = &event.Ts
-	s.snapshot.Stats.DurationMs = event.Ts.Sub(s.snapshot.StartedTs).Milliseconds()
+	s.snapshot.Stats.DurationMs = int(event.Ts.Sub(s.snapshot.StartedTs).Milliseconds())
 	if result, ok := payload["result"].(*RunResult); ok {
 		s.snapshot.Result = cloneRunResult(result)
 	}
@@ -368,18 +368,9 @@ func stepStatusFromTerminationReason(reason gent.TerminationReason, err *Error) 
 	}
 }
 
-func durationMsFromPayload(payload any) int64 {
+func durationMsFromPayload(payload any) int {
 	data, _ := payload.(map[string]any)
-	switch value := data["durationMs"].(type) {
-	case int64:
-		return value
-	case int:
-		return int64(value)
-	case float64:
-		return int64(value)
-	default:
-		return 0
-	}
+	return intFromAny(data["durationMs"])
 }
 
 func stringFromPayload(payload map[string]any, key string) string {

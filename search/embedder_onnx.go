@@ -41,7 +41,7 @@ type onnxEmbedder struct {
 	outputName     string
 	postProcess    func([]float32) []float32
 	sem            *semaphore.Weighted
-	maxConcurrency int64
+	maxConcurrency int
 	session        *ort.DynamicAdvancedSession
 	numThreads     int
 	mu             sync.RWMutex
@@ -124,7 +124,7 @@ func NewOnnxEmbedder(cfg common.ModelConfig, opts OnnxOptions) (Embedder, error)
 		outputName:     cfg.OutputName,
 		postProcess:    cfg.PostProcess,
 		sem:            semaphore.NewWeighted(int64(opts.MaxConcurrency)),
-		maxConcurrency: int64(opts.MaxConcurrency),
+		maxConcurrency: opts.MaxConcurrency,
 		numThreads:     opts.NumThreads,
 	}
 
@@ -201,10 +201,10 @@ func (e *onnxEmbedder) Close() error {
 	// Take all inference permits before the lifetime lock. Later embeddings then wait on the
 	// context-aware semaphore, not on RLock behind a pending close. TokenCount still uses mu
 	// because it has no context or inference limit. Always acquire permits before mu.
-	if err := e.sem.Acquire(context.Background(), e.maxConcurrency); err != nil {
+	if err := e.sem.Acquire(context.Background(), int64(e.maxConcurrency)); err != nil {
 		return err
 	}
-	defer e.sem.Release(e.maxConcurrency)
+	defer e.sem.Release(int64(e.maxConcurrency))
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {

@@ -14,10 +14,10 @@ import (
 
 // DownloadModel downloads a model's ONNX file and tokenizer to its standard directory
 // (~/.gent/models/<name>/). Skips files that already exist. The onProgress callback is
-// called during the model download with bytes written and total bytes (0 if unknown).
+// called during the model download with bytes written and total bytes (-1 if unknown).
 // Pass nil for silent downloads. Each file has a 30-minute deadline and is published only after
 // the complete response is written and closed.
-func DownloadModel(model *ModelInfo, onProgress func(written, total int64)) error {
+func DownloadModel(model *ModelInfo, onProgress func(written, total int)) error {
 	dir, err := ModelDir(model.Name)
 	if err != nil {
 		return err
@@ -52,7 +52,7 @@ func ModelDownloaded(model *ModelInfo) bool {
 		fileExists(filepath.Join(dir, "tokenizer.json"))
 }
 
-func downloadFile(url, destPath string, onProgress func(written, total int64)) error {
+func downloadFile(url, destPath string, onProgress func(written, total int)) error {
 	// Setup must end even if a server stops sending data. Keep partial files private so another
 	// caller cannot load them or remove a complete file published by a concurrent download.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
@@ -61,7 +61,7 @@ func downloadFile(url, destPath string, onProgress func(written, total int64)) e
 }
 
 func downloadFileContext(ctx context.Context, url, destPath string,
-	onProgress func(written, total int64),
+	onProgress func(written, total int),
 ) (err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -102,14 +102,14 @@ func downloadFileContext(ctx context.Context, url, destPath string,
 	return os.Rename(f.Name(), destPath)
 }
 
-func copyDownload(f io.Writer, resp *http.Response, onProgress func(written, total int64)) error {
+func copyDownload(f io.Writer, resp *http.Response, onProgress func(written, total int)) error {
 	if onProgress == nil {
 		_, err := io.Copy(f, resp.Body)
 		return err
 	}
 
-	total := resp.ContentLength
-	written := int64(0)
+	total := int(resp.ContentLength)
+	written := 0
 	buf := make([]byte, 32*1024)
 	for {
 		n, readErr := resp.Body.Read(buf)
@@ -117,7 +117,7 @@ func copyDownload(f io.Writer, resp *http.Response, onProgress func(written, tot
 			if _, err := f.Write(buf[:n]); err != nil {
 				return fmt.Errorf("write failed: %w", err)
 			}
-			written += int64(n)
+			written += n
 			onProgress(written, total)
 		}
 		if readErr == io.EOF {
@@ -130,7 +130,7 @@ func copyDownload(f io.Writer, resp *http.Response, onProgress func(written, tot
 }
 
 // PrintProgress is a progress callback that prints a progress bar to stdout.
-func PrintProgress(written, total int64) {
+func PrintProgress(written, total int) {
 	if total <= 0 {
 		return
 	}

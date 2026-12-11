@@ -195,8 +195,8 @@ func TestRegistryInputCorrection(t *testing.T) {
 				"\nExpected input schema:\n" + completeInputSchema
 			assert.Equal(t, want, recordText(record))
 			assert.Equal(t, gent.ToolInvalidArguments, record.Execution().Status)
-			assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCToolCallsInvalidArgumentsTotal))
-			assert.Equal(t, int64(0), execCtx.Stats().GetCounter(gent.SCToolCallsErrorTotal))
+			assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCToolCallsInvalidArgumentsTotal))
+			assert.Equal(t, 0, execCtx.Stats().GetCounter(gent.SCToolCallsErrorTotal))
 		})
 	}
 }
@@ -235,7 +235,7 @@ func TestRegistryValidationAndCallCounters(t *testing.T) {
 		failure bool
 	}
 	type expected struct {
-		errors, invalid int64
+		errors, invalid int
 		consecutive     float64
 	}
 	type testCase struct {

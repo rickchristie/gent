@@ -35,7 +35,7 @@ func TestNativeLiveProgramEvidence(t *testing.T) {
 		programs             [][]liveProgramCall
 		output               []gent.ContentPart
 		reason               gent.TerminationReason
-		codeRuns, codeErrors int64
+		codeRuns, codeErrors int
 		accepted             bool
 		err                  error
 	}

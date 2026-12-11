@@ -57,7 +57,7 @@ const (
 type Call struct {
 	Operation    Operation
 	RunId        string
-	Cursor       uint64
+	Cursor       int
 	Task         *gent.Task
 	Instructions []*gent.ModelMessage
 	CaptureError error

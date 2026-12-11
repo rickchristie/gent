@@ -132,7 +132,7 @@ const ImportanceScorePinned float64 = 10.0
 // element in Messages is a valid, non-nil pointer.
 type HistoryEntry struct {
 	Id          EntryId           `json:"id"`
-	Order       uint64            `json:"order"`
+	Order       int               `json:"order" gent:"uint64"`
 	RunId       string            `json:"runId"`
 	ContextId   string            `json:"contextId"`
 	Iteration   int               `json:"iteration"`

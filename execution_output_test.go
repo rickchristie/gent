@@ -206,7 +206,7 @@ func TestOutputCorrectionSurvivesCompactionAndRestore(t *testing.T) {
 	type input struct{ restore bool }
 	type expected struct {
 		calls      int
-		rejections int64
+		rejections int
 	}
 	type testCase struct {
 		name     string
@@ -367,7 +367,7 @@ func TestOutputInvalidDecisionsStopTheLoop(t *testing.T) {
 			assert.Equal(t, "", answer)
 			assert.Nil(t, result)
 			assert.Len(t, model.requests, 1)
-			assert.Equal(t, int64(0), execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
+			assert.Equal(t, 0, execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
 		})
 	}
 }
@@ -429,8 +429,8 @@ func TestOutputCustomValidationPrefixLimit(t *testing.T) {
 		result.ExceededLimit,
 	)
 	assert.Equal(t, 4, execCtx.Iteration())
-	assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedBy+"alpha"))
-	assert.Equal(t, int64(3), execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedBy+"beta"))
+	assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedBy+"alpha"))
+	assert.Equal(t, 3, execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedBy+"beta"))
 	var exceeded []gent.StatKey
 	for _, event := range store.view.Activity {
 		if event, ok := event.Payload.(*gent.LimitExceededEvent); ok {

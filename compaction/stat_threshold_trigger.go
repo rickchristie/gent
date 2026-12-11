@@ -54,7 +54,7 @@ type StatThresholdTrigger struct {
 type counterThreshold struct {
 	key       gent.StatKey
 	matchMode gent.LimitType
-	delta     int64
+	delta     int
 }
 
 type gaugeThreshold struct {
@@ -73,7 +73,7 @@ func NewStatThresholdTrigger() *StatThresholdTrigger {
 // Fires when (current - lastCompaction) >= delta.
 func (t *StatThresholdTrigger) OnCounter(
 	key gent.StatKey,
-	delta int64,
+	delta int,
 ) *StatThresholdTrigger {
 	t.counterThresholds = append(
 		t.counterThresholds,
@@ -91,7 +91,7 @@ func (t *StatThresholdTrigger) OnCounter(
 // (current - lastCompaction) >= delta.
 func (t *StatThresholdTrigger) OnCounterPrefix(
 	prefix gent.StatKey,
-	delta int64,
+	delta int,
 ) *StatThresholdTrigger {
 	t.counterThresholds = append(
 		t.counterThresholds,
@@ -148,7 +148,8 @@ func (t *StatThresholdTrigger) ShouldCompact(
 	if err != nil {
 		return false, err
 	}
-	baseline := map[string]int64{}
+	// The checkpoint stores int64 values to preserve its released v4 representation.
+	var baseline map[string]int64
 	if ok {
 		var valid bool
 		baseline, valid = saved.(map[string]int64)
@@ -181,14 +182,14 @@ func (t *StatThresholdTrigger) counterExceeded(
 	switch ct.matchMode {
 	case gent.LimitExactKey:
 		current := stats.GetCounter(ct.key)
-		last := baseline[string(ct.key)]
+		last := int(baseline[string(ct.key)])
 		return current-last >= ct.delta
 	case gent.LimitKeyPrefix:
 		prefix := string(ct.key)
 		for key, current := range stats.Counters() {
 			if len(key) >= len(prefix) &&
 				key[:len(prefix)] == prefix {
-				last := baseline[key]
+				last := int(baseline[key])
 				if current-last >= ct.delta {
 					return true
 				}
@@ -230,7 +231,7 @@ func (t *StatThresholdTrigger) NotifyCompacted(execCtx *gent.ExecutionContext) e
 				matches = strings.HasPrefix(key, string(threshold.key))
 			}
 			if matches {
-				baseline[key] = value
+				baseline[key] = int64(value)
 			}
 		}
 	}

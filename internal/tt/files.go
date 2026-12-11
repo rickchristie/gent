@@ -15,5 +15,5 @@ func Files() *fixturefiles.Store[gent.AttachmentRef] {
 // FileRef gives tests the saved identity for the bytes their fixture supplied.
 func FileRef(run, mime string, data []byte) *gent.AttachmentRef {
 	return &gent.AttachmentRef{RunId: run, Id: fmt.Sprintf("%x", sha256.Sum256(data)),
-		MIMEType: mime, SizeBytes: int64(len(data))}
+		MIMEType: mime, SizeBytes: len(data)}
 }

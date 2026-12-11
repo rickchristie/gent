@@ -120,7 +120,7 @@ func TestLiveProviderMultiTurn(t *testing.T) {
 				out := output.NewTextOutput().SetCustomValidator("repeat-validation",
 					func(execCtx *gent.ExecutionContext, value string) (*gent.OutputValidationResult, error) {
 						rejected := execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedTotal)
-						if rejected < int64(test.expected.rejected) {
+						if rejected < test.expected.rejected {
 							return &gent.OutputValidationResult{Steering: []gent.ContentPart{
 								gent.TextPart("Confirm the saved code. Return only that code again."),
 							}}, nil

@@ -23,6 +23,7 @@ func TestDownloadFilePublishesOnlyCompleteData(t *testing.T) {
 	type expected struct {
 		content string
 		err     error
+		total   int
 	}
 	type testCase struct {
 		name     string
@@ -30,11 +31,13 @@ func TestDownloadFilePublishesOnlyCompleteData(t *testing.T) {
 		expected expected
 	}
 	tests := []testCase{
-		{"complete", input{"new model", "9", false}, expected{"new model", nil}},
-		{"complete with progress", input{"new model", "9", true}, expected{"new model", nil}},
-		{"partial", input{"part", "9", false}, expected{"old model", io.ErrUnexpectedEOF}},
+		{"complete", input{"new model", "9", false}, expected{"new model", nil, 9}},
+		{"complete with progress", input{"new model", "9", true}, expected{"new model", nil, 9}},
+		{"partial", input{"part", "9", false}, expected{"old model", io.ErrUnexpectedEOF, 9}},
 		{"partial with progress", input{"part", "9", true},
-			expected{"old model", io.ErrUnexpectedEOF}},
+			expected{"old model", io.ErrUnexpectedEOF, 9}},
+		{"partial three GiB download", input{"part", "3221225472", true},
+			expected{"old model", io.ErrUnexpectedEOF, 3 << 30}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,13 +52,13 @@ func TestDownloadFilePublishesOnlyCompleteData(t *testing.T) {
 				assert.NoError(t, err)
 			}))
 			defer server.Close()
-			var progress func(int64, int64)
-			var lastWritten int64
+			var progress func(int, int)
+			var lastWritten int
 			if tc.input.progress {
-				progress = func(written, total int64) {
+				progress = func(written, total int) {
 					assert.Greater(t, written, lastWritten)
 					lastWritten = written
-					assert.Equal(t, int64(9), total)
+					assert.Equal(t, tc.expected.total, total)
 					// The previous complete file stays available until copying has finished.
 					data, err := os.ReadFile(path)
 					assert.NoError(t, err)
@@ -65,7 +68,7 @@ func TestDownloadFilePublishesOnlyCompleteData(t *testing.T) {
 			err := downloadFile(server.URL, path, progress)
 			assert.ErrorIs(t, err, tc.expected.err)
 			if tc.input.progress {
-				assert.Equal(t, int64(len(tc.input.body)), lastWritten)
+				assert.Equal(t, len(tc.input.body), lastWritten)
 			}
 			data, err := os.ReadFile(path)
 			assert.NoError(t, err)

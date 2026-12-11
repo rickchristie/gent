@@ -90,7 +90,7 @@ func TestCustomValidatorCannotChangeAcceptedValues(t *testing.T) {
 	}
 	type expected struct {
 		err        string
-		rejections int64
+		rejections int
 	}
 	type testCase struct {
 		name     string

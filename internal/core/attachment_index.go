@@ -10,8 +10,8 @@ import (
 // an unknown ID or a different length must pass a store read before publication.
 type runFileIndex struct {
 	mu       sync.RWMutex
-	verified map[string]int64
-	task     map[string]int64
+	verified map[string]int
+	task     map[string]int
 }
 
 func (index *runFileIndex) has(ref *AttachmentRef) bool {
@@ -27,19 +27,19 @@ func (index *runFileIndex) add(ref *AttachmentRef) {
 	addFileSize(&index.verified, ref)
 }
 
-func addFileSize(sizes *map[string]int64, part ContentPart) {
+func addFileSize(sizes *map[string]int, part ContentPart) {
 	ref, ok := part.(*AttachmentRef)
 	if !ok || ref == nil {
 		return
 	}
 	if *sizes == nil {
-		*sizes = make(map[string]int64)
+		*sizes = make(map[string]int)
 	}
 	(*sizes)[ref.Id] = ref.SizeBytes
 }
 
 func (index *runFileIndex) setTask(task *Task) {
-	var files map[string]int64
+	var files map[string]int
 	visit := func(part ContentPart) { addFileSize(&files, part) }
 	visitMessages(task.Instructions, visit)
 	visitMessages(task.Messages, visit)

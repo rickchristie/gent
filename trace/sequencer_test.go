@@ -16,7 +16,7 @@ import (
 
 func TestSequencer_EventSequenceNumbersReplayAndJSONSafety(t *testing.T) {
 	type expected struct {
-		lastEventSequenceNumber uint64
+		lastEventSequenceNumber int
 		recentCount             int
 		replayCount             int
 		stitchStatus            StitchStatus
@@ -189,7 +189,7 @@ func TestSequencer_RedactionMissingIdsAndUTF8Truncation(t *testing.T) {
 
 func TestSequencer_BoundedSubscriptionOverflow(t *testing.T) {
 	type expected struct {
-		received []uint64
+		received []int
 		overflow OverflowInfo
 	}
 
@@ -209,13 +209,13 @@ func TestSequencer_BoundedSubscriptionOverflow(t *testing.T) {
 	first := receiveTraceEvent(t, eventsCh)
 	overflow := receiveOverflow(t, overflowCh)
 	assert.Equal(t, expected{
-		received: []uint64{2},
+		received: []int{2},
 		overflow: OverflowInfo{
 			Policy:                     OverflowDropOldest,
 			DroppedEventSequenceNumber: 1,
 			NewEventSequenceNumber:     2,
 		},
-	}, expected{received: []uint64{first.EventSequenceNumber}, overflow: overflow})
+	}, expected{received: []int{first.EventSequenceNumber}, overflow: overflow})
 }
 
 func TestSequencer_UnsubscribeDiscardsQueuedLiveEvents(t *testing.T) {

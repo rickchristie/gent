@@ -8,7 +8,8 @@ import {partText} from '../web/explorer/content.js';
 for (const scenario of [
   {name: 'normal values', input: '{"n":7,"text":"123","flag":true,"none":null}',
     expected: {n: 7, text: '123', flag: true, none: null}},
-  {name: 'maximum event position', input: '{"n":18446744073709551615,"safe":9007199254740991}',
+  {name: 'maximum unsigned application value',
+    input: '{"n":18446744073709551615,"safe":9007199254740991}',
     expected: {n: '18446744073709551615', safe: 9007199254740991}},
   {name: 'negative integer and escaped text',
     input: String.raw`{"n":-9007199254740992,"text":"Say \"18446744073709551615\"."}`,

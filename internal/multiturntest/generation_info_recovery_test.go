@@ -123,8 +123,8 @@ func TestGenerationInfoArchiveAndRecovery(t *testing.T) {
 			assert.Equal(t, test.expected.value, saved)
 			assert.Equal(t, result, savedResult)
 			assert.Equal(t, 1, model.CallCount())
-			assert.Equal(t, int64(20), restored.Context.Stats().GetTotalInputTokens())
-			assert.Equal(t, int64(7), restored.Context.Stats().GetTotalOutputTokens())
+			assert.Equal(t, 20, restored.Context.Stats().GetTotalInputTokens())
+			assert.Equal(t, 7, restored.Context.Stats().GetTotalOutputTokens())
 		})
 	}
 }

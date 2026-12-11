@@ -80,8 +80,8 @@ func TestProvidersTypedOutputCorrection(t *testing.T) {
 		calls         []providerLookupInput
 		validations   []providerOutputValue
 		requests      int
-		local, custom int64
-		rejected      int64
+		local, custom int
+		rejected      int
 		reason        gent.TerminationReason
 		native        bool
 	}

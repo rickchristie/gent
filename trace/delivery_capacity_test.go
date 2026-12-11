@@ -13,7 +13,7 @@ func TestLiveDeliveryCapacityAfterReceive(t *testing.T) {
 	defer runtime.GOMAXPROCS(previous)
 	type input struct{ capacity int }
 	type expected struct {
-		numbers []uint64
+		numbers []int
 		err     error
 	}
 	type testCase struct {
@@ -22,8 +22,8 @@ func TestLiveDeliveryCapacityAfterReceive(t *testing.T) {
 		expected expected
 	}
 	for _, test := range []testCase{
-		{"one slot", input{1}, expected{[]uint64{1, 2}, nil}},
-		{"two slots", input{2}, expected{[]uint64{1, 2}, nil}},
+		{"one slot", input{1}, expected{[]int{1, 2}, nil}},
+		{"two slots", input{2}, expected{[]int{1, 2}, nil}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			seq := newTestSequencer(t, "delivery", Config{IncludeChunkText: true})
@@ -42,7 +42,7 @@ func TestLiveDeliveryCapacityAfterReceive(t *testing.T) {
 			first := receiveLive(t, sub.Events())
 			recordTestValue(t, seq, "model_stream_chunk", chunk)
 			seq.Close()
-			numbers := []uint64{first.EventSequenceNumber}
+			numbers := []int{first.EventSequenceNumber}
 			for event := range sub.Events() {
 				numbers = append(numbers, event.EventSequenceNumber)
 			}

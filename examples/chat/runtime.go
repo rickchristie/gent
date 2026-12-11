@@ -48,7 +48,7 @@ type browserState struct {
 	Scenario    scenarioId            `json:"scenario"`
 	RunId       string                `json:"runId"`
 	Provider    string                `json:"provider"`
-	Head        uint64                `json:"head"`
+	Head        int                   `json:"head"`
 	BatchCount  int                   `json:"batchCount"`
 	CaptureTail int                   `json:"captureTail"`
 	HasCapture  bool                  `json:"hasCapture"`
@@ -156,6 +156,7 @@ func (app *application) start(input *actionRequest) (string, int, error) {
 	var runner *executor.Runner[string]
 	var session *scenarioSession
 	var err error
+	writer := &memoryRecorder{store: app.store}
 	if input.RunId == "" {
 		if input.Action != actionTurn {
 			return "", 400, errors.New("Start a conversation first.")
@@ -173,13 +174,12 @@ func (app *application) start(input *actionRequest) (string, int, error) {
 		if err := session.tools.RegisterCodecs(app.store.codecs); err != nil {
 			return "", 500, err
 		}
-		writer := &memoryRecorder{store: app.store}
 		runner = app.runner(writer, session)
 		execCtx, err = runner.NewExecutionContext(ctx, "conversation-lab")
 		if err != nil {
 			return "", 500, err
 		}
-		*writer = *app.store.claim(execCtx.RunId())
+		writer.claim(execCtx.RunId())
 	} else {
 		if _, exists := app.store.read(input.RunId); !exists {
 			return "", 404, errors.New("Conversation not found. A server restart clears memory.")
@@ -188,7 +188,7 @@ func (app *application) start(input *actionRequest) (string, int, error) {
 		if input.Scenario != "" && input.Scenario != session.id {
 			return "", 409, errors.New("Start a new chat to change the scenario.")
 		}
-		writer := app.store.claim(input.RunId)
+		writer.claim(input.RunId)
 		data, _ := app.store.read(input.RunId)
 		runner = app.runner(writer, session)
 		execCtx, err = app.restore(ctx, runner, input.RunId, data, input.Path)

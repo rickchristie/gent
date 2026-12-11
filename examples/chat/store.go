@@ -30,8 +30,8 @@ type memoryStore struct {
 }
 
 type savedRun struct {
-	lease   uint64
-	head    uint64
+	writer  *memoryRecorder
+	head    int
 	batches []string
 	capture string
 	tail    int
@@ -41,13 +41,12 @@ type storedBytes struct {
 	batches [][]byte
 	capture []byte
 	tail    int
-	head    uint64
+	head    int
 }
 
 type memoryRecorder struct {
 	store *memoryStore
 	runId string
-	lease uint64
 }
 
 func newMemoryStore(codecs *gent.CodecRegistry) *memoryStore {
@@ -62,7 +61,9 @@ func (store *memoryStore) clear() {
 	clear(store.files)
 }
 
-func (store *memoryStore) claim(runId string) *memoryRecorder {
+// Bind a new recorder before its first save. Its address identifies this writer in memory.
+func (writer *memoryRecorder) claim(runId string) {
+	store := writer.store
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	run := store.runs[runId]
@@ -70,8 +71,8 @@ func (store *memoryStore) claim(runId string) *memoryRecorder {
 		run = &savedRun{}
 		store.runs[runId] = run
 	}
-	run.lease++
-	return &memoryRecorder{store: store, runId: runId, lease: run.lease}
+	writer.runId = runId
+	run.writer = writer
 }
 
 func (writer *memoryRecorder) Save(ctx context.Context, batch *gent.SaveBatch,
@@ -89,7 +90,7 @@ func (writer *memoryRecorder) Save(ctx context.Context, batch *gent.SaveBatch,
 	// the storage transaction accepts it; its cursor must never lead its accepted batch.
 	writer.store.mu.Lock()
 	run := writer.store.runs[writer.runId]
-	if run == nil || run.lease != writer.lease {
+	if run == nil || run.writer != writer {
 		writer.store.mu.Unlock()
 		return errors.New("storage: worker lease expired")
 	}
@@ -119,7 +120,7 @@ func (writer *memoryRecorder) commit(ctx context.Context, batch *gent.SaveBatch,
 		return err
 	}
 	run := store.runs[writer.runId]
-	if run == nil || run.lease != writer.lease {
+	if run == nil || run.writer != writer {
 		return errors.New("storage: worker lease expired")
 	}
 	key := writer.runId + "/batch/" + batch.BatchId

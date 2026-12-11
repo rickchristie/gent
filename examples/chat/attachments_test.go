@@ -20,7 +20,7 @@ func TestAttachmentDownloadIsScopedToTheSelectedRun(t *testing.T) {
 	second := executeAction(t, app, &actionRequest{Action: actionTurn, Prompt: "Find Jane Smith."})
 	body := []byte{0, 2, 128, 255}
 	ref := &gent.AttachmentRef{RunId: first.RunId, Id: "same-key", MIMEType: "image/png",
-		SizeBytes: int64(len(body))}
+		SizeBytes: len(body)}
 	ctx := context.Background()
 	for range 2 {
 		require.NoError(t, app.store.Put(ctx, ref, bytes.NewReader(body)))

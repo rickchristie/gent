@@ -98,7 +98,7 @@ func TestSQLiteAttachmentRetries(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ref := &gent.AttachmentRef{RunId: test.name, Id: "file",
-				SizeBytes: int64(len(test.input.body))}
+				SizeBytes: len(test.input.body)}
 			const writers = 4
 			writes := make(chan error, writers)
 			for range writers {

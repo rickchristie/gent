@@ -121,7 +121,7 @@ func TestProvidersImageCorrectionAndOfflineRestore(t *testing.T) {
 	}
 	type expected struct {
 		requests, downloads, validations int
-		localRejected                    int64
+		localRejected                    int
 	}
 	type testCase struct {
 		name     string
@@ -180,7 +180,7 @@ func TestProvidersImageCorrectionAndOfflineRestore(t *testing.T) {
 			})}
 			newOutput := func() *output.ImageOutput {
 				return output.NewImageOutput().SetAllowedMIMETypes("image/jpeg").SetMaxWidth(2).SetMaxHeight(1).
-					SetMaxFileSizeBytes(int64(max(len(images[0].Data), len(images[1].Data)))).
+					SetMaxFileSizeBytes(max(len(images[0].Data), len(images[1].Data))).
 					SetCustomValidator("image-rules/v1", func(_ *gent.ExecutionContext,
 						value []gent.BinaryContent,
 					) (*gent.OutputValidationResult, error) {

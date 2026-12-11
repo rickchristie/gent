@@ -191,7 +191,7 @@ func codecCase(t testing.TB, fault ReplayFault) StoredCase {
 		CommonEvent{Name: "genttest:binding", Data: caseValue("saved")}, Answer{Text: "Done"},
 	}})
 	check(t, run.Err)
-	var cursor uint64
+	var cursor int
 	for _, event := range run.RunView(t).Activity {
 		if event.EventName == "genttest:binding" {
 			cursor = event.EventSequenceNumber

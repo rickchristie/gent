@@ -7,7 +7,7 @@ import "fmt"
 // A compact state must not retain the full chain of earlier summaries and replacements.
 type historySource struct {
 	ContextId string
-	Order     uint64
+	Order     int `gent:"uint64"`
 }
 
 func sourceForEntry(entry *HistoryEntry) historySource {
@@ -57,7 +57,7 @@ func validateHistorySources(data *runStateData) error {
 			} else {
 				used[id] = true
 			}
-			if !found || id == "" || source.ContextId != entry.ContextId || source.Order == 0 ||
+			if !found || id == "" || source.ContextId != entry.ContextId || source.Order <= 0 ||
 				source.Order >= entry.Order {
 				return fmt.Errorf("gent: invalid retained archive source %q for %q", id, entry.Id)
 			}

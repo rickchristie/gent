@@ -123,7 +123,7 @@ type Event interface {
 //   - ContextId: Opaque identity for the publishing context
 type BaseEvent struct {
 	// EventSequenceNumber is populated for accepted observation; mutable hooks see zero.
-	EventSequenceNumber uint64
+	EventSequenceNumber int `gent:"uint64"`
 	AttemptId           string
 	// EventName identifies this event type.
 	// Framework events use "gent:" prefix (e.g., "gent:iteration:before").
@@ -362,7 +362,7 @@ type LimitExceededEvent struct {
 	Limit Limit
 
 	// CurrentValue is the value that exceeded the limit.
-	// For counters, this is the int64 value cast to float64.
+	// For counters, this is the int value cast to float64.
 	// For gauges, this is the float64 value directly.
 	CurrentValue float64
 

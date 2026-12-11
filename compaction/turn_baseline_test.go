@@ -55,14 +55,14 @@ func TestCompactionBaselineSurvivesNewTurns(t *testing.T) {
 	type input struct{ restore, snapshot, prefix bool }
 	type expected struct {
 		compactions []int
-		counters    []int64
+		counters    []int
 	}
 	type testCase struct {
 		name     string
 		input    input
 		expected expected
 	}
-	want := expected{[]int{1, 1, 1, 2}, []int64{10, 10, 10, 20}}
+	want := expected{[]int{1, 1, 1, 2}, []int{10, 10, 10, 20}}
 	cases := []testCase{
 		{"reused context", input{}, want},
 		{"full replay", input{restore: true}, want},

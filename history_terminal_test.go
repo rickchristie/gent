@@ -97,7 +97,7 @@ func TestHistoryRecovery_PanicRequiresRestoration(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, result)
 	fixed := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
-		assert.Equal(t, int64(0), execCtx.Stats().GetCounter("app:provisional"))
+		assert.Equal(t, 0, execCtx.Stats().GetCounter("app:provisional"))
 		return acceptRootOutput(execCtx, "Recovered.")
 	})
 	freshRunner, fresh := restoreTestExecution(t, fixed, nil, store.runStateSnapshot)

@@ -43,6 +43,8 @@ turn. The typed answer from `NewTurn` contains the bytes in `[]gent.BinaryConten
 using the answer. [Implement an AttachmentStore](/start/attachment-store/).
 
 `ImageOutput` returns ordered PNG or JPEG parts. It checks complete files and decoded pixel limits.
+Use `SetMaxDecodedPixels(n)` with an `int` to set the limit per image. The default is 67,108,864
+pixels. Zero disables the pixel limit. A negative limit is a configuration error.
 It does not repair or resize images. Select a provider and model that support the requested output.
 
 ## Implement an output contract

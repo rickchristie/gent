@@ -242,13 +242,23 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 		if !target.IsValid() || !target.CanSet() {
 			return nil
 		}
-		if !r.matchesDeclaredType(target.Type(), field.DeclaredType) {
+		wireType, wireInt := registration.shape.storedIntegers[name]
+		if !wireInt {
+			wireType = target.Type()
+		}
+		if !r.matchesDeclaredType(wireType, field.DeclaredType) {
 			r.status = valueDecodeIncompatible
 			return fmt.Errorf("gent: changed declared type for %s.%s", value.Type, name)
 		}
-		decoded, err := r.decodeExpected(field, depth+1, target.Type())
+		decoded, err := r.decodeExpected(field, depth+1, wireType)
+		if err == nil && wireInt {
+			err = r.readStoredInt(target, decoded, wireType)
+		}
 		if err != nil {
 			return fmt.Errorf("%s.%s: %w", value.Type, name, err)
+		}
+		if wireInt {
+			return nil
 		}
 		return setDecoded(target, decoded)
 	}
@@ -371,10 +381,7 @@ func (r *valueDecoder) decodeContainer(value decodingValue, depth int,
 		if c.Nil {
 			return reflect.Zero(typ), nil
 		}
-		if err := r.checkValueAllocation(key, len(c.Items)); err != nil {
-			return reflect.Value{}, err
-		}
-		if err := r.checkValueAllocation(element, len(c.Items)); err != nil {
+		if err := r.checkMapAllocation(typ, len(c.Items)); err != nil {
 			return reflect.Value{}, err
 		}
 		result = reflect.MakeMapWithSize(typ, len(c.Items))

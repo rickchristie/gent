@@ -28,8 +28,12 @@
 <gent_design_principles>
 # Gent design principles
 
+- Gent supports only 64-bit systems.
 - Prefer explicit interfaces. Result structs and typed enums must show possible states and fields to
   check. This keeps expected control flow visible in the interface.
+- Use `int` by default for integer fields, parameters, and results. Propose exceptions to the
+  maintainer with a concrete value or operation that would be wrong with `int`. Keep conversions
+  at storage, SDK, and algorithm boundaries, and check bounds before narrowing.
 - Define each enum with its own named string type. Declare each allowed value as a typed const.
   Add a Go documentation comment immediately above each enum constant. Start the comment with the
   constant name and explain what the value means and when it applies.

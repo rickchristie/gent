@@ -250,7 +250,7 @@ func TestSaveFailureBlocksDependentWorkAndAnswer(t *testing.T) {
 			execCtx, err := runner.NewExecutionContext(app.ctx, "failure")
 			assert.NoError(t, err)
 			defer execCtx.Release()
-			*writer = *app.store.claim(execCtx.RunId())
+			writer.claim(execCtx.RunId())
 			app.sessions[execCtx.RunId()] = session
 			value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Find John Smith")))
 			assert.Error(t, err)

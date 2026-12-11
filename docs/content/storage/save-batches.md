@@ -5,8 +5,8 @@ queue, socket write, or partial batch does not satisfy this contract.
 
 Gent calls `Save` with one fixed batch. Store every complete batch. The example uses
 `batch.ShouldCaptureRunStateSnapshot(recorder.Every)` to decide when to call the capture callback.
-Zero selects compaction, including a compaction event saved during a pause. A positive interval
-also selects batches that cross a multiple of that many events.
+A nonpositive interval selects compaction, including a compaction event saved during a pause.
+A positive interval also selects batches that cross a multiple of that many events.
 [Choose when to capture](/storage/run-state-snapshots/#choose-when-to-capture).
 
 The application supplies a `CodecRegistry` and a `ByteStore`. The store's Commit method takes the
@@ -17,6 +17,10 @@ batch metadata, encoded batch, and optional encoded RunStateSnapshot.
 In the same commit, `batch.Receipt()` gives the fixed batch ID and both event positions for your
 index. When you read a row, pass its stored receipt to `ApplyStoredBatch` before using the new
 cursor. [Inspect a saved run](/start/inspect-run/#replay-stored-batches).
+
+Use Go `int` for these positions and for the snapshot interval. An empty run has cursor zero.
+The first event has position one. A worker can use positions through `math.MaxInt`. Reading a
+stored position above that limit returns a failure before the replay target changes.
 
 The complete source includes a memory store for tests. It does not survive process exit. A durable
 store must atomically accept bytes, the expected cursor, and the exact duplicate receipt. A shared

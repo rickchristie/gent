@@ -96,8 +96,8 @@ type ApplyStateResult struct {
 	Status                              ApplyStateStatus
 	Reason                              ApplyFailureReason
 	Detail                              string
-	ExpectedPreviousEventSequenceNumber uint64
-	ReceivedPreviousEventSequenceNumber uint64
+	ExpectedPreviousEventSequenceNumber int
+	ReceivedPreviousEventSequenceNumber int
 }
 
 // RunState holds the accepted logical execution state. Its private fields keep its cursor,
@@ -123,10 +123,10 @@ type RunState struct {
 type runStateData struct {
 	SchemaVersion       int
 	RunId               string
-	EventSequenceNumber uint64
+	EventSequenceNumber int `gent:"uint64"`
 	LastBatchId         string
 	History             HistorySnapshot
-	HistoryOrder        uint64
+	HistoryOrder        int `gent:"uint64"`
 	HistorySources      map[EntryId]historySource
 	Checkpoint          *Checkpoint
 	Runtime             RuntimeState
@@ -146,7 +146,7 @@ func (state *RunState) RunId() string { return state.data.RunId }
 
 // LastAppliedEventSequenceNumber is the final accepted event position, or zero for an empty target.
 // A live preview position does not establish persistence or advance this cursor.
-func (state *RunState) LastAppliedEventSequenceNumber() uint64 {
+func (state *RunState) LastAppliedEventSequenceNumber() int {
 	return state.data.EventSequenceNumber
 }
 
@@ -194,15 +194,18 @@ func (state *RunState) checkBatch(
 			Detail: fmt.Sprintf("gent: expected run schema %d; state has %d, batch has %d",
 				RunSchemaVersion, state.data.SchemaVersion, batch.SchemaVersion)}, nil
 	}
+	if batch.PreviousEventSequenceNumber < 0 {
+		return invalid("gent: negative previous event sequence number")
+	}
 	if len(batch.Events) == 0 ||
-		uint64(len(batch.Events)) > math.MaxUint64-batch.PreviousEventSequenceNumber {
-		return invalid("gent: batch event sequence is empty or overflows uint64")
+		len(batch.Events) > math.MaxInt-batch.PreviousEventSequenceNumber {
+		return invalid("gent: batch event sequence is empty or overflows int")
 	}
 	for i, event := range batch.Events {
 		if event == nil || event.RunId != batch.RunId || event.Type == "" || event.Ts.IsZero() {
 			return invalid(fmt.Sprintf("gent: invalid event envelope at batch position %d", i))
 		}
-		if event.EventSequenceNumber != batch.PreviousEventSequenceNumber+uint64(i)+1 {
+		if event.EventSequenceNumber != batch.PreviousEventSequenceNumber+i+1 {
 			return invalid(fmt.Sprintf("gent: nonconsecutive event at batch position %d", i))
 		}
 		if err := validateRecordedPayload(event); err != nil {
@@ -283,7 +286,7 @@ func (state *RunState) prepare(batch *SaveBatch) (runStateData, *ApplyStateResul
 	data.Checkpoint, data.Runtime = next.Checkpoint, next.Runtime
 	for _, event := range batch.Events {
 		if recordedHistoryChange(event) != nil {
-			data.HistoryOrder += uint64(len(recordedHistoryChange(event).AppendedEntries))
+			data.HistoryOrder += len(recordedHistoryChange(event).AppendedEntries)
 		}
 	}
 	data.History = retainedHistory(next.History, data.Checkpoint)

@@ -2,6 +2,7 @@ package trace
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,7 +10,7 @@ import (
 
 func TestStitchEventSequenceNumbers(t *testing.T) {
 	type input struct {
-		last   uint64
+		last   int
 		events []*Event
 	}
 	type expected struct {
@@ -70,6 +71,38 @@ func TestStitchEventSequenceNumbers(t *testing.T) {
 			encoded, err := json.MarshalIndent(result, "", "  ")
 			assert.NoError(t, err)
 			assert.Equal(t, test.expected.wire, string(encoded))
+		})
+	}
+}
+
+func TestStitchPositionBounds(t *testing.T) {
+	type input struct{ snapshot, first int }
+	type expected struct {
+		can    bool
+		result StitchResult
+	}
+	type testCase struct {
+		name string
+		in   input
+		want expected
+	}
+	for _, test := range []testCase{
+		{"negative cursor", input{-1, 1}, expected{false, StitchResult{
+			Status: StitchStatusInvalid, SnapshotLastEventSequenceNumber: -1}}},
+		{"negative event", input{0, -2}, expected{false, StitchResult{
+			Status: StitchStatusInvalid, FirstBufferedEventSequenceNumber: -2}}},
+		{"zero event", input{0, 0}, expected{false, StitchResult{Status: StitchStatusInvalid}}},
+		{"last event", input{math.MaxInt - 1, math.MaxInt}, expected{true, StitchResult{
+			Status: StitchStatusOK, SnapshotLastEventSequenceNumber: math.MaxInt - 1,
+			FirstBufferedEventSequenceNumber: math.MaxInt}}},
+		{"overlap at last event", input{math.MaxInt, math.MaxInt}, expected{true, StitchResult{
+			Status: StitchStatusOK, SnapshotLastEventSequenceNumber: math.MaxInt,
+			FirstBufferedEventSequenceNumber: math.MaxInt}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			events := []*Event{{EventSequenceNumber: test.in.first}}
+			assert.Equal(t, test.want.can, CanStitch(test.in.snapshot, test.in.first))
+			assert.Equal(t, test.want.result, ValidateStitch(test.in.snapshot, events))
 		})
 	}
 }

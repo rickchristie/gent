@@ -154,7 +154,7 @@ func (r *RecordedRun) checkCount(n int) {
 }
 
 // Through selects an exact accepted event cursor. A cursor inside a batch cannot be restored.
-func (r *RecordedRun) Through(t testing.TB, cursor uint64) RunPrefix {
+func (r *RecordedRun) Through(t testing.TB, cursor int) RunPrefix {
 	t.Helper()
 	if cursor == 0 {
 		return r.Prefix(0)
@@ -180,7 +180,7 @@ func (r BatchRange) Rows() []Row {
 }
 
 // Cursor is the last accepted event sequence number in the prefix, or zero before admission.
-func (p RunPrefix) Cursor() uint64 {
+func (p RunPrefix) Cursor() int {
 	if p.end == 0 {
 		return 0
 	}

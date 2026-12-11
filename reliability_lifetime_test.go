@@ -141,7 +141,7 @@ func TestReliabilityRunStateSnapshotsStayStableDuringAcceptance(t *testing.T) {
 	}
 	assert.NoError(t, checkpointReceive(t, done))
 	assert.Len(t, store.states, 65)
-	var previous uint64
+	var previous int
 	for i, state := range store.states {
 		encoded, err := store.codecs.MarshalRunState(state)
 		assert.NoError(t, err)

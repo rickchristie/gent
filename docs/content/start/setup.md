@@ -1,4 +1,4 @@
-Gent is a Go library. Your application owns its process, model credentials, and storage.
+Gent is a Go library for 64-bit systems. Your application owns its process, model credentials, and storage.
 The Quick Start uses Go 1.24.10 or later. Its examples follow the revision of these pages.
 To try an API from an unreleased checkout, use the local module replacement below.
 

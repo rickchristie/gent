@@ -37,6 +37,16 @@ func TestRepetitionDetector_ExactMatch(t *testing.T) {
 			expected: expected{err: nil},
 		},
 		{
+			// These two 16-byte blocks have the same low 32 bits in FNV-1a (0x757a7933).
+			name: "full hash distinguishes blocks with identical low 32 bits",
+			input: input{
+				config: RepetitionConfig{Enabled: true, BlockSize: 16, ExactThreshold: 2,
+					SimilarThreshold: 1, MaxHammingDist: 0},
+				text: "8508614f6628861e54dd7e30ffbb2dfd",
+			},
+			expected: expected{},
+		},
+		{
 			name: "exact block repeated 3 times triggers",
 			input: input{
 				config: RepetitionConfig{

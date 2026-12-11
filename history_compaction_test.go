@@ -134,7 +134,7 @@ Two policy lookups were completed.
 	}
 	assert.Empty(t, freshSummary.requests)
 	assert.Len(t, freshModel.requests, 1)
-	assert.Equal(t, int64(2), fresh.Stats().GetCounter(gent.SCCompactions))
+	assert.Equal(t, 2, fresh.Stats().GetCounter(gent.SCCompactions))
 	assert.Equal(t, 3, fresh.Iteration())
 }
 func (m *historySequenceModel) PrepareRequest(execCtx *gent.ExecutionContext,

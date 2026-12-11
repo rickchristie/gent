@@ -1,6 +1,7 @@
 package liveclient
 
 import (
+	"math"
 	"net/http"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ func TestProviderQuota(t *testing.T) {
 	type input struct {
 		status  int
 		headers map[string]string
-		tpm     int64
+		tpm     int
 		next    tokenCost
 	}
 	type expected struct {
@@ -61,6 +62,9 @@ func TestProviderQuota(t *testing.T) {
 			expected{5 * second, ""}},
 		{"last token fits", input{tpm: 64, next: tokenCost{30, 2}}, expected{second / 2, ""}},
 		{"rolling TPM", input{tpm: 64, next: tokenCost{30, 3}}, expected{time.Minute, ""}},
+		{"body and output exceed the largest token budget",
+			input{tpm: 64, next: tokenCost{math.MaxInt, 1}},
+			expected{err: "live request reserves 9223372036854775807 tokens, above per-minute limit 64"}},
 		{"request exceeds TPM", input{tpm: 64, next: tokenCost{64, 1}},
 			expected{err: "live request reserves 65 tokens, above per-minute limit 64"}},
 	}

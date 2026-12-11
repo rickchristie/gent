@@ -6,7 +6,7 @@ import (
 )
 
 type EntryId string
-type HistoryRevision uint64
+type HistoryRevision int
 type HistoryEntryKind string
 type ContextChangeKind string
 
@@ -65,7 +65,7 @@ type HistoryChange struct {
 // the executor fills the decision identity and commits it with the trigger and checkpoint.
 type HistoryUpdate struct {
 	Compaction            *CompactionRecord
-	ExpectedDraftRevision uint64
+	ExpectedDraftRevision int `gent:"uint64"`
 	AppendedEntries       []*HistoryEntry
 	Active                []EntryId
 	CustomState           []StateValue
@@ -73,7 +73,7 @@ type HistoryUpdate struct {
 }
 
 type ContextDraft struct {
-	Revision uint64
+	Revision int
 	Active   []EntryId
 }
 
@@ -85,7 +85,7 @@ type HistorySnapshot struct {
 }
 
 func (h HistorySnapshot) ContextAt(contextId string, revision HistoryRevision) ([]EntryId, error) {
-	if revision > h.Revision {
+	if revision < 0 || revision > h.Revision {
 		return nil, fmt.Errorf("gent: history revision %d is unavailable", revision)
 	}
 	var active []EntryId

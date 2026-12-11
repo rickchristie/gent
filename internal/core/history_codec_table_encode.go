@@ -70,7 +70,7 @@ type tableBuilder struct {
 	literals      map[string]int
 	literalMemory map[tableLiteralMemory]int
 	nodes         []tableBuildNode
-	nodeIDs       map[uint64]int
+	nodeIDs       map[int]int
 	indices       []int
 }
 
@@ -78,7 +78,7 @@ type tableBuilder struct {
 // archives do not set the idle memory cost of later small event encodings.
 var tableBuilders = sync.Pool{New: func() any {
 	return &tableBuilder{typeIDs: map[string]int{}, layoutIDs: map[string]int{},
-		nodeIDs: map[uint64]int{}, schemas: map[tableLayoutKey]int{}, literals: map[string]int{},
+		nodeIDs: map[int]int{}, schemas: map[tableLayoutKey]int{}, literals: map[string]int{},
 		literalMemory: map[tableLiteralMemory]int{}}
 }}
 
@@ -510,7 +510,8 @@ func (builder *tableBuilder) intern(node tableBuildNode) int {
 		hasher.Write(buffer[:count])
 	}
 	hasher.Write(node.raw)
-	hash := hasher.Sum64()
+	// A machine-word bucket is sufficient. The full node comparison resolves collisions.
+	hash := int(hasher.Sum64())
 	for next := builder.nodeIDs[hash]; next != 0; {
 		id := next - 1
 		other := &builder.nodes[id]

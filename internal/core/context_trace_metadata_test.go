@@ -31,7 +31,7 @@ func TestExecutionContextRecordedChunkIdentity(t *testing.T) {
 	_, _, err = runner.NewTurn(execCtx, NewTask(TextPart("Read.")))
 	require.NoError(t, err)
 	var chunks []*RecordedEvent
-	var previous uint64
+	var previous int
 	for _, data := range recorder.batches {
 		var batch SaveBatch
 		require.NoError(t, codecs.Unmarshal(data, &batch))

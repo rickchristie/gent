@@ -48,8 +48,8 @@ func TestRestoreKeepsErrorGaugesWithoutCountingAgain(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, gent.ExecutionFinished, result.Status)
 	assert.Equal(t, 4, calls)
-	assert.Equal(t, int64(3), fresh.Stats().GetCounter(gent.SCToolCallsErrorTotal))
-	assert.Equal(t, int64(1), fresh.Stats().GetCounter(gent.SCToolRecoveryErrorTotal))
+	assert.Equal(t, 3, fresh.Stats().GetCounter(gent.SCToolCallsErrorTotal))
+	assert.Equal(t, 1, fresh.Stats().GetCounter(gent.SCToolRecoveryErrorTotal))
 	assert.Equal(t, float64(3), fresh.Stats().GetGauge(gent.SGToolCallsErrorConsecutive))
 	assert.Equal(t, float64(3), fresh.Stats().GetGauge(gent.SGToolCallsErrorConsecutiveFor+"act"))
 	// A new operation belongs to the next turn. It resets turn gauges and retains counters.
@@ -61,7 +61,7 @@ func TestRestoreKeepsErrorGaugesWithoutCountingAgain(t *testing.T) {
 	assert.Equal(t, gent.ToolBlocked, nextPlan.Results[0].Execution().Status)
 	assert.Equal(t, float64(0), fresh.Stats().GetGauge(gent.SGToolCallsErrorConsecutive))
 	assert.Equal(t, float64(0), fresh.Stats().GetGauge(gent.SGToolCallsErrorConsecutiveFor+"act"))
-	assert.Equal(t, int64(3), fresh.Stats().GetCounter(gent.SCToolCallsErrorTotal))
+	assert.Equal(t, 3, fresh.Stats().GetCounter(gent.SCToolCallsErrorTotal))
 }
 
 func TestDefaultRecoveryReportsSafeError(t *testing.T) {

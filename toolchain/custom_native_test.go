@@ -54,7 +54,7 @@ func TestCustomNativeSelectionKeepsExecutionHooks(t *testing.T) {
 	type expected struct {
 		inputs []*selectedInput
 		hooks  int
-		calls  int64
+		calls  int
 		tools  [][]*gent.ToolDefinition
 		result []gent.ContentPart
 		err    error

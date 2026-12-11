@@ -126,8 +126,8 @@ func TestRunnerTurnsRestoreInstructionsAndCustomData(t *testing.T) {
 			assert.Equal(t, runId, execCtx.RunId())
 			assert.Equal(t, tt.expected.instructions, execCtx.Instructions())
 			assert.Equal(t, &turnTestData{Runs: 2, Turns: 1, Resets: 2}, execCtx.Data())
-			assert.Equal(t, int64(6), execCtx.Stats().GetCounter("test:work"))
-			assert.Equal(t, int64(3), execCtx.Stats().GetTurnCounter("test:work"))
+			assert.Equal(t, 6, execCtx.Stats().GetCounter("test:work"))
+			assert.Equal(t, 3, execCtx.Stats().GetTurnCounter("test:work"))
 			full := NewRunState(runId)
 			for i, batch := range recorder.batches {
 				applyRecordedState(t, full, codecs, batch)

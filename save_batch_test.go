@@ -11,7 +11,7 @@ import (
 func TestSaveBatchShouldCaptureRunStateSnapshot(t *testing.T) {
 	type input struct {
 		batch *gent.SaveBatch
-		every uint64
+		every int
 	}
 	type expected struct{ capture bool }
 	type testCase struct {
@@ -21,11 +21,11 @@ func TestSaveBatchShouldCaptureRunStateSnapshot(t *testing.T) {
 	}
 
 	// A batch advances from its previous accepted position through all its consecutive events.
-	eventBatch := func(previous uint64, count int) *gent.SaveBatch {
+	eventBatch := func(previous int, count int) *gent.SaveBatch {
 		batch := &gent.SaveBatch{PreviousEventSequenceNumber: previous}
 		for i := range count {
 			batch.Events = append(batch.Events, &gent.RecordedEvent{
-				EventSequenceNumber: previous + uint64(i) + 1,
+				EventSequenceNumber: previous + i + 1,
 			})
 		}
 		return batch
@@ -42,6 +42,8 @@ func TestSaveBatchShouldCaptureRunStateSnapshot(t *testing.T) {
 		{"zero interval selects completed phase", input{completed, 0}, expected{true}},
 		{"typed event without checkpoint", input{eventOnly, 100}, expected{true}},
 		{"common event with same name", input{common, 0}, expected{false}},
+		{"negative interval selects compaction", input{eventOnly, -1}, expected{true}},
+		{"negative interval disables periodic capture", input{common, -1}, expected{false}},
 		{"zero disables interval", input{eventBatch(95, 8), 0}, expected{false}},
 		{"before first boundary", input{eventBatch(0, 9), 10}, expected{false}},
 		{"ends on boundary", input{eventBatch(95, 5), 100}, expected{true}},
@@ -50,7 +52,7 @@ func TestSaveBatchShouldCaptureRunStateSnapshot(t *testing.T) {
 		{"crosses several boundaries", input{eventBatch(8, 23), 10}, expected{true}},
 		{"every event", input{eventBatch(0, 1), 1}, expected{true}},
 		{"empty batch", input{&gent.SaveBatch{}, 1}, expected{false}},
-		{"last possible boundary", input{eventBatch(math.MaxUint64-2, 2), math.MaxUint64},
+		{"last possible boundary", input{eventBatch(math.MaxInt-2, 2), math.MaxInt},
 			expected{true}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -549,8 +549,8 @@ func TestExecutionContent_AcceptSaveAndRestore(t *testing.T) {
 				assert.Equal(t, 3, len(model.requests))
 				assert.Equal(t, 1, toolCalls)
 				assert.Equal(t, 2, validations)
-				assert.Equal(t, int64(18), execCtx.Stats().GetCounter(gent.SCTotalTokens))
-				assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
+				assert.Equal(t, 18, execCtx.Stats().GetCounter(gent.SCTotalTokens))
+				assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCOutputRejectedTotal))
 				terminal := acceptedContent(store.terminal.Events)
 				if !assert.Len(t, terminal, 1) {
 					return

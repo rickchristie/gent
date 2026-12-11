@@ -247,7 +247,7 @@ func TestIncrCounter_NegativeDeltaPanics(t *testing.T) {
 func TestIncrCounter_ProtectedKeyIgnored(t *testing.T) {
 	stats := NewExecutionStats()
 	stats.IncrCounter(SCIterations, 1)
-	assert.Equal(t, int64(0),
+	assert.Equal(t, 0,
 		stats.GetCounter(SCIterations),
 		"protected key should be silently ignored")
 }

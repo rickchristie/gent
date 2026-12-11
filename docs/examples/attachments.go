@@ -31,11 +31,11 @@ func NewSQLiteFiles(ctx context.Context, db *sql.DB) (*SQLiteFiles, error) {
 
 // docs:start attachment-put
 func (files *SQLiteFiles) Put(ctx context.Context, ref *gent.AttachmentRef, src io.Reader) error {
-	body, err := io.ReadAll(io.LimitReader(src, ref.SizeBytes+1))
+	body, err := io.ReadAll(io.LimitReader(src, int64(ref.SizeBytes)+1))
 	if err != nil {
 		return err
 	}
-	if int64(len(body)) != ref.SizeBytes {
+	if len(body) != ref.SizeBytes {
 		return fmt.Errorf("attachment %q: got %d bytes, want %d", ref.Id, len(body), ref.SizeBytes)
 	}
 

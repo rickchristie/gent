@@ -85,7 +85,7 @@ func TestSubscriberDeliveryOutcomes(t *testing.T) {
 		waitFirst bool
 	}
 	type expected struct {
-		sequences []uint64
+		sequences []int
 		stop      SubscriberStop
 	}
 	type testCase struct {
@@ -94,31 +94,31 @@ func TestSubscriberDeliveryOutcomes(t *testing.T) {
 		expected expected
 	}
 	failure := errors.New("socket write failed after sending data")
-	stop := func(reason SubscriberStopReason, delivered uint64, err error) SubscriberStop {
+	stop := func(reason SubscriberStopReason, delivered int, err error) SubscriberStop {
 		return SubscriberStop{RunId: "run", AttemptId: "attempt", Reason: reason,
 			LastDeliveredEventSequenceNumber: delivered, LastAcceptedEventSequenceNumber: 20, Error: err}
 	}
 	tests := []testCase{
 		{"normal drain", input{sizes: []int{3, 4, 2}},
-			expected{[]uint64{10, 11, 12}, stop(SubscriberClosed, 12, nil)}},
+			expected{[]int{10, 11, 12}, stop(SubscriberClosed, 12, nil)}},
 		{"active callback counts toward event bound", input{
 			limits: DeliveryConfig{MaxEvents: 1}, sizes: []int{3, 4}, wait: true, waitFirst: true},
-			expected{[]uint64{10}, stop(SubscriberOverflow, 0, nil)}},
+			expected{[]int{10}, stop(SubscriberOverflow, 0, nil)}},
 		{"active callback counts toward byte bound", input{
 			limits: DeliveryConfig{MaxBytes: 6}, sizes: []int{4, 3}, wait: true, waitFirst: true},
-			expected{[]uint64{10}, stop(SubscriberOverflow, 0, nil)}},
+			expected{[]int{10}, stop(SubscriberOverflow, 0, nil)}},
 		{"one oversized event", input{limits: DeliveryConfig{MaxBytes: 6}, sizes: []int{7}},
 			expected{nil, stop(SubscriberOverflow, 0, nil)}},
 		{"failed callback leaves delivery cursor unchanged", input{sizes: []int{3}, failure: failure},
-			expected{[]uint64{10}, stop(SubscriberFailed, 0, errors.Join(failure))}},
+			expected{[]int{10}, stop(SubscriberFailed, 0, errors.Join(failure))}},
 		{"callback timeout", input{limits: DeliveryConfig{Timeout: 20 * time.Millisecond},
 			sizes: []int{3}, wait: true},
-			expected{[]uint64{10}, stop(SubscriberTimeout, 0, nil)}},
+			expected{[]int{10}, stop(SubscriberTimeout, 0, nil)}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var received []*RecordedEvent
-			var sequences []uint64
+			var sequences []int
 			var stopped SubscriberStop
 			var stopError error
 			var stopDeadline time.Time
@@ -146,13 +146,13 @@ func TestSubscriberDeliveryOutcomes(t *testing.T) {
 			}
 			worker, err := newSubscriberWorker(context.Background(), "run", "attempt",
 				&SubscriberRegistration{Subscriber: subscriber, Buffer: &test.input.limits},
-				func() uint64 { return 20 })
+				func() int { return 20 })
 			if !assert.NoError(t, err) {
 				return
 			}
 			var sent []*RecordedEvent
 			for i, size := range test.input.sizes {
-				event := &RecordedEvent{EventSequenceNumber: uint64(i + 10), Type: "progress"}
+				event := &RecordedEvent{EventSequenceNumber: i + 10, Type: "progress"}
 				sent = append(sent, event)
 				worker.send(event, size)
 				if i == 0 && test.input.waitFirst {
@@ -196,7 +196,7 @@ func TestSubscriberShutdownJoinsActiveCallbacks(t *testing.T) {
 	}
 	worker, err := newSubscriberWorker(context.Background(), "run", "attempt",
 		&SubscriberRegistration{Subscriber: subscriber, Buffer: &DeliveryConfig{MaxEvents: 1}},
-		func() uint64 { return 5 })
+		func() int { return 5 })
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -243,7 +243,7 @@ func TestSubscriberFinalDrainHasOneTotalDeadline(t *testing.T) {
 	}
 	worker, err := newSubscriberWorker(context.Background(), "run", "attempt",
 		&SubscriberRegistration{Subscriber: subscriber, Buffer: &DeliveryConfig{Timeout: timeout}},
-		func() uint64 { return 2 })
+		func() int { return 2 })
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -268,7 +268,7 @@ func TestSubscriberRegistrationsRunIndependently(t *testing.T) {
 	blocked := make(chan struct{})
 	release := make(chan struct{})
 	var mu sync.Mutex
-	var events []uint64
+	var events []int
 	slow := &subscriberCallbacks{
 		event: func(ctx context.Context, event *RecordedEvent) error {
 			close(blocked)
@@ -286,7 +286,7 @@ func TestSubscriberRegistrationsRunIndependently(t *testing.T) {
 		},
 		stop: func(context.Context, *SubscriberStop) {},
 	}
-	cursor := func() uint64 { return 2 }
+	cursor := func() int { return 2 }
 	first, err := newSubscriberWorker(context.Background(), "run", "attempt",
 		&SubscriberRegistration{Subscriber: slow}, cursor)
 	if !assert.NoError(t, err) {
@@ -307,7 +307,7 @@ func TestSubscriberRegistrationsRunIndependently(t *testing.T) {
 	first.close()
 	second.close()
 	waitSubscriber(t, second)
-	assert.Equal(t, []uint64{1, 2}, events)
+	assert.Equal(t, []int{1, 2}, events)
 	select {
 	case <-first.done:
 		t.Fatal("slow callback was abandoned")

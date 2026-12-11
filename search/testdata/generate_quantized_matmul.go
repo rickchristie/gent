@@ -26,7 +26,7 @@ const (
 
 // ONNX stores a numeric protobuf enum. Keep that protocol representation at the wire boundary;
 // the generator's own enum remains a named string type.
-func (kind tensorElementType) wire() uint64 {
+func (kind tensorElementType) wire() int {
 	switch kind {
 	case onnxFloat:
 		return 1
@@ -61,11 +61,11 @@ func main() {
 		"Cast", []string{"product"}, "last_hidden_state", intAttribute("to", onnxFloat.wire()),
 	))
 	graph.text(2, "quantized-matmul") // GraphProto.name
-	graph.bytes(5, tensor("gain", onnxInt64, nil, []uint64{255}))
-	graph.bytes(5, tensor("axes", onnxInt64, []uint64{1}, []uint64{2}))
-	graph.bytes(5, tensor("weights", onnxInt8, []uint64{2, 2}, []uint64{127, 64, 127, 64}))
-	graph.bytes(5, tensor("a_zero", onnxUint8, nil, []uint64{0}))
-	graph.bytes(5, tensor("b_zero", onnxInt8, nil, []uint64{0}))
+	graph.bytes(5, tensor("gain", onnxInt64, nil, []int{255}))
+	graph.bytes(5, tensor("axes", onnxInt64, []int{1}, []int{2}))
+	graph.bytes(5, tensor("weights", onnxInt8, []int{2, 2}, []int{127, 64, 127, 64}))
+	graph.bytes(5, tensor("a_zero", onnxUint8, nil, []int{0}))
+	graph.bytes(5, tensor("b_zero", onnxInt8, nil, []int{0}))
 	graph.bytes(11, valueInfo("input_ids", onnxInt64, 1, 0))
 	graph.bytes(12, valueInfo("last_hidden_state", onnxFloat, 1, 0, 2))
 
@@ -94,7 +94,7 @@ func node(op string, inputs []string, output string, attributes ...message) mess
 	return n
 }
 
-func intAttribute(name string, value uint64) message {
+func intAttribute(name string, value int) message {
 	var a message
 	a.text(1, name)
 	a.integer(3, value) // AttributeProto.i
@@ -102,7 +102,7 @@ func intAttribute(name string, value uint64) message {
 	return a
 }
 
-func tensor(name string, dataType tensorElementType, dimensions, values []uint64) message {
+func tensor(name string, dataType tensorElementType, dimensions, values []int) message {
 	var t message
 	for _, size := range dimensions {
 		t.integer(1, size)
@@ -114,7 +114,7 @@ func tensor(name string, dataType tensorElementType, dimensions, values []uint64
 	}
 	var packed []byte
 	for _, value := range values {
-		packed = protowire.AppendVarint(packed, value)
+		packed = protowire.AppendVarint(packed, uint64(value))
 	}
 	t.bytes(dataField, packed)
 	t.text(8, name)
@@ -122,7 +122,7 @@ func tensor(name string, dataType tensorElementType, dimensions, values []uint64
 }
 
 // A zero dimension denotes the symbolic sequence length, shared by input and output.
-func valueInfo(name string, dataType tensorElementType, dimensions ...uint64) message {
+func valueInfo(name string, dataType tensorElementType, dimensions ...int) message {
 	var shape message
 	for _, size := range dimensions {
 		var dim message
@@ -149,9 +149,9 @@ func valueInfo(name string, dataType tensorElementType, dimensions ...uint64) me
 // https://github.com/onnx/onnx/blob/v1.22.0/onnx/onnx.proto
 type message []byte
 
-func (m *message) integer(field protowire.Number, value uint64) {
+func (m *message) integer(field protowire.Number, value int) {
 	*m = protowire.AppendTag(*m, field, protowire.VarintType)
-	*m = protowire.AppendVarint(*m, value)
+	*m = protowire.AppendVarint(*m, uint64(value))
 }
 
 func (m *message) bytes(field protowire.Number, value []byte) {

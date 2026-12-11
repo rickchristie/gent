@@ -60,14 +60,14 @@ func (s *Sequencer) project(
 		}
 		payload["terminationReason"], payload["result"] = saved.TerminationReason, result
 		payload["status"] = runStatus(saved.TerminationReason, event.Error)
-		payload["durationMs"] = saved.Duration.Milliseconds()
+		payload["durationMs"] = int(saved.Duration.Milliseconds())
 	case *gent.ExecutionResult:
 		payload["result"] = jsonSafeValue(saved)
 		payload["terminationReason"] = saved.TerminationReason
 	case *gent.BeforeIterationEvent:
 		event.Payload = nil
 	case *gent.AfterIterationEvent:
-		payload["durationMs"] = saved.Duration.Milliseconds()
+		payload["durationMs"] = int(saved.Duration.Milliseconds())
 		event.Error = redactError(s.cfg.redactor, saved.Error)
 		if saved.Result != nil {
 			payload["action"] = saved.Result.Action
@@ -87,7 +87,7 @@ func (s *Sequencer) project(
 		event.Error = redactError(s.cfg.redactor, saved.Error)
 		payload["model"], payload["provider"] = saved.Model, saved.Provider
 		payload["streamId"], payload["streamTopicId"] = saved.StreamId, saved.StreamTopicId
-		payload["durationMs"] = saved.Duration.Milliseconds()
+		payload["durationMs"] = int(saved.Duration.Milliseconds())
 		payload["usage"] = modelUsage(saved.Response, saved.InputTokens, saved.OutputTokens)
 		if s.cfg.IncludeModelResponses {
 			payload["response"] = jsonSafeValue(s.cfg.redactor.RedactModelResponse(saved.Response))
@@ -99,7 +99,7 @@ func (s *Sequencer) project(
 		}
 	case *gent.AfterToolCallEvent:
 		event.Error = redactError(s.cfg.redactor, saved.Error)
-		payload["name"], payload["durationMs"] = saved.ToolName, saved.Duration.Milliseconds()
+		payload["name"], payload["durationMs"] = saved.ToolName, int(saved.Duration.Milliseconds())
 		if s.cfg.IncludeToolOutput {
 			payload["output"] = jsonSafeValue(s.cfg.redactor.RedactToolOutput(saved.Output))
 		}
@@ -120,7 +120,7 @@ func (s *Sequencer) project(
 	case *gent.CompactionEvent:
 		payload["scratchpadLengthBefore"] = saved.ScratchpadLengthBefore
 		payload["scratchpadLengthAfter"] = saved.ScratchpadLengthAfter
-		payload["durationMs"] = saved.Duration.Milliseconds()
+		payload["durationMs"] = int(saved.Duration.Milliseconds())
 	case *gent.CommonEvent:
 		payload["description"] = saved.Description
 		if s.cfg.IncludeCommonPayload {

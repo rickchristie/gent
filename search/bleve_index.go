@@ -371,6 +371,10 @@ func matchedTermLocation(fields blevesearch.FieldTermLocationMap) *SnippetLocati
 				if loc == nil || loc.End <= loc.Start || loc.Start > math.MaxInt {
 					continue
 				}
+				// Each position must fit a Go slice index for the caller to follow this path.
+				if len(loc.ArrayPositions) > 0 && slices.Max(loc.ArrayPositions) > math.MaxInt {
+					continue
+				}
 				if first == nil || cmp.Or(
 					loc.ArrayPositions.Compare(first.ArrayPositions),
 					cmp.Compare(loc.Start, first.Start),
@@ -380,10 +384,14 @@ func matchedTermLocation(fields blevesearch.FieldTermLocationMap) *SnippetLocati
 			}
 		}
 		if first != nil {
-			return &SnippetLocation{
-				Field: field, ArrayPositions: slices.Clone(first.ArrayPositions),
-				Start: int(first.Start),
+			result := &SnippetLocation{Field: field, Start: int(first.Start)}
+			if first.ArrayPositions != nil {
+				result.ArrayPositions = make([]int, len(first.ArrayPositions))
+				for i, position := range first.ArrayPositions {
+					result.ArrayPositions[i] = int(position)
+				}
 			}
+			return result
 		}
 	}
 	return nil

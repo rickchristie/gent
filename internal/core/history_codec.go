@@ -350,7 +350,14 @@ func (r *valueEncoder) encodeExpected(
 		}
 		return r.encodeExpected(v.Elem(), depth, expected)
 	}
-	registration, registered := r.lookupType(v.Type())
+	// A released counter field has int64 wire elements. Use its original registration and
+	// encode each count in place so ordinary batch writes need no temporary counter map.
+	wireType := v.Type()
+	if expected != wireType && expected == reflect.TypeFor[map[string]int64]() &&
+		wireType == reflect.TypeFor[map[string]int]() {
+		wireType = expected
+	}
+	registration, registered := r.lookupType(wireType)
 	if r.cloning && v.Type() == reflect.TypeFor[*runTextRef]() {
 		// A detached batch still owns this reference. Clone does not need its accepted prefix.
 		ref := v.Interface().(*runTextRef)
@@ -417,7 +424,14 @@ func (r *valueEncoder) encodeExpected(
 		}
 	}
 	if registered && registration.codec != nil {
-		data, err := r.encodeCodec(registration.codec, v.Interface(), depth)
+		source := v.Interface()
+		if wireType != v.Type() {
+			if err := r.checkMapAllocation(wireType, v.Len()); err != nil {
+				return encodingValue{}, err
+			}
+			source = convertCounters[int64](source.(map[string]int))
+		}
+		data, err := r.encodeCodec(registration.codec, source, depth)
 		if err != nil {
 			return r.inspection.failed(registration, fmt.Errorf("encode %s: %w",
 				registration.id, err))
@@ -450,7 +464,7 @@ func (r *valueEncoder) encodeExpected(
 			r.status = valueEncodeIncompatible
 			return encodingValue{}, fmt.Errorf("gent: no codec for named container %s", v.Type())
 		}
-		container, err := r.encodeContainer(v, depth)
+		container, err := r.encodeContainer(v, depth, wireType)
 		if err != nil || !registered {
 			return container, err
 		}
@@ -489,7 +503,15 @@ func (r *valueEncoder) encodeExpected(
 				}
 				continue
 			}
-			value, err := r.encodeExpected(v.Field(i), depth+1, field.typ)
+			source := v.Field(i)
+			if field.wireInt && field.typ.Kind() != reflect.Map {
+				if field.typ.Kind() == reflect.Uint64 && source.Int() < 0 {
+					return encodingValue{}, fmt.Errorf("%s.%s: gent: negative position %d",
+						v.Type(), field.name, source.Int())
+				}
+				source = source.Convert(field.typ)
+			}
+			value, err := r.encodeExpected(source, depth+1, field.typ)
 			if err != nil {
 				return encodingValue{}, fmt.Errorf("%s.%s: %w", v.Type(), field.name, err)
 			}
@@ -619,16 +641,19 @@ func (r *valueEncoder) typeNameAtDepth(t reflect.Type, depth int) (string, error
 	return "", fmt.Errorf("gent: no codec for container element %s", t)
 }
 
-func (r *valueEncoder) encodeContainer(v reflect.Value, depth int) (encodingValue, error) {
+func (r *valueEncoder) encodeContainer(
+	v reflect.Value, depth int, wireType reflect.Type,
+) (encodingValue, error) {
+	element := wireType.Elem()
 	// A byte buffer is one value, not a sequence of independently typed numbers. Named slices
 	// keep their outer type envelope; registered custom codecs have already taken precedence.
-	if v.Kind() == reflect.Slice && v.Type().Elem() == reflect.TypeFor[byte]() {
+	if v.Kind() == reflect.Slice && element == reflect.TypeFor[byte]() {
 		if err := r.checkBinarySize(v.Len()); err != nil {
 			return encodingValue{}, err
 		}
 		return r.encodeBytes(v.Bytes())
 	}
-	name, err := r.typeName(v.Type().Elem())
+	name, err := r.typeName(element)
 	if err != nil {
 		return encodingValue{}, err
 	}
@@ -641,10 +666,10 @@ func (r *valueEncoder) encodeContainer(v reflect.Value, depth int) (encodingValu
 		if !c.Nil {
 			// The reader needs real storage even for a zero-size pointer target. Check the same
 			// padded allocation here so a tight bound cannot accept an unreadable component.
-			if err := r.checkValueAllocation(pointerStorageType(v.Type().Elem()), 1); err != nil {
+			if err := r.checkValueAllocation(pointerStorageType(element), 1); err != nil {
 				return encodingValue{}, err
 			}
-			item, err := r.encodeExpected(v.Elem(), depth+1, v.Type().Elem())
+			item, err := r.encodeExpected(v.Elem(), depth+1, element)
 			if err != nil {
 				return encodingValue{}, err
 			}
@@ -656,16 +681,14 @@ func (r *valueEncoder) encodeContainer(v reflect.Value, depth int) (encodingValu
 		if err != nil {
 			return encodingValue{}, err
 		}
-		if err := r.checkValueAllocation(v.Type().Key(), v.Len()); err != nil {
-			return encodingValue{}, err
-		}
-		if err := r.checkValueAllocation(v.Type().Elem(), v.Len()); err != nil {
+		if err := r.checkMapAllocation(wireType, v.Len()); err != nil {
 			return encodingValue{}, err
 		}
 		keys := mapKeyNormalizer{registry: r.CodecRegistry}
 		if v.Len() > 0 {
 			c.Items = make([]encodedMapItem[encodingValue], 0, min(v.Len(), codecInitialCapacity))
 		}
+		convert := element != v.Type().Elem()
 		iter := v.MapRange()
 		for iter.Next() {
 			key, err := r.valueExpected(iter.Key().Interface(), depth+1, v.Type().Key())
@@ -681,7 +704,11 @@ func (r *valueEncoder) encodeContainer(v reflect.Value, depth int) (encodingValu
 					return encodingValue{}, keys.collisionError(v.Type())
 				}
 			}
-			value, err := r.encodeExpected(iter.Value(), depth+1, v.Type().Elem())
+			item := iter.Value()
+			if convert {
+				item = item.Convert(element)
+			}
+			value, err := r.encodeExpected(item, depth+1, element)
 			if err != nil {
 				return encodingValue{}, err
 			}
@@ -693,14 +720,14 @@ func (r *valueEncoder) encodeContainer(v reflect.Value, depth int) (encodingValu
 		}
 		return encodingValue{Type: "map", Version: 1, Data: c}, nil
 	default:
-		if err := r.checkValueAllocation(v.Type().Elem(), v.Len()); err != nil {
+		if err := r.checkValueAllocation(element, v.Len()); err != nil {
 			return encodingValue{}, err
 		}
 		if v.Len() > 0 {
 			c.Values = make([]encodingValue, 0, min(v.Len(), codecInitialCapacity))
 		}
 		for i := 0; i < v.Len(); i++ {
-			item, err := r.encodeExpected(v.Index(i), depth+1, v.Type().Elem())
+			item, err := r.encodeExpected(v.Index(i), depth+1, element)
 			if err != nil {
 				return encodingValue{}, err
 			}

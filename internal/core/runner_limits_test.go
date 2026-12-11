@@ -14,7 +14,7 @@ func TestRunnerTurnAndRunLimits(t *testing.T) {
 	}
 	type expected struct {
 		firstCalls, finalCalls int
-		turnUse, runUse        int64
+		turnUse, runUse        int
 	}
 	type testCase struct {
 		name     string
@@ -124,5 +124,5 @@ func TestRunnerContinuesAfterLimitConfigurationChange(t *testing.T) {
 	assert.Equal(t, &ExecutionResult{Status: ExecutionFinished, TurnId: turnId,
 		TerminationReason: TerminationSuccess, Output: []ContentPart{TextPart("Complete")}}, result)
 	assert.Equal(t, 2, calls)
-	assert.Equal(t, int64(2), restored.Context.Stats().GetTurnCounter(SCIterations))
+	assert.Equal(t, 2, restored.Context.Stats().GetTurnCounter(SCIterations))
 }

@@ -777,15 +777,15 @@ capture or transfer method is needed. Same-process transfer also uses a Recorder
 **Locked capture recommendation (D145).** This read-only method recommends a capture for a batch.
 
 ```go
-func (batch *SaveBatch) ShouldCaptureRunStateSnapshot(everyNEvents uint64) bool
+func (batch *SaveBatch) ShouldCaptureRunStateSnapshot(everyNEvents int) bool
 ```
 
 Return true for a completed compaction savepoint or a batch that carries a CompactionEvent. A
 pause can accept the event before the Runner reaches the completed compaction savepoint. A positive
 interval also selects a batch that crosses a multiple of that many events. For example, with 100,
-the move from event 95 to 103 selects one capture at 103. Zero selects compaction only. An exact
-retry with the same interval gives the same answer. The decision adds no stored fields. The
-application chooses whether to call the capture callback and must still store each complete batch.
+the move from event 95 to 103 selects one capture at 103. A nonpositive interval selects compaction
+only. An exact retry with the same interval gives the same answer. The application chooses whether
+to call the capture callback and must store each complete batch. The decision adds no stored fields.
 
 A captured value is a candidate until its batch is accepted. Store batch and RunStateSnapshot
 atomically where possible, or commit the batch before publishing the RunStateSnapshot. Never publish
@@ -1006,7 +1006,7 @@ type AttachmentRef struct {
     RunId     string `json:"runId"`
     Id        string `json:"id"`
     MIMEType  string `json:"mimeType"`
-    SizeBytes int64  `json:"sizeBytes"`
+    SizeBytes int    `json:"sizeBytes"`
 }
 ```
 
@@ -1186,7 +1186,7 @@ func NewRunState(runId string) *RunState
 func (codecs *CodecRegistry) MarshalRunState(state *RunState) ([]byte, error)
 func (codecs *CodecRegistry) UnmarshalRunState(data []byte) (*RunStateLoadResult, error)
 func (state *RunState) RunId() string
-func (state *RunState) LastAppliedEventSequenceNumber() uint64
+func (state *RunState) LastAppliedEventSequenceNumber() int
 func (state *RunState) Apply(
     batch *SaveBatch, codecs *CodecRegistry,
 ) (*ApplyStateResult, error)
@@ -1199,8 +1199,8 @@ func (batch *SaveBatch) Receipt() BatchReceipt
 
 type BatchReceipt struct {
     BatchId                  string
-    FirstEventSequenceNumber uint64
-    LastEventSequenceNumber  uint64
+    FirstEventSequenceNumber int
+    LastEventSequenceNumber  int
 }
 
 type RunStateLoadStatus string
@@ -1267,8 +1267,8 @@ type ApplyStateResult struct {
     Status                              ApplyStateStatus
     Reason                              ApplyFailureReason
     Detail                              string
-    ExpectedPreviousEventSequenceNumber uint64
-    ReceivedPreviousEventSequenceNumber uint64
+    ExpectedPreviousEventSequenceNumber int
+    ReceivedPreviousEventSequenceNumber int
 }
 ```
 
@@ -1625,8 +1625,8 @@ type Limit struct {
     Scope    LimitScope
 }
 
-func (stats *ExecutionStats) GetCounter(key StatKey) int64
-func (stats *ExecutionStats) GetTurnCounter(key StatKey) int64
+func (stats *ExecutionStats) GetCounter(key StatKey) int
+func (stats *ExecutionStats) GetTurnCounter(key StatKey) int
 func (stats *ExecutionStats) GetGauge(key StatKey) float64
 ```
 
@@ -1800,8 +1800,8 @@ type SubscriberStop struct {
     RunId                           string
     AttemptId                       string
     Reason                          SubscriberStopReason
-    LastDeliveredEventSequenceNumber uint64
-    LastAcceptedEventSequenceNumber  uint64
+    LastDeliveredEventSequenceNumber int
+    LastAcceptedEventSequenceNumber  int
     Error                           error
 }
 ```
@@ -1850,7 +1850,7 @@ must preserve the mandatory read-only contract shown here:
 // Deduplicate Live previews by RunId, AttemptId, and EventSequenceNumber.
 // Deduplicate Accepted events by RunId and EventSequenceNumber.
 type RecordedEvent struct {
-    EventSequenceNumber uint64
+    EventSequenceNumber int
     RunId               string
     TurnId              string
     Ts                  time.Time
@@ -2471,7 +2471,7 @@ The recorder chooses the capture interval and saves every batch.
 ```go
 type RunRecorder struct {
     Store *RunStore
-    Every uint64
+    Every int
 }
 
 func (r *RunRecorder) Save(
@@ -2499,10 +2499,10 @@ error if its storage operation fails. A full application loader must expose miss
 explicit outcome.
 
 ```go
-func fetchAcceptedHead(ctx context.Context, runId string) (uint64, error)
-func fetchRunStateSnapshot(ctx context.Context, runId string, head uint64) ([]byte, error)
+func fetchAcceptedHead(ctx context.Context, runId string) (int, error)
+func fetchRunStateSnapshot(ctx context.Context, runId string, head int) ([]byte, error)
 func fetchBatches(
-    ctx context.Context, runId string, after, through uint64,
+    ctx context.Context, runId string, after, through int,
 ) ([]*gent.SaveBatch, error)
 ```
 

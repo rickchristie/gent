@@ -5,9 +5,9 @@ import "fmt"
 // The checkpoint starts the replay cursor. Accepted progress sets its end and event limit.
 // Keep the allocation counter at its accepted value so new calls cannot reuse saved IDs.
 type modelReplay struct {
-	next                uint64
-	end                 uint64
-	eventSequenceNumber uint64
+	next                int
+	end                 int
+	eventSequenceNumber int
 	iteration           int
 }
 

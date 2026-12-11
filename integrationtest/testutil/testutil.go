@@ -52,7 +52,7 @@ type CompactionConfig struct {
 	// Type selects the compaction strategy.
 	Type CompactionType
 	// TriggerIterations: compact every N iterations.
-	TriggerIterations int64
+	TriggerIterations int
 	// WindowSize: for sliding window, how many recent iterations to keep.
 	WindowSize int
 	// KeepRecent: for summarization, how many recent iterations

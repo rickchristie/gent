@@ -142,7 +142,7 @@ func TestRefusalBeforeResponseGuards(t *testing.T) {
 			assert.Equal(t, "", value)
 			assert.Equal(t, 0, validations)
 			assert.Equal(t, 0, toolCalls)
-			assert.Equal(t, int64(0), execCtx.Stats().GetCounter(gent.SCRepetitionLoopTotal))
+			assert.Equal(t, 0, execCtx.Stats().GetCounter(gent.SCRepetitionLoopTotal))
 			entries := execCtx.History().Entries
 			if assert.Len(t, entries, 2) {
 				parts := choice.Parts

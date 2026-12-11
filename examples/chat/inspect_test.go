@@ -51,7 +51,7 @@ func TestInspectionReadsAcceptedStateWithoutExecution(t *testing.T) {
 	type expected struct {
 		status  int
 		calls   int64
-		head    uint64
+		head    int
 		batches int
 	}
 	type testCase struct {
@@ -195,7 +195,8 @@ func TestInspectionReportsUnavailableInputs(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			app, _ := testApplication(t, 0)
-			app.store.claim("empty")
+			writer := &memoryRecorder{store: app.store}
+			writer.claim("empty")
 			request := httptest.NewRequest(http.MethodGet, "/api/inspect?"+test.input.query, nil)
 			response := httptest.NewRecorder()
 			app.routes().ServeHTTP(response, request)

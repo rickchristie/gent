@@ -10,8 +10,8 @@ import (
 // Restore preserve them. Updates check configured limits. Methods are safe for concurrent use.
 type ExecutionStats struct {
 	mu            sync.RWMutex
-	counters      map[string]int64
-	turnBaselines map[string]int64
+	counters      map[string]int
+	turnBaselines map[string]int
 	gauges        map[string]float64
 	execCtx       *ExecutionContext // back-ref for limit checking
 }
@@ -21,7 +21,7 @@ type ExecutionStats struct {
 // limit checking.
 func NewExecutionStats() *ExecutionStats {
 	return &ExecutionStats{
-		counters: make(map[string]int64),
+		counters: make(map[string]int),
 		gauges:   make(map[string]float64),
 	}
 }
@@ -32,7 +32,7 @@ func newExecutionStatsWithContext(
 	execCtx *ExecutionContext,
 ) *ExecutionStats {
 	return &ExecutionStats{
-		counters: make(map[string]int64),
+		counters: make(map[string]int),
 		gauges:   make(map[string]float64),
 		execCtx:  execCtx,
 	}
@@ -41,7 +41,7 @@ func newExecutionStatsWithContext(
 // IncrCounter adds a nonnegative delta to a cumulative run counter. A new key starts at zero.
 // NewTurn records baselines instead of reducing these values. Negative deltas panic.
 // Protected keys such as SCIterations are ignored; only the Runner changes them.
-func (s *ExecutionStats) IncrCounter(key StatKey, delta int64) {
+func (s *ExecutionStats) IncrCounter(key StatKey, delta int) {
 	if delta < 0 {
 		panic("gent: IncrCounter called with negative delta")
 	}
@@ -56,7 +56,7 @@ func (s *ExecutionStats) IncrCounter(key StatKey, delta int64) {
 // for protected keys; the public IncrCounter method cannot change those keys.
 func (s *ExecutionStats) incrCounterDirect(
 	key StatKey,
-	delta int64,
+	delta int,
 ) {
 	sKey := string(key)
 
@@ -71,8 +71,8 @@ func (s *ExecutionStats) incrCounterDirect(
 
 }
 
-// GetCounter returns the current value of a counter, or 0 if not set.
-func (s *ExecutionStats) GetCounter(key StatKey) int64 {
+// GetCounter returns the cumulative value, or zero for a new key.
+func (s *ExecutionStats) GetCounter(key StatKey) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.counters[string(key)]
@@ -81,7 +81,7 @@ func (s *ExecutionStats) GetCounter(key StatKey) int64 {
 // GetTurnCounter returns usage since the accepted start of the current turn. Continue and
 // Restore preserve that baseline. Active reads include provisional updates; saved replay restores
 // only accepted usage. A new turn does not reduce GetCounter's cumulative value.
-func (s *ExecutionStats) GetTurnCounter(key StatKey) int64 {
+func (s *ExecutionStats) GetTurnCounter(key StatKey) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.counters[string(key)] - s.turnBaselines[string(key)]
@@ -95,13 +95,13 @@ func (s *ExecutionStats) resetTurn() {
 	clear(s.gauges)
 }
 
-func (s *ExecutionStats) savedTurnBaselines() map[string]int64 {
+func (s *ExecutionStats) savedTurnBaselines() map[string]int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return maps.Clone(s.turnBaselines)
 }
 
-func (s *ExecutionStats) limitCounter(key StatKey, scope LimitScope) int64 {
+func (s *ExecutionStats) limitCounter(key StatKey, scope LimitScope) int {
 	if scope == LimitRun {
 		return s.GetCounter(key)
 	}
@@ -186,10 +186,10 @@ func (s *ExecutionStats) resetGaugesByPrefix(
 
 // Counters returns an independent measurement of cumulative run counters. Copying the map
 // keeps it stable while concurrent operations change the live measurements.
-func (s *ExecutionStats) Counters() map[string]int64 {
+func (s *ExecutionStats) Counters() map[string]int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	result := make(map[string]int64, len(s.counters))
+	result := make(map[string]int, len(s.counters))
 	for k, v := range s.counters {
 		result[k] = v
 	}
@@ -209,29 +209,29 @@ func (s *ExecutionStats) Gauges() map[string]float64 {
 
 // GetTotalInputTokens returns the total input tokens across all
 // models and turns in this run.
-func (s *ExecutionStats) GetTotalInputTokens() int64 {
+func (s *ExecutionStats) GetTotalInputTokens() int {
 	return s.GetCounter(SCInputTokens)
 }
 
 // GetTotalOutputTokens returns the total output tokens across all
 // models and turns in this run.
-func (s *ExecutionStats) GetTotalOutputTokens() int64 {
+func (s *ExecutionStats) GetTotalOutputTokens() int {
 	return s.GetCounter(SCOutputTokens)
 }
 
 // GetTotalTokens returns the total tokens (input + output) across
 // all models and turns in this run.
-func (s *ExecutionStats) GetTotalTokens() int64 {
+func (s *ExecutionStats) GetTotalTokens() int {
 	return s.GetCounter(SCTotalTokens)
 }
 
 // GetToolCallCount returns the total number of tool calls
 // across all turns in this run.
-func (s *ExecutionStats) GetToolCallCount() int64 {
+func (s *ExecutionStats) GetToolCallCount() int {
 	return s.GetCounter(SCToolCalls)
 }
 
 // GetIterations returns the cumulative iteration count across all turns in this run.
-func (s *ExecutionStats) GetIterations() int64 {
+func (s *ExecutionStats) GetIterations() int {
 	return s.GetCounter(SCIterations)
 }

@@ -37,7 +37,7 @@ func TestHistoryReplayCursorsAndLostCompletion(t *testing.T) {
 	require.Equal(t, gent.ExecutionPaused, paused.Status)
 	assert.Equal(t, RunStatusPaused, seq.Snapshot().Status)
 	savedCursor := store.view.LastAppliedEventSequenceNumber
-	assert.Greater(t, savedCursor, uint64(128))
+	assert.Greater(t, savedCursor, 128)
 	assert.Equal(t, savedCursor, store.view.Checkpoint.EventSequenceNumber)
 	archive := gent.NewRunView(execCtx.RunId())
 	codecs := gent.NewCodecRegistry()
@@ -165,7 +165,7 @@ func TestHistoryReplayModelAttemptsAndKnownUsage(t *testing.T) {
 	paused := <-done
 	require.NoError(t, paused.err)
 	require.Equal(t, gent.ExecutionPaused, paused.execution.Status)
-	assert.Equal(t, int64(20), execCtx.Stats().GetCounter(gent.SCTotalTokens))
+	assert.Equal(t, 20, execCtx.Stats().GetCounter(gent.SCTotalTokens))
 	freshSeq, err := RestoreSequencer(*store.view, config)
 	require.NoError(t, err)
 	defer freshSeq.Close()
@@ -181,13 +181,13 @@ func TestHistoryReplayModelAttemptsAndKnownUsage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, gent.RestoreReady, restored.Status)
 	defer restored.Context.Release()
-	assert.Equal(t, int64(20), restored.Context.Stats().GetCounter(gent.SCTotalTokens))
+	assert.Equal(t, 20, restored.Context.Stats().GetCounter(gent.SCTotalTokens))
 	value, completed, err := fresh.Continue(restored.Context)
 	require.NoError(t, err)
 	assert.Equal(t, gent.ExecutionFinished, completed.Status)
 	assert.Equal(t, "complete answer", value)
 	assert.Len(t, freshModel.CapturedRequests, 1)
-	assert.Equal(t, int64(40), restored.Context.Stats().GetCounter(gent.SCTotalTokens))
+	assert.Equal(t, 40, restored.Context.Stats().GetCounter(gent.SCTotalTokens))
 	snapshot := freshSeq.Snapshot()
 	require.Len(t, snapshot.ModelCalls, 2)
 	first, second := snapshot.ModelCalls[0], snapshot.ModelCalls[1]

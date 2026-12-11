@@ -94,8 +94,8 @@ func TestNativeHistory_Recovery(t *testing.T) {
 			} else if assert.NoError(t, err) {
 				assert.Equal(t, []gent.ContentPart{gent.TextContent{Text: "Policy P10 permits it."}},
 					result.Output)
-				assert.Equal(t, int64(40), restored.Stats().GetCounter(gent.SCTotalTokens))
-				expectedCalls := int64(test.expected.beforeTools + test.expected.afterTools)
+				assert.Equal(t, 40, restored.Stats().GetCounter(gent.SCTotalTokens))
+				expectedCalls := test.expected.beforeTools + test.expected.afterTools
 				if test.name == "uncertain call" || test.input.event != "" {
 					expectedCalls = 1
 				}

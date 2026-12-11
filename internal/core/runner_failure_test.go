@@ -147,5 +147,5 @@ func TestRunnerUnexpectedFailurePreservesAcceptedTask(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "Keep this task", value)
 	assert.Equal(t, execCtx.TurnId(), result.TurnId)
-	assert.Equal(t, int64(1), restored.Context.Stats().GetCounter(SCIterations))
+	assert.Equal(t, 1, restored.Context.Stats().GetCounter(SCIterations))
 }

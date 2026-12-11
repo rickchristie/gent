@@ -94,7 +94,7 @@ func TestNativeAgent_CompletionStates(t *testing.T) {
 			value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read.")))
 			test.expected.result.TurnId = execCtx.TurnId()
 			assert.Equal(t, test.expected, expected{value, result, calls, err})
-			assert.Equal(t, int64(test.expected.calls), execCtx.Stats().GetCounter(gent.SCToolCalls))
+			assert.Equal(t, test.expected.calls, execCtx.Stats().GetCounter(gent.SCToolCalls))
 		})
 	}
 }

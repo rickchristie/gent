@@ -90,7 +90,8 @@ version used for indexing. To bound context by character count, walk UTF-8 chara
 backward and forward from that offset.
 
 - For a Bleve match, the offset points to a matched term. Gent selects the first occurrence
-  by field name, array path, then start byte. An empty array path denotes a scalar.
+  by field name, array path, then start byte. The path is a slice of zero-based Go indexes
+  (`[]int`), from the outermost array to the innermost. An empty path denotes a scalar.
   The display highlight is selected separately and can cover a different occurrence.
 - For a FlatIndex result, the field is empty. The offset points to the winning chunk's snippet
   in the adapter's canonical source. Supply `Chunk.SnippetOffset` when you know its start.

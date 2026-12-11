@@ -19,10 +19,10 @@ import (
 // resize or repair images. The default decoded pixel limit bounds decoder memory use even when a
 // very small compressed file declares large dimensions. Configuration is fixed before use.
 type ImageOutput struct {
-	maxFileSizeBytes int64
+	maxFileSizeBytes int
 	maxWidth         int
 	maxHeight        int
-	maxDecodedPixels uint64
+	maxDecodedPixels int
 	allowedMIMETypes []string
 	validator        customValidator[[]gent.BinaryContent]
 }
@@ -31,7 +31,7 @@ func NewImageOutput() *ImageOutput {
 	return &ImageOutput{maxDecodedPixels: 64 << 20}
 }
 
-func (o *ImageOutput) SetMaxFileSizeBytes(value int64) *ImageOutput {
+func (o *ImageOutput) SetMaxFileSizeBytes(value int) *ImageOutput {
 	o.maxFileSizeBytes = value
 	return o
 }
@@ -47,8 +47,8 @@ func (o *ImageOutput) SetMaxHeight(value int) *ImageOutput {
 }
 
 // SetMaxDecodedPixels bounds pixels per image before full decoding. Zero disables this resource
-// limit. Width and height constraints remain separate and are always checked when configured.
-func (o *ImageOutput) SetMaxDecodedPixels(value uint64) *ImageOutput {
+// limit. Configure and Process reject a negative limit. Width and height limits apply separately.
+func (o *ImageOutput) SetMaxDecodedPixels(value int) *ImageOutput {
 	o.maxDecodedPixels = value
 	return o
 }
@@ -83,7 +83,7 @@ func (o *ImageOutput) Instructions() string {
 }
 
 func (o *ImageOutput) check() error {
-	if o.maxFileSizeBytes < 0 || o.maxWidth < 0 || o.maxHeight < 0 {
+	if o.maxFileSizeBytes < 0 || o.maxWidth < 0 || o.maxHeight < 0 || o.maxDecodedPixels < 0 {
 		return errors.New("output: image limits must not be negative")
 	}
 	for _, mime := range o.allowedMIMETypes {
@@ -170,7 +170,7 @@ func (o *ImageOutput) validateImage(
 	if err := ctx.Err(); err != nil {
 		return "", "", err
 	}
-	if limit := o.maxFileSizeBytes; limit > 0 && int64(len(value.Data)) > limit {
+	if limit := o.maxFileSizeBytes; limit > 0 && len(value.Data) > limit {
 		return "", fmt.Sprintf(
 			"Image %d is %d bytes. The maximum is %d. Return a smaller image file.",
 			index, len(value.Data), limit), nil
@@ -206,7 +206,7 @@ func (o *ImageOutput) validateImage(
 			"Image %d is %d pixels high. The maximum is %d. Return an image no higher than %d pixels.",
 			index, config.Height, o.maxHeight, o.maxHeight), nil
 	}
-	if limit := o.maxDecodedPixels; limit > 0 && uint64(config.Height) > limit/uint64(config.Width) {
+	if limit := o.maxDecodedPixels; limit > 0 && config.Height > limit/config.Width {
 		return "", fmt.Sprintf(
 			"Image %d exceeds the decoder limit of %d pixels. Return a smaller image.", index, limit), nil
 	}

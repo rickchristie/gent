@@ -36,7 +36,7 @@ func sample(label string) {
 	runtime.ReadMemStats(&stats)
 	native := C.mallinfo2()
 	fmt.Printf("%s heap=%d native_live=%d native_free=%d", label, stats.HeapAlloc,
-		uint64(native.uordblks)+uint64(native.hblkhd), uint64(native.fordblks))
+		native.uordblks+native.hblkhd, native.fordblks)
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, "VmRSS:") || strings.HasPrefix(line, "Threads:") {
 			fmt.Printf(" %s", strings.TrimSpace(line))

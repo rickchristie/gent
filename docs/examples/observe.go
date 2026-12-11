@@ -60,7 +60,7 @@ func subscriberConfig(live, accepted gent.Subscriber) *gent.Config {
 // docs:start stream-keys
 type AcceptedKey struct {
 	RunId               string
-	EventSequenceNumber uint64
+	EventSequenceNumber int
 }
 
 type LiveKey struct {

@@ -16,7 +16,7 @@ func TestSequencerCallCorrelationRequiresIdentity(t *testing.T) {
 	type expected struct {
 		model  ModelCall
 		tool   ToolCall
-		cursor uint64
+		cursor int
 	}
 	type testCase struct {
 		name     string

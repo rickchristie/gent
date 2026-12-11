@@ -101,7 +101,7 @@ const (
 type Event struct {
 	TurnId              string    `json:"turnId"`
 	AttemptId           string    `json:"attemptId,omitempty"`
-	EventSequenceNumber uint64    `json:"eventSequenceNumber"`
+	EventSequenceNumber int       `json:"eventSequenceNumber"`
 	RunId               string    `json:"runId"`
 	Ts                  time.Time `json:"ts"`
 	Type                EventType `json:"type"`
@@ -132,7 +132,7 @@ type Snapshot struct {
 	LastUpdatedTs time.Time  `json:"lastUpdatedTs"`
 	CompletedTs   *time.Time `json:"completedTs,omitempty"`
 
-	LastEventSequenceNumber uint64 `json:"lastEventSequenceNumber"`
+	LastEventSequenceNumber int `json:"lastEventSequenceNumber"`
 
 	Result *RunResult `json:"result,omitempty"`
 	Stats  RunStats   `json:"stats"`
@@ -174,11 +174,11 @@ type Context struct {
 	StartedTs     time.Time  `json:"startedTs"`
 	LastUpdatedTs time.Time  `json:"lastUpdatedTs"`
 	CompletedTs   *time.Time `json:"completedTs,omitempty"`
-	DurationMs    int64      `json:"durationMs,omitempty"`
+	DurationMs    int        `json:"durationMs,omitempty"`
 
-	StartedEventSequenceNumber   uint64 `json:"startedEventSequenceNumber"`
-	LastEventSequenceNumber      uint64 `json:"lastEventSequenceNumber"`
-	CompletedEventSequenceNumber uint64 `json:"completedEventSequenceNumber,omitempty"`
+	StartedEventSequenceNumber   int `json:"startedEventSequenceNumber"`
+	LastEventSequenceNumber      int `json:"lastEventSequenceNumber"`
+	CompletedEventSequenceNumber int `json:"completedEventSequenceNumber,omitempty"`
 
 	Error *Error `json:"error,omitempty"`
 }
@@ -197,11 +197,11 @@ type Iteration struct {
 	StartedTs     time.Time  `json:"startedTs"`
 	LastUpdatedTs time.Time  `json:"lastUpdatedTs"`
 	CompletedTs   *time.Time `json:"completedTs,omitempty"`
-	DurationMs    int64      `json:"durationMs,omitempty"`
+	DurationMs    int        `json:"durationMs,omitempty"`
 
-	StartedEventSequenceNumber   uint64 `json:"startedEventSequenceNumber"`
-	LastEventSequenceNumber      uint64 `json:"lastEventSequenceNumber"`
-	CompletedEventSequenceNumber uint64 `json:"completedEventSequenceNumber,omitempty"`
+	StartedEventSequenceNumber   int `json:"startedEventSequenceNumber"`
+	LastEventSequenceNumber      int `json:"lastEventSequenceNumber"`
+	CompletedEventSequenceNumber int `json:"completedEventSequenceNumber,omitempty"`
 
 	ModelCallIds []string `json:"modelCallIds,omitempty"`
 	ToolCallIds  []string `json:"toolCallIds,omitempty"`
@@ -229,11 +229,11 @@ type ModelCall struct {
 	StartedTs     time.Time  `json:"startedTs"`
 	LastUpdatedTs time.Time  `json:"lastUpdatedTs"`
 	CompletedTs   *time.Time `json:"completedTs,omitempty"`
-	DurationMs    int64      `json:"durationMs,omitempty"`
+	DurationMs    int        `json:"durationMs,omitempty"`
 
-	StartedEventSequenceNumber   uint64 `json:"startedEventSequenceNumber"`
-	LastEventSequenceNumber      uint64 `json:"lastEventSequenceNumber"`
-	CompletedEventSequenceNumber uint64 `json:"completedEventSequenceNumber,omitempty"`
+	StartedEventSequenceNumber   int `json:"startedEventSequenceNumber"`
+	LastEventSequenceNumber      int `json:"lastEventSequenceNumber"`
+	CompletedEventSequenceNumber int `json:"completedEventSequenceNumber,omitempty"`
 
 	Request  any          `json:"request,omitempty"`
 	Response any          `json:"response,omitempty"`
@@ -247,7 +247,7 @@ type ModelStream struct {
 	Content                      []gent.ContentPart `json:"content,omitempty"`
 	ContentTruncated             bool               `json:"contentTruncated,omitempty"`
 	ChunkCount                   int                `json:"chunkCount"`
-	LastChunkEventSequenceNumber uint64             `json:"lastChunkEventSequenceNumber,omitempty"`
+	LastChunkEventSequenceNumber int                `json:"lastChunkEventSequenceNumber,omitempty"`
 }
 
 // ModelUsage contains normalized token usage.
@@ -275,11 +275,11 @@ type ToolCall struct {
 	StartedTs     time.Time  `json:"startedTs"`
 	LastUpdatedTs time.Time  `json:"lastUpdatedTs"`
 	CompletedTs   *time.Time `json:"completedTs,omitempty"`
-	DurationMs    int64      `json:"durationMs,omitempty"`
+	DurationMs    int        `json:"durationMs,omitempty"`
 
-	StartedEventSequenceNumber   uint64 `json:"startedEventSequenceNumber"`
-	LastEventSequenceNumber      uint64 `json:"lastEventSequenceNumber"`
-	CompletedEventSequenceNumber uint64 `json:"completedEventSequenceNumber,omitempty"`
+	StartedEventSequenceNumber   int `json:"startedEventSequenceNumber"`
+	LastEventSequenceNumber      int `json:"lastEventSequenceNumber"`
+	CompletedEventSequenceNumber int `json:"completedEventSequenceNumber,omitempty"`
 
 	Args   any    `json:"args,omitempty"`
 	Output any    `json:"output,omitempty"`
@@ -291,7 +291,7 @@ type Error struct {
 	Message string `json:"message"`
 	Type    string `json:"type,omitempty"`
 
-	EventSequenceNumber uint64    `json:"eventSequenceNumber,omitempty"`
+	EventSequenceNumber int       `json:"eventSequenceNumber,omitempty"`
 	Ts                  time.Time `json:"ts,omitempty"`
 	EventName           string    `json:"eventName,omitempty"`
 	Source              string    `json:"source,omitempty"`
@@ -316,9 +316,9 @@ type RunStats struct {
 	CachedInputTokens int `json:"cachedInputTokens"`
 	TotalTokens       int `json:"totalTokens"`
 
-	DurationMs      int64 `json:"durationMs"`
-	ModelDurationMs int64 `json:"modelDurationMs"`
-	ToolDurationMs  int64 `json:"toolDurationMs"`
+	DurationMs      int `json:"durationMs"`
+	ModelDurationMs int `json:"modelDurationMs"`
+	ToolDurationMs  int `json:"toolDurationMs"`
 
 	ParseErrorCount      int `json:"parseErrorCount"`
 	OutputRejectionCount int `json:"outputRejectionCount"`

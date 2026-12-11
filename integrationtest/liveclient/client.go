@@ -172,7 +172,7 @@ func (c *Client) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	cost := tokenCost{}
 	if generation {
-		cost = tokenCost{input: max(1, r.ContentLength), output: int64(call.output)}
+		cost = tokenCost{input: max(1, int(r.ContentLength)), output: call.output}
 		if cost.output == 0 {
 			// Some test calls leave the output ceiling to the model. Reserve an allowance
 			// without changing the native request or claiming an exact token count.

@@ -55,39 +55,39 @@ func limitContent(parts []gent.ContentPart, remaining int) ([]gent.ContentPart, 
 func contentSize(parts []gent.ContentPart) int {
 	var size int
 	for _, part := range parts {
-		var cost int64
+		var cost int
 		switch part := part.(type) {
 		case *gent.AssistantContent:
-			cost = int64(contentSize(part.Content))
+			cost = contentSize(part.Content)
 		case gent.CachedContent:
-			cost = int64(contentSize([]gent.ContentPart{part.ContentPart}))
+			cost = contentSize([]gent.ContentPart{part.ContentPart})
 		case *gent.CachedContent:
-			cost = int64(contentSize([]gent.ContentPart{part.ContentPart}))
+			cost = contentSize([]gent.ContentPart{part.ContentPart})
 		case gent.DataContent:
-			cost = int64(len(part.String()))
+			cost = len(part.String())
 		case *gent.DataContent:
-			cost = int64(len(part.String()))
+			cost = len(part.String())
 
 		case gent.TextContent:
-			cost = int64(len(part.Text))
+			cost = len(part.Text)
 		case *gent.TextContent:
-			cost = int64(len(part.Text))
+			cost = len(part.Text)
 		case gent.BinaryContent:
-			cost = int64(len(part.Data))
+			cost = len(part.Data)
 		case *gent.BinaryContent:
-			cost = int64(len(part.Data))
+			cost = len(part.Data)
 		// Charge the original size for media, including when replay supplies a reference.
 		case *gent.AttachmentRef:
 			cost = part.SizeBytes
 		case gent.ImageURLContent:
-			cost = int64(len(part.URL))
+			cost = len(part.URL)
 		case *gent.ImageURLContent:
-			cost = int64(len(part.URL))
+			cost = len(part.URL)
 		}
-		if cost > int64(math.MaxInt-size) {
+		if cost > math.MaxInt-size {
 			return math.MaxInt
 		}
-		size += int(cost)
+		size += cost
 	}
 	return size
 }

@@ -61,7 +61,7 @@ const (
 )
 
 type displayEvent struct {
-	EventSequenceNumber uint64        `json:"eventSequenceNumber"`
+	EventSequenceNumber int           `json:"eventSequenceNumber"`
 	RunId               string        `json:"runId"`
 	TurnId              string        `json:"turnId"`
 	AttemptId           string        `json:"attemptId"`
@@ -322,7 +322,7 @@ func (hub *eventHub) publish(runId string, frame *browserFrame) error {
 	return nil
 }
 
-func (hub *eventHub) previews(runId string, head uint64) ([]*displayEvent, bool) {
+func (hub *eventHub) previews(runId string, head int) ([]*displayEvent, bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	room := hub.room(runId)

@@ -75,7 +75,7 @@ func checkProviderToolJSON(t *testing.T, base context.Context, model gent.Model,
 		value       providerLoopValue
 		calls       []providerLookupInput
 		validations []providerLoopValue
-		rejected    int64
+		rejected    int
 		result      *gent.ExecutionResult
 		err         error
 	}

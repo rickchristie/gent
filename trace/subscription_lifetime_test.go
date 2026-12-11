@@ -9,6 +9,27 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestUnsubscribeKeepsOtherSubscriber(t *testing.T) {
+	seq := newTestSequencer(t, "run", Config{})
+	defer seq.Close()
+	first, unsubscribe := seq.SubscribeWithConfig(SubscribeConfig{BufferSize: 1})
+	defer unsubscribe()
+	second, err := seq.SubscribeWithLimits(gent.DeliveryConfig{MaxEvents: 1})
+	if !assert.NoError(t, err) {
+		return
+	}
+	defer second.Close()
+	recordTestValue(t, seq, "common", &gent.CommonEvent{})
+	event := receiveLive(t, first)
+	assert.Equal(t, event, receiveLive(t, second.Events()))
+
+	unsubscribe()
+	recordTestValue(t, seq, "common", &gent.CommonEvent{})
+	replayed, err := seq.EventsAfter(event.EventSequenceNumber)
+	assert.NoError(t, err)
+	assert.Equal(t, replayed, []*Event{receiveLive(t, second.Events())})
+}
+
 func TestSubscriptionCloseAndUnsubscribe(t *testing.T) {
 	type input struct {
 		bufferSize int

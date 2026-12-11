@@ -142,7 +142,7 @@ func TestRunViewDisplayPoliciesFromSavedBatches(t *testing.T) {
 			execCtx, err := runner.NewExecutionContext(context.Background(), t.Name())
 			require.NoError(t, err)
 			defer execCtx.Release()
-			*writer = *store.claim(execCtx.RunId())
+			writer.claim(execCtx.RunId())
 			_, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Review the queue.")))
 			require.NoError(t, err)
 			saves, ok := store.read(execCtx.RunId())

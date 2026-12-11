@@ -104,7 +104,7 @@ func TestProgramErrorGuidanceIsAutomatic(t *testing.T) {
 		parts := records[0].Response().Parts()
 		assert.Equal(t, []gent.ContentPart{gent.TextPart("SAFE ERROR"),
 			gent.TextPart("<output>\ncall_error undefined\n</output>")}, parts[1:])
-		assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCToolCallsErrorTotal))
+		assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCToolCallsErrorTotal))
 	})
 }
 
@@ -179,7 +179,7 @@ func TestProgramTimeoutAndSuccessfulReset(t *testing.T) {
 		records, err := executeTestCode(wrapper, execCtx, `while(true){}`, testFormat())
 		assert.NoError(t, err)
 		assert.Equal(t, gent.ToolExecuted, records[0].Execution().Status)
-		assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCCodeExecutionsError))
+		assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCCodeExecutionsError))
 		assert.Equal(t, float64(1), execCtx.Stats().GetGauge(gent.SGCodeExecutionsErrorConsecutive))
 		wrapper.WithCodeTimeout(time.Second)
 		records, err = executeTestCode(wrapper, execCtx, `console.log("done");`, testFormat())

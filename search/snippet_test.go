@@ -2,10 +2,12 @@ package search
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/mapping"
+	blevesearch "github.com/blevesearch/bleve/v2/search"
 	"github.com/blevesearch/bleve/v2/search/query"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -364,9 +366,42 @@ func TestBleveIndex_SnippetLocation(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, results, 1)
 		assert.Equal(t, "€ <mark>refund</mark> guide", results[0].Snippet)
-		assert.Equal(t, &SnippetLocation{Field: "tags", ArrayPositions: []uint64{1, 1}, Start: 4},
+		assert.Equal(t, &SnippetLocation{Field: "tags", ArrayPositions: []int{1, 1}, Start: 4},
 			results[0].SnippetLocation)
 	})
+}
+
+func TestBleveSnippetArrayIndexBounds(t *testing.T) {
+	type input struct{ paths []blevesearch.ArrayPositions }
+	type expected struct{ location *SnippetLocation }
+	type testCase struct {
+		name string
+		input
+		expected
+	}
+	tests := []testCase{
+		{"scalar", input{[]blevesearch.ArrayPositions{nil}},
+			expected{&SnippetLocation{Field: "tags", Start: 4}}},
+		{"empty path", input{[]blevesearch.ArrayPositions{{}}},
+			expected{&SnippetLocation{Field: "tags", ArrayPositions: []int{}, Start: 4}}},
+		{"largest index", input{[]blevesearch.ArrayPositions{{1, math.MaxInt}}},
+			expected{&SnippetLocation{Field: "tags", ArrayPositions: []int{1, math.MaxInt}, Start: 4}}},
+		{"unrepresentable index", input{[]blevesearch.ArrayPositions{{0, math.MaxInt + 1}}},
+			expected{nil}},
+		{"next usable match", input{[]blevesearch.ArrayPositions{{0, math.MaxInt + 1}, {1, 0}}},
+			expected{&SnippetLocation{Field: "tags", ArrayPositions: []int{1, 0}, Start: 4}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// An out-of-range path can come from an index but cannot be built from a Go slice.
+			var matches blevesearch.Locations
+			for _, path := range tc.paths {
+				matches = append(matches, &blevesearch.Location{ArrayPositions: path, Start: 4, End: 10})
+			}
+			fields := blevesearch.FieldTermLocationMap{"tags": {"refund": matches}}
+			assert.Equal(t, tc.location, matchedTermLocation(fields))
+		})
+	}
 }
 
 // ============================================================================

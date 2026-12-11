@@ -152,7 +152,7 @@ type CallOptions struct {
 	ResponseModalities     []string
 	ImageMaxWidth          int
 	ImageMaxHeight         int
-	ImageMaxFileSizeBytes  int64
+	ImageMaxFileSizeBytes  int `gent:"int64"`
 	ImageMIMETypes         []string
 	StreamingFunc          func(context.Context, []byte) error         `json:"-"`
 	StreamingReasoningFunc func(context.Context, []byte, []byte) error `json:"-"`

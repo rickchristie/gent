@@ -32,11 +32,12 @@ package search
 import "context"
 
 // SnippetLocation identifies the start of a search match in UTF-8 bytes.
-// For Bleve, Field and ArrayPositions select the indexed value (an empty path denotes a scalar).
+// For Bleve, Field names the indexed field. ArrayPositions gives its zero-based indexes from
+// the outermost array to the innermost. An empty path denotes a scalar.
 // For FlatIndex, Field is empty and Start refers to the adapter's canonical source.
 type SnippetLocation struct {
 	Field          string
-	ArrayPositions []uint64
+	ArrayPositions []int
 	Start          int
 }
 

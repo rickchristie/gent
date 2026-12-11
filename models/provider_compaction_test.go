@@ -57,7 +57,7 @@ func checkProviderCompaction(t *testing.T, base context.Context, model gent.Mode
 		content      string
 		reason       gent.TerminationReason
 		calls        []providerLookupInput
-		compactions  int64
+		compactions  int
 		summaryCalls int
 		mainCalls    int
 		err          error

@@ -19,7 +19,7 @@ const (
 type inspection struct {
 	Kind       inspectionKind `json:"kind"`
 	RunId      string         `json:"runId"`
-	Head       uint64         `json:"head"`
+	Head       int            `json:"head"`
 	BatchCount int            `json:"batchCount"`
 	// Encoded preserves exact codec bytes. Reformatting JSON can change an integrity digest or
 	// lose precision in a JavaScript number. The browser parses a separate view for inspection.

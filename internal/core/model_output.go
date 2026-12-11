@@ -22,7 +22,7 @@ func captureOutputControls(options CallOptions) ([]byte, error) {
 		JSONMode              bool
 		ImageMaxWidth         int
 		ImageMaxHeight        int
-		ImageMaxFileSizeBytes int64
+		ImageMaxFileSizeBytes int
 		ImageMIMETypes        []string
 	}{options.ResponseSchema, options.ResponseMIMEType, options.ResponseModalities,
 		options.JSONMode, options.ImageMaxWidth, options.ImageMaxHeight,

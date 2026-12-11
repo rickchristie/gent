@@ -161,7 +161,7 @@ func TestRunCommitVisibility(t *testing.T) {
 func TestRunViewRejectsInvalidDeltas(t *testing.T) {
 	type input struct {
 		runId            string
-		previous, number uint64
+		previous, number int
 	}
 	type expected struct {
 		result ApplyStateResult

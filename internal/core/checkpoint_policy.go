@@ -16,7 +16,7 @@ func (run *executionRun) queueEvent(event *RecordedEvent) error {
 	if err := validateRecordedPayload(event); err != nil {
 		return err
 	}
-	if run.nextEventSequenceNumber == math.MaxUint64 {
+	if run.nextEventSequenceNumber == math.MaxInt {
 		return errors.New("gent: event sequence exhausted")
 	}
 	candidate := *event

@@ -144,7 +144,7 @@ tool.call({tool:"read",args:{id:first.parts.find(part => part.kind === "data").d
 			assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),
 				TerminationReason: gent.TerminationSuccess,
 				Output:            []gent.ContentPart{gent.TextPart("Done.")}}, result)
-			assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCCodeExecutions))
+			assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCCodeExecutions))
 			assert.Equal(t, []any{reasoning, commentary, call}, requests[1]["input"].([]any)[1:4])
 			assert.Equal(t, false, requests[0]["store"])
 			assert.Equal(t, true, requests[0]["stream"])

@@ -135,7 +135,7 @@ func TestRunViewDisplayValuesFromSavedBatches(t *testing.T) {
 			execCtx, err := runner.NewExecutionContext(ctx, t.Name())
 			require.NoError(t, err)
 			defer execCtx.Release()
-			*writer = *store.claim(execCtx.RunId())
+			writer.claim(execCtx.RunId())
 			_, result, err := runner.NewTurn(execCtx, task)
 			require.NoError(t, err)
 			require.Equal(t, want.status, result.Status)

@@ -153,10 +153,10 @@ func checkProviderResume(t *testing.T, base context.Context, build func() gent.M
 			fmt.Sprintf(`{"record":%q,"round":2}`, record))}}, result)
 	assert.Equal(t, []providerLookupInput{{7}}, calls, "completed tool work must not run again")
 	assert.Equal(t, []providerLoopValue{{record, 1}, {record, 2}}, values)
-	assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCToolCalls))
-	assert.Equal(t, int64(1), execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedTotal))
+	assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCToolCalls))
+	assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedTotal))
 	// Rebuild usage from the complete accepted archive, including the part before restoration.
-	var input, output int64
+	var input, output int
 	for _, event := range store.view.Activity {
 		if event.Type != "model_call_finished" {
 			continue
@@ -165,8 +165,8 @@ func checkProviderResume(t *testing.T, base context.Context, build func() gent.M
 		if !assert.NoError(t, after.Error) || !assert.NotNil(t, after.Response) {
 			return execCtx
 		}
-		input += int64(after.Response.Info.InputTokens)
-		output += int64(after.Response.Info.OutputTokens)
+		input += after.Response.Info.InputTokens
+		output += after.Response.Info.OutputTokens
 	}
 	assert.Positive(t, input)
 	assert.Positive(t, output)
@@ -213,7 +213,7 @@ func TestProvidersUnfinishedResume(t *testing.T) {
 	}
 	type expected struct {
 		requests int
-		tokens   int64
+		tokens   int
 	}
 	type testCase struct {
 		name     string

@@ -124,7 +124,7 @@ func TestRestorePreservesRemainingLimits(t *testing.T) {
 	type input struct {
 		limit     Limit
 		key       StatKey
-		initial   int64
+		initial   int
 		competing StatKey
 		gauge     bool
 	}
@@ -147,7 +147,7 @@ func TestRestorePreservesRemainingLimits(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			codecs := NewCodecRegistry()
 			recorder := &runStateRecorder{codecs: codecs, capture: true}
-			add := func(execCtx *ExecutionContext, value int64) {
+			add := func(execCtx *ExecutionContext, value int) {
 				if test.input.gauge {
 					execCtx.Stats().IncrGauge(test.input.key, float64(value))
 				} else {

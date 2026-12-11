@@ -60,7 +60,7 @@ console.log(results.map(r=>r.parts[0].text).join(","));`, testFormat())
 	parts := records[0].Response().Parts()
 	assert.Equal(t, []gent.ContentPart{gent.TextPart("first"), parts[2], gent.TextPart("second"),
 		gent.TextPart("<output>\nfirst,second\n</output>")}, parts[1:])
-	assert.Equal(t, int64(2), ctx.Stats().GetCounter(gent.SCToolCallsFor+"read"))
+	assert.Equal(t, 2, ctx.Stats().GetCounter(gent.SCToolCallsFor+"read"))
 }
 
 func TestInterruptedProgramNeverRestarts(t *testing.T) {

@@ -26,7 +26,7 @@ func (s viewService) GetRunView(ctx context.Context, id string) ([]byte, error) 
 		return nil, err
 	}
 	defer tx.Rollback()
-	var head uint64
+	var head int
 	err = tx.QueryRowContext(ctx, "SELECT head FROM runs WHERE id = ?", id).Scan(&head)
 	if err != nil || head == 0 {
 		return nil, err

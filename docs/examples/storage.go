@@ -20,7 +20,7 @@ type ByteStore interface {
 type BatchRecorder struct {
 	Codecs *gent.CodecRegistry
 	Store  ByteStore
-	Every  uint64 // Optional event interval for runs with infrequent compaction.
+	Every  int // Optional event interval for runs with infrequent compaction.
 }
 
 func (recorder *BatchRecorder) Save(ctx context.Context, batch *gent.SaveBatch,
@@ -58,7 +58,7 @@ type MemoryStore struct {
 type StoredRun struct {
 	Batches  []StoredBatch
 	State    []byte
-	Head     uint64
+	Head     int
 	Receipts map[string][]byte
 }
 

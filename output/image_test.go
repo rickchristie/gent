@@ -34,6 +34,7 @@ func imageFile(t *testing.T, mime string) gent.BinaryContent {
 func TestImageOutputValidation(t *testing.T) {
 	first := imageFile(t, "image/png")
 	second := imageFile(t, "image/jpeg")
+	pixelLimit := 3 * 2
 	type input struct {
 		out   *output.ImageOutput
 		parts []gent.ContentPart
@@ -53,8 +54,8 @@ func TestImageOutputValidation(t *testing.T) {
 	}
 	cases := []testCase{
 		{"all exact boundaries", input{output.NewImageOutput().
-			SetMaxFileSizeBytes(int64(len(first.Data))).SetMaxWidth(3).SetMaxHeight(2).
-			SetMaxDecodedPixels(6).SetAllowedMIMETypes("image/png"), []gent.ContentPart{first}},
+			SetMaxFileSizeBytes(len(first.Data)).SetMaxWidth(3).SetMaxHeight(2).
+			SetMaxDecodedPixels(pixelLimit).SetAllowedMIMETypes("image/png"), []gent.ContentPart{first}},
 			expected{calls: 1, result: &gent.OutputResult[[]gent.BinaryContent]{Accepted: true,
 				Value: []gent.BinaryContent{first}, Content: []gent.ContentPart{first}}}},
 		{"all images in order", input{output.NewImageOutput(), []gent.ContentPart{&first, second}},
@@ -65,7 +66,7 @@ func TestImageOutputValidation(t *testing.T) {
 		{"height", input{output.NewImageOutput().SetMaxHeight(1), []gent.ContentPart{first}},
 			rejected(
 				"Image 1 is 2 pixels high. The maximum is 1. Return an image no higher than 1 pixels.")},
-		{"file size", input{output.NewImageOutput().SetMaxFileSizeBytes(int64(len(first.Data) - 1)),
+		{"file size", input{output.NewImageOutput().SetMaxFileSizeBytes(len(first.Data) - 1),
 			[]gent.ContentPart{first}}, rejected(fmt.Sprintf(
 			"Image 1 is %d bytes. The maximum is %d. Return a smaller image file.",
 			len(first.Data), len(first.Data)-1))},
@@ -90,6 +91,8 @@ func TestImageOutputValidation(t *testing.T) {
 			rejected("No images were returned. Return at least one image.")},
 		{"invalid configuration", input{out: output.NewImageOutput().SetMaxWidth(-1)},
 			expected{errorText: "output: image limits must not be negative"}},
+		{"negative pixel limit", input{out: output.NewImageOutput().SetMaxDecodedPixels(-1)},
+			expected{errorText: "output: image limits must not be negative"}},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,6 +109,8 @@ func TestImageOutputValidation(t *testing.T) {
 			assert.Equal(t, tt.expected.result, result)
 			assert.Equal(t, tt.expected.calls, calls)
 			if tt.expected.errorText != "" {
+				configErr := tt.input.out.Configure(gent.NewModelCallRequest(nil))
+				assert.EqualError(t, configErr, tt.expected.errorText)
 				assert.EqualError(t, err, tt.expected.errorText)
 				return
 			}

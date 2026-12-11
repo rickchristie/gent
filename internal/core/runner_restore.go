@@ -101,7 +101,7 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 	execCtx.active = append([]EntryId(nil), saved.Active...)
 	// A restored selection keeps its absolute revision. Resetting it would make stale update
 	// tokens valid again and would change the logical state at the accepted savepoint.
-	execCtx.draftRevision = uint64(state.data.History.Revision)
+	execCtx.draftRevision = int(state.data.History.Revision)
 	// Maps are working containers. Their encoded values remain read-only; a later change replaces
 	// a value rather than editing accepted bytes. No second deep copy of state is needed.
 	execCtx.state = maps.Clone(saved.State)
@@ -111,7 +111,7 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 	execCtx.stats.turnBaselines = maps.Clone(runtime.TurnCounterBaselines)
 	execCtx.stats.gauges = maps.Clone(runtime.Gauges)
 	if execCtx.stats.counters == nil {
-		execCtx.stats.counters = map[string]int64{}
+		execCtx.stats.counters = map[string]int{}
 	}
 	if execCtx.stats.gauges == nil {
 		execCtx.stats.gauges = map[string]float64{}

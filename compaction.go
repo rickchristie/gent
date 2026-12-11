@@ -21,7 +21,7 @@ import (
 // # Implementing Custom Triggers
 //
 //	type TokenBudgetTrigger struct {
-//	    maxTokens int64
+//	    maxTokens int
 //	}
 //
 //	func (t *TokenBudgetTrigger) ShouldCompact(

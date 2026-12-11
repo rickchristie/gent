@@ -185,8 +185,8 @@ func (p *attachmentPass) splitNativeItem(raw json.RawMessage) (*NativeFileItem, 
 			length -= bytes.Count(plain, []byte{'\r'}) + bytes.Count(plain, []byte{'\n'})
 		}
 		size := base64.StdEncoding.DecodedLen(length)
-		if len(plain) == 0 || !p.lengths[int64(size)] &&
-			!p.lengths[int64(size-1)] && !p.lengths[int64(size-2)] {
+		if len(plain) == 0 || !p.lengths[size] &&
+			!p.lengths[size-1] && !p.lengths[size-2] {
 			continue
 		}
 		data, err := base64.StdEncoding.AppendDecode(nil, plain)

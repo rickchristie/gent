@@ -103,7 +103,7 @@ func (view *RunView) replayState() (*RunState, *ApplyStateResult) {
 type runViewData struct {
 	SchemaVersion                  int
 	RunId                          string
-	LastAppliedEventSequenceNumber uint64
+	LastAppliedEventSequenceNumber int `gent:"uint64"`
 	History                        HistorySnapshot
 	Activity                       []*RecordedEvent
 	Checkpoint                     *Checkpoint
@@ -175,8 +175,8 @@ func (view *RunView) validateReplayProjection(decoder *valueDecoder) error {
 	data := &view.replay.data
 	if data.RunId != view.RunId || data.SchemaVersion != view.SchemaVersion ||
 		data.EventSequenceNumber != view.LastAppliedEventSequenceNumber ||
-		data.EventSequenceNumber != uint64(len(view.Activity)) ||
-		data.HistoryOrder != uint64(len(view.History.Entries)) {
+		data.EventSequenceNumber != len(view.Activity) ||
+		data.HistoryOrder != len(view.History.Entries) {
 		return fmt.Errorf("gent: archive and replay state disagree")
 	}
 	equal, err := decoder.equalSavedValues([]any{data.Runtime, data.Checkpoint},

@@ -26,7 +26,7 @@ const RunSchemaVersion = 7
 // data already; a delivery cursor is not a browser acknowledgment. Unsaved positions can be reused
 // by another attempt. EventSequenceNumber defines order; Ts is for display and diagnostics.
 type RecordedEvent struct {
-	EventSequenceNumber uint64    `json:"eventSequenceNumber"`
+	EventSequenceNumber int       `json:"eventSequenceNumber" gent:"uint64"`
 	RunId               string    `json:"runId"`
 	TurnId              string    `json:"turnId"`
 	Ts                  time.Time `json:"ts"`
@@ -53,14 +53,14 @@ type RuntimeState struct {
 
 	// Allocation is the accepted history identity high-water mark.
 	// A new identity increments it before use. It must not decrease when a batch is applied.
-	Allocation uint64 `json:"allocation"`
+	Allocation int `json:"allocation" gent:"uint64"`
 }
 
 // ContextRuntime is one context's accounting at a save boundary. Counters and gauges are absolute
 // values, not changes to replay. The context's control state is stored in ContextCheckpoint.
 type ContextRuntime struct {
 	// TurnCounterBaselines keep cumulative accounting separate from the current turn allowance.
-	TurnCounterBaselines map[string]int64 `json:"turnCounterBaselines,omitempty"`
+	TurnCounterBaselines map[string]int `json:"turnCounterBaselines,omitempty" gent:"map[string]int64"`
 
 	// ContextId identifies the context whose accounting this snapshot contains.
 	ContextId string `json:"contextId"`
@@ -70,7 +70,7 @@ type ContextRuntime struct {
 
 	// Counters contains all accumulated counter totals, keyed by the string form of StatKey.
 	// Totals cannot decrease, and a later snapshot must retain previously saved counter keys.
-	Counters map[string]int64 `json:"counters"`
+	Counters map[string]int `json:"counters" gent:"map[string]int64"`
 
 	// Gauges contains the current local gauge values, keyed by the string form of StatKey.
 	// Values can increase, decrease, or reset; they are restored without publishing stats events.
@@ -78,11 +78,11 @@ type ContextRuntime struct {
 
 	// NextModelCall stores the last allocated automatic model-call number. A new automatic ID
 	// increments this value before use. Zero means no automatic model-call ID has been allocated.
-	NextModelCall uint64 `json:"nextModelCall"`
+	NextModelCall int `json:"nextModelCall" gent:"uint64"`
 
 	// NextToolCall stores the last allocated tool-call number. A new ID increments this value
 	// before use. Preserving it prevents new work from reusing a saved logical call identity.
-	NextToolCall uint64 `json:"nextToolCall"`
+	NextToolCall int `json:"nextToolCall" gent:"uint64"`
 
 	// ExceededLimit is the limit that stopped this context, or nil when no limit was exceeded.
 	// Recovery preserves that stop condition instead of granting the run a new usage allowance.
@@ -120,7 +120,7 @@ type SaveBatch struct {
 	// PreviousEventSequenceNumber is the saved cursor expected before this request. It must match
 	// RunView.LastAppliedEventSequenceNumber for a new batch; zero means this is the first batch.
 	// An already accepted exact duplicate is recognized before this cursor check.
-	PreviousEventSequenceNumber uint64 `json:"previousEventSequenceNumber"`
+	PreviousEventSequenceNumber int `json:"previousEventSequenceNumber" gent:"uint64"`
 
 	// Events contains a nonempty, ordered sequence with no gaps or nil entries. The first number
 	// is PreviousEventSequenceNumber + 1. Store the full sequence in the same transaction as Runtime
@@ -141,9 +141,9 @@ type SaveBatch struct {
 // ShouldCaptureRunStateSnapshot recommends a capture for a completed compaction savepoint or a
 // batch that carries a CompactionEvent. A positive everyNEvents also selects batches that reach
 // or cross a new multiple of the interval. If the saved cursor is 95 and the batch ends at 103,
-// an interval of 100 selects one capture at 103. Zero selects compaction only. The decision uses
-// only the fixed batch and the interval. Recorder.Save must store the batch for either result.
-func (batch *SaveBatch) ShouldCaptureRunStateSnapshot(everyNEvents uint64) bool {
+// an interval of 100 selects one capture at 103. A nonpositive interval selects compaction only.
+// Recorder.Save must store the fixed batch for either result.
+func (batch *SaveBatch) ShouldCaptureRunStateSnapshot(everyNEvents int) bool {
 	if batch.Checkpoint != nil && batch.Checkpoint.Phase == PhaseCompactionCompleted {
 		return true
 	}
@@ -230,7 +230,7 @@ type RunView struct {
 	// LastAppliedEventSequenceNumber is the final accepted event number, or zero for an empty view.
 	// It equals the length of Activity and can be ahead of Checkpoint.EventSequenceNumber. A live
 	// delivery cursor is separate and does not establish which events storage has accepted.
-	LastAppliedEventSequenceNumber uint64 `json:"lastAppliedEventSequenceNumber"`
+	LastAppliedEventSequenceNumber int `json:"lastAppliedEventSequenceNumber" gent:"uint64"`
 
 	// History contains accepted history entries and selection changes reconstructed from
 	// Activity. Checkpoint contexts select entries from this history by ID and revision.
@@ -332,7 +332,7 @@ func (run *executionRun) accept(ctx context.Context, input *SaveBatch) (*SaveBat
 		if event.RunId != "" && event.RunId != view.RunId {
 			return nil, ErrWrongRun
 		}
-		if event.EventSequenceNumber != view.LastAppliedEventSequenceNumber+uint64(i)+1 {
+		if event.EventSequenceNumber != view.LastAppliedEventSequenceNumber+i+1 {
 			return nil, ErrEventGap
 		}
 		batch.Events[i] = &event
