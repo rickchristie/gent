@@ -75,6 +75,15 @@ func taskExamples() []*gent.Task {
 	return []*gent.Task{task, withInstructions, keep, clear}
 }
 
+func queueTask(task *gent.Task, enqueue func(*gent.Task) error) error {
+	// docs:start task-validate
+	if err := gent.ValidateTask(task); err != nil {
+		return err
+	}
+	return enqueue(task)
+	// docs:end task-validate
+}
+
 func submitTask(runner *executor.Runner[string], execCtx *gent.ExecutionContext, task *gent.Task) (
 	string, *gent.ExecutionResult, error,
 ) {

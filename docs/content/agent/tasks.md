@@ -5,6 +5,17 @@ messages belong in `Instructions`, not in `Messages`.
 
 {{example:task-text}}
 
+## Validate before queuing work
+
+Use `gent.ValidateTask` if your service must reject invalid input before it creates a job.
+In this example, `enqueue` saves the task for a worker.
+
+{{example:task-validate}}
+
+The check returns an error for a nil task, invalid messages or content, and missing or mismatched
+tool replies. It leaves the task and its files untouched. The worker still needs the correct
+attachment store, codecs and provider. If you call `NewTurn` directly, it already checks the task.
+
 ## Submit the task
 
 Use the `runner` and `execCtx` from [Hello World](/start/hello-world/):

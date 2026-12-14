@@ -49,6 +49,9 @@ func (runner *Runner[T]) Restore(
 // custom run data, active history, and the last completed result. Busy does not admit a task.
 // An idle unfinished turn is recovered as needed, then canceled in the same save as new admission.
 //
+// Use [gent.ValidateTask] to reject invalid input before queuing work. NewTurn always checks the
+// task again before admission.
+//
 // Nil Task.Instructions inherits the saved prefix. A non-nil slice replaces it, including an empty
 // slice that clears it. Replacement can reduce provider cache reuse; no cache hit is guaranteed.
 // Unexpected failures return zero T, nil result, and an error. Fix the cause, restore the accepted

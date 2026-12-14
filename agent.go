@@ -161,6 +161,16 @@ func NewTask(parts ...ContentPart) *Task {
 	return core.NewTask(parts...)
 }
 
+// ValidateTask checks a task before an application stores or queues it. It returns an error for
+// a nil task, invalid instructions, message roles or content, and unmatched tool calls or replies.
+// It reads the task without changing it or accessing attachments.
+//
+// NewTurn repeats these checks on the submitted task. Attachment storage, codec support and
+// provider requirements depend on the execution environment and are checked separately.
+func ValidateTask(task *Task) error {
+	return core.ValidateTask(task)
+}
+
 type LoopAction = core.LoopAction
 
 // LAContinue asks the Runner to save the completed iteration and enter the next iteration.

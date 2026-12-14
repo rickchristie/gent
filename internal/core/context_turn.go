@@ -7,7 +7,7 @@ import (
 )
 
 func (execCtx *ExecutionContext) prepareTask(task *Task) (*Task, error) {
-	if err := validateTask(task); err != nil {
+	if err := ValidateTask(task); err != nil {
 		return nil, err
 	}
 	// Input freezing is required: callers can keep their task after NewTurn returns. The saved
@@ -19,7 +19,11 @@ func (execCtx *ExecutionContext) prepareTask(task *Task) (*Task, error) {
 	return cloneOwned(execCtx.Codecs(), saved)
 }
 
-func validateTask(task *Task) error {
+// ValidateTask keeps the same structural checks for queued input, turn admission and restore.
+func ValidateTask(task *Task) error {
+	if task == nil {
+		return errors.New("Task is nil")
+	}
 	for i, message := range task.Instructions {
 		if message == nil || message.Role != ChatMessageTypeSystem {
 			return fmt.Errorf("Instructions[%d] must be a system message", i)

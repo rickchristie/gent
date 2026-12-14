@@ -20,6 +20,9 @@ func validateAssistantItem(item *AssistantContent, provider bool) error {
 }
 
 func validateAssistantInner(part ContentPart) error {
+	if nilContentPart(part) {
+		return fmt.Errorf("content part is nil")
+	}
 	switch part := part.(type) {
 	case TextContent, *TextContent, *runTextRef, BinaryContent, *BinaryContent, *AttachmentRef,
 		ImageURLContent, *ImageURLContent, DataContent, *DataContent:

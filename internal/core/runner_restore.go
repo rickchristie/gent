@@ -70,7 +70,7 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 		return &RestoreResult{Status: RestoreInvalid,
 			Detail: fmt.Sprintf("gent: saved Task must contain a task, received %T", taskValue)}, nil
 	}
-	if err := validateTask(task); err != nil {
+	if err := ValidateTask(task); err != nil {
 		return &RestoreResult{
 			Status: RestoreInvalid,
 			Detail: fmt.Sprintf(

@@ -302,6 +302,42 @@ func TestToolChainSetupExamples(t *testing.T) {
 	}
 }
 
+func TestQueueTaskExample(t *testing.T) {
+	type input struct{ task *gent.Task }
+	type expected struct {
+		queued []*gent.Task
+		err    string
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	report := gent.NewTask(gent.TextPart("Check the report."), gent.PDFPart([]byte("report")))
+	cases := []testCase{
+		{"missing user input", input{&gent.Task{}},
+			expected{err: "Task.Messages must contain at least one user message"}},
+		{"file stays inline until admission", input{report}, expected{queued: []*gent.Task{
+			gent.NewTask(gent.TextPart("Check the report."), gent.PDFPart([]byte("report"))),
+		}}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var queued []*gent.Task
+			err := queueTask(test.input.task, func(task *gent.Task) error {
+				queued = append(queued, task)
+				return nil
+			})
+			if test.expected.err != "" {
+				assert.EqualError(t, err, test.expected.err)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, test.expected.queued, queued)
+		})
+	}
+}
+
 func TestTaskSubmissionExamples(t *testing.T) {
 	type input struct {
 		task *gent.Task
