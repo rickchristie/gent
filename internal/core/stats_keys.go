@@ -61,6 +61,10 @@ const (
 	SCInputTokens StatKey = "gent:input_tokens"
 	// SCInputTokensFor prefixes a cumulative input-token counter with its model name.
 	SCInputTokensFor StatKey = "gent:input_tokens:" // + model name
+	// SCCachedInputTokens counts reported cache reads already included in SCInputTokens.
+	SCCachedInputTokens StatKey = "gent:cached_input_tokens"
+	// SCCachedInputTokensFor prefixes cache reads for a model name across providers.
+	SCCachedInputTokensFor StatKey = "gent:cached_input_tokens:"
 	// SCOutputTokens counts reported output tokens across model calls and turns.
 	SCOutputTokens StatKey = "gent:output_tokens"
 	// SCOutputTokensFor prefixes a cumulative output-token counter with its model name.

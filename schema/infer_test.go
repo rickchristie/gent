@@ -58,7 +58,9 @@ func TestSchemaFromType(t *testing.T) {
   "type":"object", "additionalProperties":false, "required":["count","tags","created"],
   "properties":{
     "name":{"type":"string"},
-    "count":{"anyOf":[{"type":"integer"},{"type":"null"}]},
+    "count":{"anyOf":[
+      {"type":"integer","minimum":-9223372036854775808,"maximum":9223372036854775807},
+      {"type":"null"}]},
     "tags":{"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
     "created":{"type":"string","format":"date-time"}
   }
@@ -70,7 +72,9 @@ func TestSchemaFromType(t *testing.T) {
   "anyOf":[{"type":"string","contentEncoding":"base64"},{"type":"null"}]
 }`, ""}},
 		{"string map", input{reflect.TypeFor[map[string]int](), true}, expected{`{
-  "anyOf":[{"type":"object","additionalProperties":{"type":"integer"}},{"type":"null"}]
+  "anyOf":[{"type":"object","additionalProperties":{
+    "type":"integer","minimum":-9223372036854775808,"maximum":9223372036854775807
+  }},{"type":"null"}]
 }`, ""}},
 		{"recursive type", input{reflect.TypeFor[recursiveInput](), false},
 			expected{err: `field "next": recursive type schema.recursiveInput needs an explicit schema`}},

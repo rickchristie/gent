@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/schema"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -23,6 +25,35 @@ func TestProvidersNativeOutputRequest(t *testing.T) {
 	}
 	const schemaJSON = `{"type":"object","additionalProperties":false,
 "properties":{"value":{"type":"integer"}},"required":["value"]}`
+	type answer struct {
+		Value int    `json:"value"`
+		ID    uint64 `json:"id"`
+	}
+	inferred, err := schema.FromOutputType(reflect.TypeFor[answer]())
+	if !assert.NoError(t, err) {
+		return
+	}
+	const bounded = `{"type":"object","additionalProperties":false,"required":["value","id"],
+"properties":{
+  "value":{"type":"integer","minimum":-9223372036854775808,"maximum":9223372036854775807},
+  "id":{"type":"integer","minimum":0,"maximum":18446744073709551615}
+}}`
+	const described = `{"type":"object","additionalProperties":false,"required":["value","id"],
+"properties":{
+  "value":{"type":"integer","description":
+    "Minimum -9223372036854775808 (inclusive). Maximum 9223372036854775807 (inclusive)."},
+  "id":{"type":"integer","description":
+    "Minimum 0 (inclusive). Maximum 18446744073709551615 (inclusive)."}
+}}`
+	type contract struct {
+		name                string
+		raw                 map[string]any
+		complete, anthropic string
+	}
+	contracts := []contract{
+		{"explicit", providerOutputSchema(), schemaJSON, schemaJSON},
+		{"inferred", inferred, bounded, described},
+	}
 	const responses = `{"model":"fixture/model","input":[
 {"role":"system","content":[{"type":"input_text","text":"Keep my words."}]},
 {"role":"user","content":[{"type":"input_text","text":"Return JSON."}]}],
@@ -75,45 +106,55 @@ func TestProvidersNativeOutputRequest(t *testing.T) {
 				`,"provider":{"only":["openai"],"require_parameters":true}`)}},
 	}
 	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			var body map[string]any
-			var path, auth string
-			client := &http.Client{Transport: responseTransport(func(request *http.Request) (
-				*http.Response, error,
-			) {
-				if request.Method == http.MethodGet {
-					return fixtureHTTP(routerFixture, "application/json"), nil
+		for _, output := range contracts {
+			t.Run(test.name+"/"+output.name, func(t *testing.T) {
+				var body map[string]any
+				var path, auth string
+				client := &http.Client{Transport: responseTransport(func(request *http.Request) (
+					*http.Response, error,
+				) {
+					if request.Method == http.MethodGet {
+						return fixtureHTTP(routerFixture, "application/json"), nil
+					}
+					path = request.URL.RequestURI()
+					auth = request.Header.Get(test.expected.header)
+					decoder := json.NewDecoder(request.Body)
+					decoder.UseNumber()
+					if err := decoder.Decode(&body); err != nil {
+						return nil, err
+					}
+					return fixtureHTTP(providerResponse(test.input.provider, 3), "application/json"), nil
+				})}
+				request := gent.NewModelCallRequest([]*gent.ModelMessage{
+					gent.TextParts(gent.ChatMessageTypeSystem, "Keep my words."),
+					gent.TextParts(gent.ChatMessageTypeHuman, "Return JSON."),
+				}, gent.WithMaxTokens(64))
+				request.Options.ResponseSchema = output.raw
+				request.Options.ResponseMIMEType = "application/json"
+				stream, err := fixtureModel(test.input.provider, client).GenerateContentStream(
+					context.Background(), request)
+				if !assert.NoError(t, err) {
+					return
 				}
-				path = request.URL.RequestURI()
-				auth = request.Header.Get(test.expected.header)
-				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
-					return nil, err
+				for range stream.Chunks() {
 				}
-				return fixtureHTTP(providerResponse(test.input.provider, 3), "application/json"), nil
-			})}
-			request := gent.NewModelCallRequest([]*gent.ModelMessage{
-				gent.TextParts(gent.ChatMessageTypeSystem, "Keep my words."),
-				gent.TextParts(gent.ChatMessageTypeHuman, "Return JSON."),
-			}, gent.WithMaxTokens(64))
-			request.Options.ResponseSchema = providerOutputSchema()
-			request.Options.ResponseMIMEType = "application/json"
-			stream, err := fixtureModel(test.input.provider, client).GenerateContentStream(
-				context.Background(), request)
-			if !assert.NoError(t, err) {
-				return
-			}
-			for range stream.Chunks() {
-			}
-			_, err = stream.Response()
-			stream.Close()
-			assert.NoError(t, err)
-			var expectedBody map[string]any
-			assert.NoError(t, json.Unmarshal([]byte(strings.ReplaceAll(test.expected.body,
-				"SCHEMA", schemaJSON)), &expectedBody))
-			assert.Equal(t, expectedBody, body)
-			assert.Equal(t, test.expected.path, path)
-			assert.Equal(t, test.expected.auth, auth)
-		})
+				_, err = stream.Response()
+				stream.Close()
+				assert.NoError(t, err)
+				var expectedBody map[string]any
+				wire := output.complete
+				if test.input.provider == "anthropic" {
+					wire = output.anthropic
+				}
+				want := strings.ReplaceAll(test.expected.body, "SCHEMA", wire)
+				decoder := json.NewDecoder(strings.NewReader(want))
+				decoder.UseNumber()
+				assert.NoError(t, decoder.Decode(&expectedBody))
+				assert.Equal(t, expectedBody, body)
+				assert.Equal(t, test.expected.path, path)
+				assert.Equal(t, test.expected.auth, auth)
+			})
+		}
 	}
 }
 

@@ -112,6 +112,21 @@ func TestGetRunViewWithGenttest(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, run.RunViewDisplayJSON(t), got)
 	// docs:end genttest-get-run-view
+
+	rows := run.Rows()
+	var batch gent.SaveBatch
+	require.NoError(t, service.codecs.Unmarshal(rows[len(rows)-1].Document, &batch))
+	// docs:start recorder-stats
+	stats := batch.Runtime.Stats()
+	runTokens := stats.GetCounter(gent.SCTotalTokens)
+	replyTokens := stats.GetTurnCounter(gent.SCTotalTokens)
+	counters, gauges := stats.Counters(), stats.Gauges()
+	// docs:end recorder-stats
+	assert.Equal(t, 58, runTokens)
+	assert.Equal(t, 58, replyTokens)
+	assert.Equal(t, run.RunView(t).Runtime.Stats().Counters(), counters)
+	assert.Equal(t, run.RunState(t).Stats().Gauges(), gauges)
+	assert.Equal(t, []ModelUsage{{"local", "policy", 51, 11, 7}}, modelUsage(stats))
 }
 
 // The application captures its first snapshot and keeps all later batches as the tail.

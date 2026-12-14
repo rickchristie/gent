@@ -46,6 +46,11 @@ func (run *executionRun) queueEvent(event *RecordedEvent) error {
 	run.pending = append(run.pending, event)
 	run.pendingSizes = append(run.pendingSizes, size)
 	run.pendingBytes += size
+	// The checkpoint takes this same lock to capture pending events and runtime. Keep usage
+	// with its frozen response, even if a parallel operation saves while the event is encoded.
+	if call, ok := event.Payload.(*AfterModelCallEvent); ok {
+		run.root.stats.recordModelUsage(call, call.Iteration == run.root.Iteration())
+	}
 	if event.Type == "execution_finished" || event.Type == "accepted_answer" ||
 		event.Type == "execution_paused" {
 		run.deferLive = true

@@ -31,6 +31,32 @@ application chooses to permit more work.
 
 {{example:stats-read}}
 
+`execCtx.Stats()` includes work that a save has yet to accept. For a fixed position, use
+`batch.Runtime.Stats()` in [Recorder.Save](/storage/save-batches/#save-usage-with-the-batch),
+`view.Runtime.Stats()` after archive replay, or `state.Stats()` before Runner.Restore.
+All four implement `gent.StatsReader`. An empty replay target has zero usage.
+
+## Usage by provider and model
+
+Pass any of those readers to this function. It returns one row per provider and model, sorted
+by provider and name. Use `GetTurnCounter` instead of `GetCounter` for the current reply.
+
+{{example:model-usage}}
+
+Gent uses the provider and model on `AfterModelCallEvent`. A missing identifier stays empty.
+The response can name a different model version. For example, if two providers each serve
+`policy`, `gent.InputTokensFor("local", "policy")` selects the local one. The existing key
+`gent.SCInputTokensFor + "policy"` still covers both. Use `gent.TotalTokensFor(provider, name)`
+in a `LimitExactKey` rule to limit input plus output for one pair.
+
+Input includes cache reads. For 51 input tokens, 11 cached tokens and 7 output tokens, the total
+is 58. `gent.SCCachedInputTokens` counts cache reads across the run. Zero can mean the provider
+did not report cache usage. Provider charges can include cache writes or work lost before a save.
+Keep the response metadata if your price calculation needs those details.
+
+Earlier saves retain their original counters. Provider breakdowns and cache counters start with
+calls recorded by a writer that tracks them. A compact snapshot cannot recover missing details.
+
 ## Add a counter
 
 {{example:stats-custom}}

@@ -231,7 +231,8 @@ type BeforeModelCallEvent struct {
 }
 
 // AfterModelCallEvent is published after each model API call completes.
-// Stats updated: InputTokens, OutputTokens (and per-model variants).
+// Its provider and model identify the token counters. Response.Info supplies cache reads,
+// which are part of InputTokens. A reported response can include usage even on failure.
 type AfterModelCallEvent struct {
 	BaseEvent
 

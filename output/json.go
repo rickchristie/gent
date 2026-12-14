@@ -14,6 +14,7 @@ import (
 
 // JsonOutput infers its schema once from T. Root pointers select the Go return type; they do not
 // make the JSON root nullable. JSON field names and omission tags determine field presence.
+// Integer bounds match the Go type. Field constraints can narrow that range.
 type JsonOutput[T any] struct{ jsonOutput[T] }
 
 // SchemaOutput uses the same explicit schema builders as tool parameters. T remains the direct

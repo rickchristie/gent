@@ -479,8 +479,8 @@ func eventBase(event Event) *BaseEvent {
 	}
 }
 
-// updateStatsForEvent updates stats based on event type.
-// Must be called with lock held.
+// Model usage is recorded with the frozen response in queueEvent. A concurrent checkpoint
+// must never accept those counters before it can accept their supporting evidence.
 func (execCtx *ExecutionContext) updateStatsForEvent(event Event) {
 	switch e := event.(type) {
 	// Increment BEFORE events (for prevention/limits)
@@ -509,67 +509,6 @@ func (execCtx *ExecutionContext) updateStatsForEvent(event Event) {
 		}
 
 	// Increment AFTER events (for recording)
-	case *AfterModelCallEvent:
-		totalTokens := e.InputTokens + e.OutputTokens
-		execCtx.stats.incrCounterDirect(
-			SCInputTokens, e.InputTokens,
-		)
-		execCtx.stats.incrCounterDirect(
-			SCOutputTokens, e.OutputTokens,
-		)
-		execCtx.stats.incrCounterDirect(
-			SCTotalTokens, totalTokens,
-		)
-		if e.Model != "" {
-			execCtx.stats.incrCounterDirect(
-				SCInputTokensFor+StatKey(e.Model),
-				e.InputTokens,
-			)
-			execCtx.stats.incrCounterDirect(
-				SCOutputTokensFor+StatKey(e.Model),
-				e.OutputTokens,
-			)
-			execCtx.stats.incrCounterDirect(
-				SCTotalTokensFor+StatKey(e.Model),
-				totalTokens,
-			)
-		}
-
-		// Per-iteration gauges describe the active iteration. Late model completions
-		// from a closed stream keep their original event iteration and must not update
-		// gauges that may have already been reset for a newer iteration.
-		if e.Iteration == execCtx.Iteration() {
-			execCtx.stats.incrGaugeInternal(
-				SGInputTokensLastIteration,
-				float64(e.InputTokens),
-			)
-			execCtx.stats.incrGaugeInternal(
-				SGOutputTokensLastIteration,
-				float64(e.OutputTokens),
-			)
-			execCtx.stats.incrGaugeInternal(
-				SGTotalTokensLastIteration,
-				float64(totalTokens),
-			)
-			if e.Model != "" {
-				execCtx.stats.incrGaugeInternal(
-					SGInputTokensLastIterationFor+
-						StatKey(e.Model),
-					float64(e.InputTokens),
-				)
-				execCtx.stats.incrGaugeInternal(
-					SGOutputTokensLastIterationFor+
-						StatKey(e.Model),
-					float64(e.OutputTokens),
-				)
-				execCtx.stats.incrGaugeInternal(
-					SGTotalTokensLastIterationFor+
-						StatKey(e.Model),
-					float64(totalTokens),
-				)
-			}
-		}
-
 	case *AfterToolCallEvent:
 		if record, ok := e.Output.(*ToolCallRecord); ok {
 			execCtx.updateToolRecordStats(record)
@@ -823,7 +762,7 @@ func (execCtx *ExecutionContext) PublishBeforeModelCall(
 }
 
 // PublishAfterModelCall publishes an AfterModelCallEvent.
-// Stats updated: InputTokens, OutputTokens (and per-model variants).
+// Usage is counted once for the run, model name, and provider and model pair.
 func (execCtx *ExecutionContext) PublishAfterModelCall(
 	model string,
 	request *ModelCallRequest,
@@ -1067,7 +1006,7 @@ func (execCtx *ExecutionContext) PublishCommonEvent(
 // Thread Safety:
 //   - Safe to call from any goroutine
 //   - All ExecutionStats methods handle their own locking
-//   - Safe to read during subscriber execution (subscribers run synchronously)
+//   - Safe to read during subscriber execution. Use RuntimeState.Stats for a fixed savepoint.
 func (execCtx *ExecutionContext) Stats() *ExecutionStats {
 	execCtx.mu.RLock()
 	defer execCtx.mu.RUnlock()

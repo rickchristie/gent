@@ -3,46 +3,45 @@ package models
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/schema"
 )
 
-// Schema checks describe the actual provider grammar. They never remove a validation rule or
-// replace an optional property with a required nullable property. Unsupported schemas stay local.
+// Native means the provider receives a structured output schema. Reason identifies any
+// constraints enforced only by Gent. The original schema always controls local acceptance.
 type schemaEnforcement struct {
 	Native  bool   `json:"native"`
 	Profile string `json:"profile"`
 	Reason  string `json:"reason,omitempty"`
 }
 
-func nativeSchema(profile string, schema map[string]any) schemaEnforcement {
-	decision := schemaEnforcement{Profile: profile}
-	if schema == nil {
-		decision.Reason = "no output schema requested"
-		return decision
+func nativeSchema(profile string, raw map[string]any) schemaEnforcement {
+	if profile == "" && raw != nil {
+		return schemaEnforcement{Reason: "endpoint does not support native answer schemas"}
 	}
-	if profile == "" {
-		decision.Reason = "endpoint does not support native answer schemas"
+	// Check the same JSON values that go to the endpoint. Builders can supply []string
+	// or []any, and integer bounds must retain all their digits.
+	root, err := schema.Copy(raw)
+	if err != nil {
+		return schemaEnforcement{Profile: profile, Reason: err.Error()}
+	}
+	return checkNativeRoot(profile, root)
+}
+
+func checkNativeRoot(profile string, root map[string]any) schemaEnforcement {
+	decision := schemaEnforcement{Profile: profile}
+	if root == nil {
+		decision.Reason = "no output schema requested"
 		return decision
 	}
 	switch profile {
 	case "openai", "anthropic", "gemini", "xai", "xgrammar", "llamacpp", "portable":
 	default:
 		decision.Reason = "unknown native schema profile"
-		return decision
-	}
-	// Use one JSON representation. Schema builders can supply []string or []any and integer or
-	// floating-point bounds; these Go representation details do not change the native contract.
-	data, err := json.Marshal(schema)
-	if err != nil {
-		decision.Reason = err.Error()
-		return decision
-	}
-	var root map[string]any
-	if err = json.Unmarshal(data, &root); err != nil {
-		decision.Reason = err.Error()
 		return decision
 	}
 	if (profile == "openai" || profile == "portable") &&
@@ -187,6 +186,16 @@ func checkNativeSchema(profile string, node, root map[string]any,
 	return ""
 }
 
+// These provider limits apply to small collection sizes and string lengths only.
+func nativeSizeAllowed(value any, maximum int) bool {
+	number, ok := value.(json.Number)
+	if !ok {
+		return false
+	}
+	size, err := number.Float64()
+	return err == nil && size >= 0 && size <= float64(maximum) && math.Trunc(size) == size
+}
+
 func nativeKeyword(profile, key string, value any) string {
 	common := "|type|properties|required|additionalProperties|items|enum|const|anyOf|" +
 		"$ref|$defs|definitions|title|description|default|$schema|"
@@ -200,7 +209,7 @@ func nativeKeyword(profile, key string, value any) string {
 			"minItems|maxItems|pattern|format|"
 	case "anthropic":
 		allowed = "|allOf|pattern|format|minItems|"
-		if key == "minItems" && value != float64(0) && value != float64(1) {
+		if key == "minItems" && !nativeSizeAllowed(value, 1) {
 			return "Anthropic only enforces minItems 0 or 1"
 		}
 	case "gemini":
@@ -208,12 +217,10 @@ func nativeKeyword(profile, key string, value any) string {
 	case "xai":
 		allowed = "|minimum|maximum|exclusiveMinimum|exclusiveMaximum|minLength|maxLength|" +
 			"minItems|maxItems|minProperties|maxProperties|format|allOf|"
-		limits := map[string]float64{"minLength": 2048, "maxLength": 2048,
+		limits := map[string]int{"minLength": 2048, "maxLength": 2048,
 			"minItems": 256, "maxItems": 256, "minProperties": 64, "maxProperties": 64}
-		if bound, ok := limits[key]; ok {
-			if n, ok := value.(float64); !ok || n > bound {
-				return "xAI cannot enforce this constraint bound"
-			}
+		if bound, ok := limits[key]; ok && !nativeSizeAllowed(value, bound) {
+			return "xAI cannot enforce this constraint bound"
 		}
 		if key == "allOf" {
 			if alternatives, ok := value.([]any); !ok || len(alternatives) != 1 {

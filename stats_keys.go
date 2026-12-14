@@ -51,6 +51,12 @@ const SCInputTokens StatKey = core.SCInputTokens
 // SCInputTokensFor prefixes a cumulative input-token counter with its model name.
 const SCInputTokensFor StatKey = core.SCInputTokensFor
 
+// SCCachedInputTokens counts reported cache reads already included in SCInputTokens.
+const SCCachedInputTokens StatKey = core.SCCachedInputTokens
+
+// SCCachedInputTokensFor prefixes cache reads for a model name across providers.
+const SCCachedInputTokensFor StatKey = core.SCCachedInputTokensFor
+
 // SCOutputTokens counts reported output tokens across model calls and turns.
 const SCOutputTokens StatKey = core.SCOutputTokens
 
@@ -62,6 +68,27 @@ const SCTotalTokens StatKey = core.SCTotalTokens
 
 // SCTotalTokensFor prefixes a cumulative total-token counter with its model name.
 const SCTotalTokensFor StatKey = core.SCTotalTokensFor
+
+// InputTokensFor returns the input counter key for one provider and model, including cache reads.
+func InputTokensFor(provider, model string) StatKey {
+	return core.InputTokensFor(provider, model)
+}
+
+// CachedInputTokensFor returns the cache-read counter key for one provider and model.
+// A zero reading can also mean the provider did not report this count.
+func CachedInputTokensFor(provider, model string) StatKey {
+	return core.CachedInputTokensFor(provider, model)
+}
+
+// OutputTokensFor returns the output counter key for one provider and model.
+func OutputTokensFor(provider, model string) StatKey {
+	return core.OutputTokensFor(provider, model)
+}
+
+// TotalTokensFor returns the input plus output counter key for one provider and model.
+func TotalTokensFor(provider, model string) StatKey {
+	return core.TotalTokensFor(provider, model)
+}
 
 // SCToolCalls counts fresh managed tool-call attempts.
 const SCToolCalls StatKey = core.SCToolCalls

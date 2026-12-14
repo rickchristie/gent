@@ -25,6 +25,7 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 		sequence int
 		visits   int
 		recovery int
+		tokens   int
 	}
 	type testCase struct {
 		name     string
@@ -45,9 +46,9 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 	var first gent.SaveBatch
 	require.NoError(t, gent.NewCodecRegistry().Unmarshal(lines[0], &first))
 	turnID := first.Events[0].TurnId
-	toolReady := expected{"state3", 7, 1, 1}
-	paused := expected{"state10", 16, 2, 0}
-	finished := expected{"state11", 26, 3, 0}
+	toolReady := expected{"state3", 7, 1, 1, 0}
+	paused := expected{"state10", 16, 2, 0, 0}
+	finished := expected{"state11", 26, 3, 0, 4}
 	for _, test := range []testCase{
 		{"unfinished external operation", input{"state3", 3, 3}, toolReady},
 		{"paused from batches", input{"", 0, 10}, paused},
@@ -76,6 +77,9 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 			oldState := fixtureFile(t, fixtures, test.expected.state)
 			assert.Equal(t, fixtureState(t, codecs, oldState), state)
 			assert.Equal(t, test.expected.sequence, state.LastAppliedEventSequenceNumber())
+			// The released writer stored aggregate usage without provider identities.
+			assert.Equal(t, test.expected.tokens, state.Stats().GetCounter(gent.SCTotalTokens))
+			assert.Empty(t, state.Stats().Models())
 			restored, err := runner.Restore(context.Background(), state)
 			require.NoError(t, err)
 			require.Equal(t, gent.RestoreReady, restored.Status, restored.Detail)
@@ -124,6 +128,11 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 				applyFixtureBatch(t, codecs, batch, replayed.Apply, gent.ApplyApplied)
 			}
 			assert.Equal(t, fixtureState(t, codecs, store.states[len(store.states)-1]), replayed)
+			// The matrix adapter supplies neither identifier. Only the new response belongs
+			// to this pair. Assigning old usage to it would count the wrong model.
+			assert.Equal(t, []gent.StatModel{{}}, replayed.Stats().Models())
+			assert.Equal(t, 4, replayed.Stats().GetCounter(gent.TotalTokensFor("", "")))
+			assert.Equal(t, test.expected.tokens+4, replayed.Stats().GetCounter(gent.SCTotalTokens))
 		})
 	}
 }

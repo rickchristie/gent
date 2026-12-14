@@ -12,12 +12,26 @@ Configure the loop with the existing `model`:
 
 {{example:output-json}}
 
+Gent infers the integer range from each Go type, including fields in nested values. An
+`int8` accepts -128 through 127. In this example, `Min(0)` narrows `count` to 0 through
+9223372036854775807. A wider constraint cannot expand the Go range. If no integer fits,
+`NewJsonOutput` returns an error before a model call.
+
+Gent sends the exact bounds when the endpoint supports them. For Anthropic, Gent keeps the
+native JSON shape and puts the integer limits in each field description. Gent checks the
+original schema locally. If the model returns 18446744073709551616 for a `uint64`, the
+correction shows that value and the exact maximum of 18446744073709551615.
+
 ## Supply a JSON schema
 
 {{example:output-schema}}
 
 Use this `out` with `react.NewWithOutput(model, out)` and `executor.NewRunner`, as in the preceding
 example. `NewTurn` returns `Answer` for both JSON output contracts.
+
+Use an explicit schema with `json.Number` for a custom bound that a `float64` argument to
+`Min` or `Max` cannot express exactly. For example, use `json.Number("9007199254740993")`.
+Gent keeps the schema you supply. Go decoding also checks that the result fits your type.
 
 Schema construction can fail before execution. Check the returned error. Do not use an invalid
 schema and rely on the model to repair application configuration.

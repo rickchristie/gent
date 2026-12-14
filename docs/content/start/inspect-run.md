@@ -1,4 +1,8 @@
-Load the archive for a known run ID with the same codec registrations used to save it.
+For just the latest pause or completion, use `state.CurrentTurnOutcome()` after replaying the
+RunStateSnapshot and its tail. [Read accepted outcomes](/storage/restore/#read-accepted-outcomes)
+explains how to read the last finished turn while another is in progress.
+
+For the full archive, use the known run ID and the same codec registrations used to save it.
 If you already have a saved RunView, load it with `codecs.Unmarshal`.
 
 ## Replay stored batches

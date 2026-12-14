@@ -1,0 +1,183 @@
+package gent_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/rickchristie/gent"
+	"github.com/stretchr/testify/assert"
+)
+
+// Freeze a response while another operation takes a checkpoint. The first save must not
+// contain a charge whose model_call_finished event only appears in a later batch.
+func TestModelCountersShareTheResponseSavepoint(t *testing.T) {
+	release := make(chan struct{})
+	gate := &checkpointAdmissionGate{entered: make(chan struct{}), ended: release}
+	store := &recoveryStore{codecs: gent.NewCodecRegistry()}
+	err := store.codecs.Register(checkpointAdmissionMarker(0), &checkpointAdmissionCodec{gate})
+	if !assert.NoError(t, err) {
+		return
+	}
+	loop := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
+		gate.armed.Store(true)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			usage := &gent.GenerationInfo{InputTokens: 9, CachedInputTokens: 4, OutputTokens: 3,
+				RawGenerationInfo: map[string]any{"marker": checkpointAdmissionMarker(1)}}
+			execCtx.PublishAfterModelCall("shared", &gent.ModelCallRequest{},
+				&gent.ModelCallResponse{Info: usage}, 0, nil, gent.WithModelProvider("one"))
+		}()
+		select {
+		case <-done:
+			return nil, errors.New("response was not frozen through its registered codec")
+		case <-gate.entered:
+		}
+		err := execCtx.CommitCheckpoint(gent.PhaseIterationReady)
+		close(release)
+		<-done
+		if err != nil {
+			return nil, err
+		}
+		return acceptRootOutput(execCtx, "Ready.")
+	})
+	runner, execCtx := newTestExecution(t, t.Context(), loop,
+		&gent.Config{Codecs: store.codecs, Recorder: store})
+	_, _, err = runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Check.")))
+	if !assert.NoError(t, err) {
+		return
+	}
+	accepted := 0
+	for _, data := range store.batches {
+		var batch gent.SaveBatch
+		if !assert.NoError(t, store.codecs.Unmarshal(data, &batch)) {
+			return
+		}
+		for _, event := range batch.Events {
+			if _, ok := event.Payload.(*gent.AfterModelCallEvent); ok {
+				accepted++
+			}
+		}
+		tokens := tokenCounts{9 * accepted, 4 * accepted, 3 * accepted, 12 * accepted}
+		assert.Equal(t, usageReading{all: tokens, byName: tokens, first: tokens},
+			readUsage(batch.Runtime.Stats().GetCounter))
+	}
+	assert.Equal(t, 1, accepted)
+}
+
+func TestStatModelIdentity(t *testing.T) {
+	type input struct {
+		provider, name string
+		info           *gent.GenerationInfo
+		err            error
+	}
+	type expected struct {
+		model  gent.StatModel
+		tokens tokenCounts
+	}
+	type testCase struct {
+		input    input
+		expected expected
+	}
+	// These pairs collide with plain delimiter concatenation or an unescaped provider. Count
+	// a response with usage on failure, and list a known model even with no reported usage.
+	cases := []testCase{
+		{input{"", "local", nil, nil}, expected{gent.StatModel{Name: "local"}, tokenCounts{}}},
+		{input{"a", "b/c", &gent.GenerationInfo{InputTokens: 7, CachedInputTokens: 4}, nil},
+			expected{gent.StatModel{Provider: "a", Name: "b/c"}, tokenCounts{7, 4, 0, 7}}},
+		{input{"a", "b:c", &gent.GenerationInfo{InputTokens: 10, OutputTokens: 1}, nil},
+			expected{gent.StatModel{Provider: "a", Name: "b:c"}, tokenCounts{10, 0, 1, 11}}},
+		{input{"a%2Fb", "c", &gent.GenerationInfo{InputTokens: 5}, nil},
+			expected{gent.StatModel{Provider: "a%2Fb", Name: "c"}, tokenCounts{5, 0, 0, 5}}},
+		{input{"a/b", "c", &gent.GenerationInfo{InputTokens: 1, OutputTokens: 3}, nil},
+			expected{gent.StatModel{Provider: "a/b", Name: "c"}, tokenCounts{1, 0, 3, 4}}},
+		{input{"a:b", "c", &gent.GenerationInfo{InputTokens: 2}, errors.New("incomplete")},
+			expected{gent.StatModel{Provider: "a:b", Name: "c"}, tokenCounts{2, 0, 0, 2}}},
+	}
+	store := &recoveryStore{codecs: gent.NewCodecRegistry()}
+	loop := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
+		for i := len(cases) - 1; i >= 0; i-- {
+			in := cases[i].input
+			execCtx.PublishAfterModelCall(in.name, &gent.ModelCallRequest{},
+				&gent.ModelCallResponse{Info: in.info}, 0, in.err, gent.WithModelProvider(in.provider))
+		}
+		return acceptRootOutput(execCtx, "Ready.")
+	})
+	runner, execCtx := newTestExecution(t, t.Context(), loop,
+		&gent.Config{Codecs: store.codecs, Recorder: store})
+	_, _, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Check.")))
+	if !assert.NoError(t, err) {
+		return
+	}
+	var want []expected
+	for _, test := range cases {
+		want = append(want, test.expected)
+	}
+	for _, stats := range []gent.StatsReader{execCtx.Stats(), store.view.Runtime.Stats()} {
+		var actual []expected
+		for _, model := range stats.Models() {
+			p, m := model.Provider, model.Name
+			actual = append(actual, expected{model, tokenCounts{
+				stats.GetCounter(gent.InputTokensFor(p, m)),
+				stats.GetCounter(gent.CachedInputTokensFor(p, m)),
+				stats.GetCounter(gent.OutputTokensFor(p, m)),
+				stats.GetCounter(gent.TotalTokensFor(p, m)),
+			}})
+		}
+		assert.Equal(t, want, actual)
+	}
+}
+
+func TestCachedInputLimits(t *testing.T) {
+	type input struct{ limit gent.Limit }
+	type expected struct {
+		key       gent.StatKey
+		iteration int
+		value     float64
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	prefix := gent.SCCachedInputTokensFor
+	pair := gent.CachedInputTokensFor("two", "shared")
+	for _, test := range []testCase{
+		{"model prefix first", input{gent.Limit{Key: prefix, Type: gent.LimitKeyPrefix}},
+			expected{prefix + "shared", 1, 4}},
+		{"model prefix later", input{gent.Limit{Key: prefix, Type: gent.LimitKeyPrefix, MaxValue: 4}},
+			expected{prefix + "other", 3, 6}},
+		{"same model other provider", input{gent.Limit{Key: pair, Type: gent.LimitExactKey}},
+			expected{pair, 4, 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			loop := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
+				provider, name, cached := "one", "other", 3
+				switch execCtx.Iteration() {
+				case 1:
+					name, cached = "shared", 4
+				case 4:
+					provider, name, cached = "two", "shared", 1
+				case 5:
+					return nil, errors.New("limit did not pause the turn")
+				}
+				execCtx.PublishAfterModelCall(name, &gent.ModelCallRequest{},
+					&gent.ModelCallResponse{Info: &gent.GenerationInfo{
+						InputTokens: 10, CachedInputTokens: cached,
+					}}, 0, nil, gent.WithModelProvider(provider))
+				return &gent.AgentLoopResult{Action: gent.LAContinue}, nil
+			})
+			runner, execCtx := newTestExecution(t, t.Context(), loop,
+				&gent.Config{Limits: []gent.Limit{test.input.limit}})
+			value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Check.")))
+			assert.NoError(t, err)
+			assert.Equal(t, "", value)
+			assert.Equal(t, test.expected.iteration, execCtx.Iteration())
+			assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionPaused,
+				TurnId: execCtx.TurnId(), TerminationReason: gent.TerminationLimitExceeded,
+				ExceededLimit: &gent.LimitExceeded{Limit: &test.input.limit,
+					MatchedKey: test.expected.key, CurrentValue: test.expected.value},
+			}, result)
+		})
+	}
+}

@@ -5,7 +5,9 @@ import (
 	"encoding"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,7 +19,8 @@ func FromType(t reflect.Type) (map[string]any, error) {
 	return inferType(t, false, map[reflect.Type]bool{})
 }
 
-// FromOutputType describes JSON output. It permits fields omitted by encoding/json.
+// FromOutputType describes JSON output. It permits fields omitted by encoding/json and
+// includes the exact range of each integer so the model can produce a decodable answer.
 func FromOutputType(t reflect.Type) (map[string]any, error) {
 	return inferType(t, true, map[reflect.Type]bool{})
 }
@@ -57,8 +60,18 @@ func inferType(t reflect.Type, output bool, active map[reflect.Type]bool) (map[s
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}, nil
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if output {
+			maximum := math.MaxInt >> (strconv.IntSize - t.Bits())
+			return integerRange(strconv.Itoa(-maximum-1), strconv.Itoa(maximum)), nil
+		}
 		return map[string]any{"type": "integer"}, nil
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if output {
+			return integerRange("0", strconv.FormatUint(math.MaxUint64>>(64-t.Bits()), 10)), nil
+		}
+		if t.Kind() == reflect.Uintptr {
+			return nil, fmt.Errorf("type %s needs an explicit schema", t)
+		}
 		return map[string]any{"type": "integer", "minimum": 0}, nil
 	case reflect.Float32, reflect.Float64:
 		return map[string]any{"type": "number"}, nil
@@ -91,6 +104,13 @@ func inferType(t reflect.Type, output bool, active map[reflect.Type]bool) (map[s
 		return nullable(map[string]any{"type": "object", "additionalProperties": value}), nil
 	default:
 		return nil, fmt.Errorf("type %s needs an explicit schema", t)
+	}
+}
+
+// The two 64-bit maxima cannot be represented exactly as float64.
+func integerRange(low, high string) map[string]any {
+	return map[string]any{
+		"type": "integer", "minimum": json.Number(low), "maximum": json.Number(high),
 	}
 }
 

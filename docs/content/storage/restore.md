@@ -29,6 +29,28 @@ Apply the `tail` returned by storage:
 
 {{example:restore-tail}}
 
+## Read accepted outcomes
+
+If you only need the latest outcome, stop after replay. Check the run ID and final event number
+against the accepted head from the same storage read. You need neither a RunView nor a Runner.
+
+{{example:saved-turn-outcomes}}
+
+| Latest accepted checkpoint | `current` | `completed` |
+| --- | --- | --- |
+| First turn in progress | nil | nil |
+| First turn finished | First result | First result |
+| Second turn in progress | nil | First result |
+| Second turn paused | Second pause | First result |
+| Second turn finished | Second result | Second result |
+
+Both methods return a read-only `*gent.SavedOutcome`. Check for nil before reading `Result`.
+A stop or a limit pauses the turn. A refusal or cancellation finishes it. A saved pause remains
+visible until a later checkpoint is accepted. Use the worker's status to check if it has resumed.
+
+The getters leave `Value` encoded and open no attachments. To obtain the typed value of the last
+completed turn, restore the context and call `runner.GetLastTurnResult(execCtx)`.
+
 ## Prepare the context
 
 Use a Runner with the current model, tools, recorder, subscribers, Hooks, and limits. Create it with

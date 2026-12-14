@@ -9,21 +9,16 @@ import (
 // Counter changes are monotonic. NewTurn resets gauges and records new baselines; Continue and
 // Restore preserve them. Updates check configured limits. Methods are safe for concurrent use.
 type ExecutionStats struct {
-	mu            sync.RWMutex
-	counters      map[string]int
-	turnBaselines map[string]int
-	gauges        map[string]float64
-	execCtx       *ExecutionContext // back-ref for limit checking
+	mu sync.RWMutex
+	statValues
+	execCtx *ExecutionContext // back-ref for limit checking
 }
 
 // NewExecutionStats creates a new ExecutionStats instance without
 // context association. Use this for standalone stats that don't need
 // limit checking.
 func NewExecutionStats() *ExecutionStats {
-	return &ExecutionStats{
-		counters: make(map[string]int),
-		gauges:   make(map[string]float64),
-	}
+	return newExecutionStatsWithContext(nil)
 }
 
 // newExecutionStatsWithContext creates a new ExecutionStats with a
@@ -32,9 +27,8 @@ func newExecutionStatsWithContext(
 	execCtx *ExecutionContext,
 ) *ExecutionStats {
 	return &ExecutionStats{
-		counters: make(map[string]int),
-		gauges:   make(map[string]float64),
-		execCtx:  execCtx,
+		statValues: statValues{counters: make(map[string]int), gauges: make(map[string]float64)},
+		execCtx:    execCtx,
 	}
 }
 
@@ -75,7 +69,7 @@ func (s *ExecutionStats) incrCounterDirect(
 func (s *ExecutionStats) GetCounter(key StatKey) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.counters[string(key)]
+	return s.statValues.GetCounter(key)
 }
 
 // GetTurnCounter returns usage since the accepted start of the current turn. Continue and
@@ -84,7 +78,7 @@ func (s *ExecutionStats) GetCounter(key StatKey) int {
 func (s *ExecutionStats) GetTurnCounter(key StatKey) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.counters[string(key)] - s.turnBaselines[string(key)]
+	return s.statValues.GetTurnCounter(key)
 }
 
 func (s *ExecutionStats) resetTurn() {
@@ -95,10 +89,13 @@ func (s *ExecutionStats) resetTurn() {
 	clear(s.gauges)
 }
 
-func (s *ExecutionStats) savedTurnBaselines() map[string]int {
+// Capture all three maps under one lock. A later update must not change the fixed batch.
+func (s *ExecutionStats) saveInto(runtime *ContextRuntime) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return maps.Clone(s.turnBaselines)
+	runtime.Counters = s.statValues.Counters()
+	runtime.TurnCounterBaselines = maps.Clone(s.turnBaselines)
+	runtime.Gauges = s.statValues.Gauges()
 }
 
 func (s *ExecutionStats) limitCounter(key StatKey, scope LimitScope) int {
@@ -157,7 +154,7 @@ func (s *ExecutionStats) SetGauge(key StatKey, value float64) {
 func (s *ExecutionStats) GetGauge(key StatKey) float64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.gauges[string(key)]
+	return s.statValues.GetGauge(key)
 }
 
 // ResetGauge sets a gauge to 0.0.
@@ -189,22 +186,21 @@ func (s *ExecutionStats) resetGaugesByPrefix(
 func (s *ExecutionStats) Counters() map[string]int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	result := make(map[string]int, len(s.counters))
-	for k, v := range s.counters {
-		result[k] = v
-	}
-	return result
+	return s.statValues.Counters()
 }
 
 // Gauges returns an independent measurement that stays stable during later gauge updates.
 func (s *ExecutionStats) Gauges() map[string]float64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	result := make(map[string]float64, len(s.gauges))
-	for k, v := range s.gauges {
-		result[k] = v
-	}
-	return result
+	return s.statValues.Gauges()
+}
+
+// Models returns the provider and model pairs seen across all turns, sorted by provider and name.
+func (s *ExecutionStats) Models() []StatModel {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.statValues.Models()
 }
 
 // GetTotalInputTokens returns the total input tokens across all

@@ -151,8 +151,6 @@ func (execCtx *ExecutionContext) runtimeSnapshot() ContextRuntime {
 		result.ExceededLimit = &limit
 	}
 	execCtx.mu.RUnlock()
-	result.Counters = execCtx.stats.Counters()
-	result.TurnCounterBaselines = execCtx.stats.savedTurnBaselines()
-	result.Gauges = execCtx.stats.Gauges()
+	execCtx.stats.saveInto(&result)
 	return result
 }

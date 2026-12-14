@@ -78,6 +78,11 @@ type ApplyStateResult = core.ApplyStateResult
 // RunState holds the accepted logical execution state. Its private fields keep its cursor,
 // retained context, accounting, and recovery evidence consistent. It is not the full archive.
 // Capture through Recorder.Save and use CodecRegistry.MarshalRunState for a RunStateSnapshot.
+// Stats reads the accepted counters, turn usage and gauges without restoring an execution context.
+//
+// CurrentTurnOutcome reads the latest checkpoint's pause or completion. LastCompletedTurnOutcome
+// reads the most recent finished turn. Each returns nil if absent. Both return read-only values
+// without building a RunView, decoding the typed output, or opening attachments.
 //
 // Full batch replay == RunStateSnapshot + accepted tail == accepted logical state at the same
 // position. Both paths preserve custom data, managed recovery, counters, and accepted output.
@@ -87,8 +92,8 @@ type ApplyStateResult = core.ApplyStateResult
 //
 // Successful Apply takes ownership of retained batch values. Do not mutate them through old
 // references. Decode returns caller-owned state; successful Runner.Restore transfers it to the
-// ExecutionContext. A rejected Apply or failed Restore transfers no ownership. Do not encode or
-// apply concurrently with mutation or ownership transfer.
+// ExecutionContext. A rejected Apply or failed Restore transfers no ownership. Do not read,
+// encode, or apply concurrently with mutation or ownership transfer.
 type RunState = core.RunState
 
 // NewRunState creates an empty replay target at sequence zero. An empty ID is allowed here;

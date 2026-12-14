@@ -44,11 +44,16 @@ func TestJsonOutputOmissionTagsPreserveValueAndDelivery(t *testing.T) {
 			}
 			request := gent.NewModelCallRequest(nil)
 			assert.NoError(t, out.Configure(request))
-			actual, err := json.Marshal(request.Options.ResponseSchema)
-			assert.NoError(t, err)
-			assert.JSONEq(t, `{"type":"object","additionalProperties":false,
-"required":["display_name"],"properties":{"display_name":{"type":"string"},
-"count":{"type":"integer"},"note":{"type":"string"}}}`, string(actual))
+			assert.Equal(t, map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{"display_name"},
+				"properties": map[string]any{
+					"display_name": map[string]any{"type": "string"},
+					"count": map[string]any{"type": "integer",
+						"minimum": json.Number("-9223372036854775808"),
+						"maximum": json.Number("9223372036854775807")},
+					"note": map[string]any{"type": "string"},
+				},
+			}, request.Options.ResponseSchema)
 			result, err := out.Process(execution(t), text(test.input.candidate))
 			assert.NoError(t, err)
 			assert.Equal(t, test.expected.result, result)

@@ -113,7 +113,8 @@ type AfterIterationEvent = core.AfterIterationEvent
 type BeforeModelCallEvent = core.BeforeModelCallEvent
 
 // AfterModelCallEvent is published after each model API call completes.
-// Stats updated: InputTokens, OutputTokens (and per-model variants).
+// Provider and Model identify the token counters. Cache reads in Response.Info are included
+// in InputTokens. A reported response can include usage even on failure.
 type AfterModelCallEvent = core.AfterModelCallEvent
 
 // BeforeToolCallEvent is published before each tool execution.

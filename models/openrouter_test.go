@@ -42,11 +42,26 @@ func TestOpenRouterNativeRouting(t *testing.T) {
 	required := providerOutputSchema()
 	optional := providerOutputSchema()
 	delete(optional, "required")
+	bounded := providerOutputSchema()
+	bounded["properties"] = map[string]any{"value": map[string]any{
+		"type": "integer", "minimum": -128, "maximum": 127,
+	}}
+	described := providerOutputSchema()
+	described["properties"] = map[string]any{"value": map[string]any{
+		"type": "integer", "description": "Minimum -128 (inclusive). Maximum 127 (inclusive).",
+	}}
 	schemaFormat := func(raw map[string]any) any {
 		return map[string]any{"type": "json_schema", "json_schema": map[string]any{
 			"name": "gent_output", "strict": true, "schema": raw}}
 	}
 	cases := []testCase{
+		{"prefer native bounds", input{catalog: routerMixedFixture, schema: bounded},
+			expected{native: true, format: schemaFormat(bounded), preferences: map[string]any{
+				"only": []string{"openai"}, "require_parameters": true}, posts: 1}},
+		{"keep native shape on Anthropic", input{catalog: routerMixedFixture, schema: bounded,
+			preferences: map[string]any{"only": []string{"anthropic"}}},
+			expected{native: true, format: schemaFormat(described), preferences: map[string]any{
+				"only": []string{"anthropic"}, "require_parameters": true}, posts: 1}},
 		{"all eligible", input{catalog: routerMixedFixture, schema: required}, expected{native: true,
 			format: schemaFormat(required), preferences: map[string]any{
 				"only": []string{"openai", "anthropic"}, "require_parameters": true}, posts: 1}},

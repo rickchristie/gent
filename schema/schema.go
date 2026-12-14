@@ -352,6 +352,9 @@ type ValidationError struct {
 }
 
 func (e *ValidationError) Error() string {
+	if failure, ok := e.Err.(*jsonschema.ValidationError); ok {
+		return "schema validation failed: " + exactBounds(failure).Error()
+	}
 	return fmt.Sprintf("schema validation failed: %v", e.Err)
 }
 

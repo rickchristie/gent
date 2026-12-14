@@ -10,6 +10,10 @@ type schemaTotals struct {
 }
 
 func (s *schemaTotals) add(node map[string]any) {
+	walkSchema(node, s.count)
+}
+
+func (s *schemaTotals) count(node map[string]any) {
 	if _, union := node["type"].([]any); union || node["anyOf"] != nil {
 		s.unions++
 	}
@@ -40,7 +44,7 @@ func (s *schemaTotals) add(node map[string]any) {
 	}
 	for _, key := range []string{"properties", "$defs", "definitions"} {
 		children, _ := node[key].(map[string]any)
-		for name, child := range children {
+		for name := range children {
 			s.characters += utf8.RuneCountInString(name)
 			if key == "properties" {
 				s.properties++
@@ -48,21 +52,32 @@ func (s *schemaTotals) add(node map[string]any) {
 					s.optional++
 				}
 			}
+		}
+	}
+}
+
+// Visit each written schema once. Property names and literal values in an enum, const or
+// default can look like schema keywords. Only schema positions contain constraints.
+func walkSchema(node map[string]any, visit func(map[string]any)) {
+	visit(node)
+	for _, key := range []string{"properties", "$defs", "definitions"} {
+		children, _ := node[key].(map[string]any)
+		for _, child := range children {
 			if child, ok := child.(map[string]any); ok {
-				s.add(child)
+				walkSchema(child, visit)
 			}
 		}
 	}
 	for _, key := range []string{"items", "additionalProperties"} {
 		if child, ok := node[key].(map[string]any); ok {
-			s.add(child)
+			walkSchema(child, visit)
 		}
 	}
 	for _, key := range []string{"anyOf", "oneOf", "allOf", "prefixItems"} {
 		children, _ := node[key].([]any)
 		for _, child := range children {
 			if child, ok := child.(map[string]any); ok {
-				s.add(child)
+				walkSchema(child, visit)
 			}
 		}
 	}

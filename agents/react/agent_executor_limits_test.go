@@ -19,6 +19,7 @@ type limitModel struct {
 }
 
 func (*limitModel) ModelName() string { return "limit-model" }
+func (*limitModel) Provider() string  { return "limit-provider" }
 func (m *limitModel) GenerateContentStream(
 	_ context.Context, _ *gent.ModelCallRequest,
 ) (gent.Stream, error) {
@@ -41,7 +42,8 @@ func (m *limitModel) GenerateContentStream(
 		choice = answerChoice(`{}`)
 	}
 	return gent.NewCompletedStream(&gent.ModelCallResponse{Choices: []*gent.ContentChoice{choice},
-		Info: &gent.GenerationInfo{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}}, nil), nil
+		Info: &gent.GenerationInfo{InputTokens: 10, CachedInputTokens: 4,
+			OutputTokens: 5, TotalTokens: 15}}, nil), nil
 }
 
 // Exercise limits through real native plans and the JavaScript bridge. Format and section
@@ -66,11 +68,21 @@ func TestAgent_NativeLimits(t *testing.T) {
 	cases := []testCase{
 		{"iterations", input{gent.SCIterations, "tool", 1, false}},
 		{"input", input{gent.SCInputTokens, "tool", 10, false}},
+		{"cached input", input{gent.SCCachedInputTokens, "tool", 4, false}},
 		{"output", input{gent.SCOutputTokens, "tool", 5, false}},
 		{"total", input{gent.SCTotalTokens, "tool", 15, false}},
 		{"model input", input{gent.SCInputTokensFor + "limit-model", "tool", 10, false}},
+		{"model cached input", input{gent.SCCachedInputTokensFor + "limit-model", "tool", 4, false}},
 		{"model output", input{gent.SCOutputTokensFor + "limit-model", "tool", 5, false}},
 		{"model total", input{gent.SCTotalTokensFor + "limit-model", "tool", 15, false}},
+		{"provider input",
+			input{gent.InputTokensFor("limit-provider", "limit-model"), "tool", 10, false}},
+		{"provider cached input",
+			input{gent.CachedInputTokensFor("limit-provider", "limit-model"), "tool", 4, false}},
+		{"provider output",
+			input{gent.OutputTokensFor("limit-provider", "limit-model"), "tool", 5, false}},
+		{"provider total",
+			input{gent.TotalTokensFor("limit-provider", "limit-model"), "tool", 15, false}},
 		{"tools", input{gent.SCToolCalls, "tool", 1, false}},
 		{"named tools", input{gent.SCToolCallsFor + "work", "tool", 1, false}},
 		{"tool errors", input{gent.SCToolCallsErrorTotal, "error", 1, false}},

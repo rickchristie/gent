@@ -1,7 +1,10 @@
 package schema
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
+	"math/big"
 	"strings"
 )
 
@@ -127,7 +130,17 @@ func applyField(value map[string]any, field *FieldBuilder) error {
 			return fmt.Errorf("%s requires an array", key)
 		}
 	}
+	// Inferred output bounds are part of the Go type. A field can only narrow them.
+	bounded := value["type"] == "integer" && value["minimum"] != nil && value["maximum"] != nil
+	if bounded && (field.values["minimum"] != nil || field.values["maximum"] != nil) {
+		if err := narrowIntegerRange(value, field.values); err != nil {
+			return err
+		}
+	}
 	for key, constraint := range field.values {
+		if bounded && (key == "minimum" || key == "maximum") {
+			continue
+		}
 		value[key] = constraint
 	}
 	for _, pair := range [][2]string{
@@ -157,6 +170,41 @@ func applyField(value map[string]any, field *FieldBuilder) error {
 		}
 		value["enum"] = values
 	}
+	return nil
+}
+
+func narrowIntegerRange(value, fields map[string]any) error {
+	low, okLow := new(big.Int).SetString(fmt.Sprint(value["minimum"]), 10)
+	high, okHigh := new(big.Int).SetString(fmt.Sprint(value["maximum"]), 10)
+	if !okLow || !okHigh {
+		return fmt.Errorf("invalid integer range")
+	}
+	for _, key := range []string{"minimum", "maximum"} {
+		n, ok := fields[key].(float64)
+		if !ok {
+			continue
+		}
+		if math.IsInf(n, 0) || math.IsNaN(n) {
+			return fmt.Errorf("%s must be finite", key)
+		}
+		// Only integers in the intersection can decode. Convert the field constraint
+		// to an integer before comparing it with the exact Go limits.
+		if key == "minimum" {
+			bound, _ := big.NewFloat(math.Ceil(n)).Int(nil)
+			if low.Cmp(bound) < 0 {
+				low = bound
+			}
+		} else {
+			bound, _ := big.NewFloat(math.Floor(n)).Int(nil)
+			if high.Cmp(bound) > 0 {
+				high = bound
+			}
+		}
+	}
+	if low.Cmp(high) > 0 {
+		return fmt.Errorf("minimum exceeds maximum")
+	}
+	value["minimum"], value["maximum"] = json.Number(low.String()), json.Number(high.String())
 	return nil
 }
 

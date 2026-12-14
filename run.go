@@ -19,6 +19,7 @@ const RunSchemaVersion = core.RunSchemaVersion
 type RecordedEvent = core.RecordedEvent
 
 // RuntimeState preserves accepted accounting and identity allocation for the whole run.
+// Read counters, turn usage and gauges with batch.Runtime.Stats() or view.Runtime.Stats().
 // Approved saves accept it with the matching control checkpoint. Recovery restores these totals
 // without recounting usage or allocating an identity that accepted work already used.
 type RuntimeState = core.RuntimeState

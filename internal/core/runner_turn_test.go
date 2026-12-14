@@ -198,6 +198,10 @@ func TestRunnerStopBusyAndReuse(t *testing.T) {
 						return nil, err
 					}
 					assert.Equal(t, tt.expected.oldReason, old.TerminationReason)
+					// Replacement accepts the canceled result and admits the new task together.
+					state := recorder.states[len(recorder.states)-1]
+					assert.Nil(t, state.CurrentTurnOutcome())
+					assert.Equal(t, old, state.LastCompletedTurnOutcome().Result)
 				}
 				return acceptTurnText(execCtx, "Done")
 			}}

@@ -37,11 +37,11 @@ func TestJsonOutputPointerValidation(t *testing.T) {
 		return
 	}
 	location := "file://" + filepath.ToSlash(filepath.Join(directory, "schema.json")) + "#"
-	schemaFailure := func(detail string) *gent.OutputResult[*order] {
+	schemaFailure := func(path, detail string) *gent.OutputResult[*order] {
 		return &gent.OutputResult[*order]{Steering: text(fmt.Sprintf(
 			`%s: jsonschema validation failed with '%s'
-- at '': %s. Return corrected JSON.`,
-			"The JSON does not match the schema: schema validation failed", location, detail))}
+- at '%s': %s. Return corrected JSON.`,
+			"The JSON does not match the schema: schema validation failed", location, path, detail))}
 	}
 	cases := []testCase{
 		{"exact integer and omitted field", input{`{"id":18446744073709551615,"quantity":2}`},
@@ -49,17 +49,19 @@ func TestJsonOutputPointerValidation(t *testing.T) {
 				Value:   &order{ID: 18446744073709551615, Quantity: 2},
 				Content: text(`{"id":18446744073709551615,"quantity":2}`)}}},
 		{"missing required field", input{`{"id":1}`},
-			expected{result: schemaFailure("missing property 'quantity'")}},
+			expected{result: schemaFailure("", "missing property 'quantity'")}},
 		{"unknown field", input{`{"id":1,"quantity":2,"extra":true}`},
-			expected{result: schemaFailure("additional properties 'extra' not allowed")}},
+			expected{result: schemaFailure("", "additional properties 'extra' not allowed")}},
 		{"pointer does not permit null", input{`null`}, expected{result: &gent.OutputResult[*order]{
 			Steering: text("The JSON does not match the schema: schema validation failed: " +
 				"args is null or missing, expected object with required properties: id, quantity. " +
 				"Return corrected JSON.")}}},
 		{"integer overflow", input{`{"id":1,"quantity":128}`}, expected{
-			result: &gent.OutputResult[*order]{Steering: text(
-				"The JSON cannot be stored as *output_test.order: json: cannot unmarshal number 128 " +
-					"into Go struct field order.quantity of type int8. Return corrected JSON.")}}},
+			result: schemaFailure("/quantity", "maximum: got 128, want 127")}},
+		{"integer underflow", input{`{"id":1,"quantity":-129}`}, expected{
+			result: schemaFailure("/quantity", "minimum: got -129, want -128")}},
+		{"unsigned overflow by one", input{`{"id":18446744073709551616,"quantity":0}`}, expected{
+			result: schemaFailure("/id", "maximum: got 18446744073709551616, want 18446744073709551615")}},
 		{"multiple documents", input{`{"id":1,"quantity":2} true`}, expected{
 			result: &gent.OutputResult[*order]{Steering: text(
 				"Invalid JSON: more than one JSON value. " +

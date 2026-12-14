@@ -58,6 +58,8 @@ func TestRunnerTurnAndRunLimits(t *testing.T) {
 			if !assert.NoError(t, err) || !assert.Equal(t, RunStateReady, loaded.Status) {
 				return
 			}
+			assert.Equal(t, result, loaded.State.CurrentTurnOutcome().Result)
+			assert.Nil(t, loaded.State.LastCompletedTurnOutcome())
 			restored, err := runner.Restore(context.Background(), loaded.State)
 			if !assert.NoError(t, err) || !assert.Equal(t, RestoreReady, restored.Status) {
 				return

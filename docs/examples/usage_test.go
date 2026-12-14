@@ -172,6 +172,15 @@ func TestRecorderSetupExamples(t *testing.T) {
 			if !assert.NoError(t, err) {
 				return
 			}
+			// docs:start saved-turn-outcomes
+			current := state.CurrentTurnOutcome()
+			completed := state.LastCompletedTurnOutcome()
+			// docs:end saved-turn-outcomes
+			if !assert.NotNil(t, current) {
+				return
+			}
+			assert.Equal(t, result, current.Result)
+			assert.Equal(t, current, completed)
 			if test.expected.capture {
 				loaded, err := codecs.UnmarshalRunState(saved.State)
 				assert.NoError(t, err)

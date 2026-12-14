@@ -511,6 +511,14 @@ guides, and Quick Start during implementation. No runtime change is made here.
 
 ### Last completed result
 
+Before transferring RunState to a Runner, the application can read two accepted outcomes directly.
+`CurrentTurnOutcome()` returns the latest checkpoint's pause or completion, or nil before admission
+or at a checkpoint with work in progress. A saved pause remains current until a later checkpoint.
+`LastCompletedTurnOutcome()` returns the most recent finished turn, or nil before one finishes.
+Both return a read-only `*SavedOutcome` with its value still encoded. Neither requires RunView,
+execution resources, or attachment reads. Full replay and a RunStateSnapshot plus its accepted
+tail give the same outcomes at the same cursor.
+
 GetLastTurnResult reads one stable accepted result without a model/tool call, output processing,
 execution event, new attempt, or save. It remains available after Continue and after Release while
 the handle is referenced. A valid T can itself be nil; only a nil result means absence. Check read
@@ -1635,6 +1643,15 @@ boundary. Continue and Restore preserve those values. GetCounter remains cumulat
 GetTurnCounter reads usage since that turn began. Active reads include current provisional updates;
 replay restores accepted counters and baselines without promising recovery of unsaved usage. No new
 counter can decrease previously accepted totals when configuration changes.
+
+Use `StatsReader` for live execution, `batch.Runtime.Stats()`, `view.Runtime.Stats()`, and
+`state.Stats()`. Saved readers keep the values at their accepted position. Counters, Gauges and
+Models return independent collections. Models lists each recorded provider and model pair once,
+in provider and name order. Keep model-name counters across providers for existing limits.
+InputTokensFor, CachedInputTokensFor, OutputTokensFor and TotalTokensFor select one pair from
+AfterModelCallEvent. Accept usage with the frozen response, including during concurrent saves.
+Count cache reads as part of input. Replay and retries never add usage again. Preserve original
+totals in older saves without inventing provider or cache readings for earlier calls.
 
 Keep ExecutionContext.Iteration and event Iteration cumulative within their context. Read the
 current turn's iteration count through GetTurnCounter(SCIterations). Turn limits use that turn

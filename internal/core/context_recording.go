@@ -88,6 +88,11 @@ func (execCtx *ExecutionContext) recordEvent(event Event) error {
 	if err != nil {
 		return execCtx.stopRecording(err)
 	}
+	if _, ok := event.(*AfterModelCallEvent); ok {
+		// Check once for the complete measurement. Reporting a limit queues its own event
+		// and must run outside run.mu.
+		execCtx.checkLimits()
+	}
 	return execCtx.flushPendingLimit()
 }
 

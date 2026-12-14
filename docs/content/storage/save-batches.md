@@ -26,6 +26,23 @@ The complete source includes a memory store for tests. It does not survive proce
 store must atomically accept bytes, the expected cursor, and the exact duplicate receipt. A shared
 store must also verify the current writer lease or fence in that transaction.
 
+## Save usage with the batch
+
+Inside `Recorder.Save`, read the absolute values at the end of this batch. A dashboard can
+replace its stored totals in the transaction that advances the accepted position.
+
+{{example:recorder-stats}}
+
+Leave the totals unchanged on an exact retry, even if a newer batch has already arrived.
+Adding each batch's totals would count earlier work again. The maps contain run counters and
+current gauges. Store `replyTokens` separately if the dashboard also needs the turn total.
+The counter map alone does not include turn baselines.
+
+For example, a first turn with 1,100 tokens and a second turn with 770 tokens give 1,870 for
+`runTokens` and 770 for `replyTokens`. After recovery, `state.Stats()` reads the same values
+from a RunStateSnapshot and its accepted tail. A full archive exposes `view.Runtime.Stats()`.
+See [usage by provider and model](/run/configuration/#usage-by-provider-and-model).
+
 ## Give the recorder to the Runner
 
 Use your `store` implementation and a `codecs` registry from `gent.NewCodecRegistry()`. Register

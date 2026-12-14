@@ -177,7 +177,7 @@ func (m *Chat) openRouterControls(ctx context.Context, body map[string]any,
 	if err != nil {
 		return decision, err
 	}
-	var eligible []string
+	var eligible, anthropic []string
 	jsonMode := false
 	for _, endpoint := range model.Endpoints {
 		tag := endpoint.Tag
@@ -198,13 +198,27 @@ func (m *Chat) openRouterControls(ctx context.Context, body map[string]any,
 		candidate := nativeSchema(profile, o.ResponseSchema)
 		if candidate.Native {
 			eligible = append(eligible, tag)
+		} else if profile == "anthropic" {
+			anthropic = append(anthropic, tag)
 		}
+	}
+	// Prefer endpoints that can enforce the full schema. Use the Anthropic projection
+	// only if no such endpoint remains after applying the caller's routing preferences.
+	outputSchema := o.ResponseSchema
+	if len(eligible) == 0 && len(anthropic) > 0 {
+		projected, candidate := anthropicOutputSchema(outputSchema)
+		if candidate.Native {
+			eligible, outputSchema = anthropic, projected
+			decision.Reason = candidate.Reason
+		}
+	} else if len(eligible) > 0 {
+		decision.Reason = ""
 	}
 	preferences["require_parameters"] = true
 	if len(eligible) > 0 {
 		preferences["only"] = eligible
-		body["response_format"] = chatSchemaFormat(o.ResponseSchema)
-		decision = schemaEnforcement{Native: true, Profile: "openrouter endpoints"}
+		body["response_format"] = chatSchemaFormat(outputSchema)
+		decision.Native, decision.Profile = true, "openrouter endpoints"
 	} else if wantsJSONObject(o) && jsonMode {
 		body["response_format"] = map[string]any{"type": "json_object"}
 	} else {

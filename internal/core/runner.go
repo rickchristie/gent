@@ -163,7 +163,7 @@ func (runner *Runner[T]) GetLastTurnResult(execCtx *ExecutionContext) (
 	value T, result *ExecutionResult, err error,
 ) {
 	execCtx.run.mu.RLock()
-	outcome := execCtx.run.view.replay.data.LastOutcome
+	outcome := execCtx.run.view.replay.LastCompletedTurnOutcome()
 	execCtx.run.mu.RUnlock()
 	if outcome == nil {
 		return value, nil, nil
@@ -308,7 +308,7 @@ func (runner *Runner[T]) finish(execCtx *ExecutionContext, step *AgentLoopResult
 	if err := execCtx.CommitCheckpoint(PhaseTerminal); err != nil {
 		return zero, nil, err
 	}
-	return value, execCtx.run.view.replay.data.LastOutcome.Result, nil
+	return value, execCtx.run.view.replay.LastCompletedTurnOutcome().Result, nil
 }
 
 func (runner *Runner[T]) controlBoundary(execCtx *ExecutionContext) (*ExecutionResult, error) {

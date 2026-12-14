@@ -33,10 +33,11 @@ must not assume every event has a built-in payload type.
 
 ## Counters and gauges
 
-Counter keys use the named `StatKey` constants. GetCounter is cumulative. GetTurnCounter subtracts
-the accepted baseline. Gauges measure current-turn conditions. See the [gent
-API](/reference/api/gent/) for all keys, termination reasons, delivery stops, save phases, and
-replay/load outcomes.
+Use `StatsReader` with the named keys or the [provider and model
+functions](/run/configuration/#usage-by-provider-and-model). GetCounter is cumulative.
+GetTurnCounter subtracts the accepted baseline. Gauges measure current-turn conditions.
+See the [gent API](/reference/api/gent/) for keys, termination reasons, delivery stops, save phases,
+and replay and load outcomes.
 
 The [Subscribers](/observe/subscribers/) and [Configuration](/run/configuration/) pages show use.
 

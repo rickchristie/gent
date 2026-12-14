@@ -50,7 +50,7 @@ func (m *Anthropic) requestBody(request *gent.ModelCallRequest) (
 	map[string]any, schemaEnforcement, error,
 ) {
 	o := &request.Options
-	decision := nativeSchema("anthropic", o.ResponseSchema)
+	outputSchema, decision := anthropicOutputSchema(o.ResponseSchema)
 	if err := textOutputOnly(o, m.Provider()); err != nil {
 		return nil, decision, err
 	}
@@ -130,15 +130,7 @@ func (m *Anthropic) requestBody(request *gent.ModelCallRequest) (
 	if decision.Native {
 		// Output can use local validation when the combined grammar exceeds native limits.
 		// Explicit strict tool definitions retain their contract and are never weakened.
-		data, err := json.Marshal(o.ResponseSchema)
-		if err != nil {
-			return nil, decision, err
-		}
-		var schema map[string]any
-		if err := json.Unmarshal(data, &schema); err != nil {
-			return nil, decision, err
-		}
-		strictTotals.add(schema)
+		strictTotals.add(outputSchema)
 		if reason := strictTotals.check("anthropic"); reason != "" {
 			decision.Native, decision.Reason = false, reason
 		}
@@ -158,7 +150,7 @@ func (m *Anthropic) requestBody(request *gent.ModelCallRequest) (
 		if config == nil {
 			config = make(map[string]any)
 		}
-		config["format"] = map[string]any{"type": "json_schema", "schema": o.ResponseSchema}
+		config["format"] = map[string]any{"type": "json_schema", "schema": outputSchema}
 		body["output_config"] = config
 	}
 	return body, decision, nil

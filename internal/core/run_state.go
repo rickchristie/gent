@@ -112,8 +112,8 @@ type ApplyStateResult struct {
 //
 // Successful Apply takes ownership of retained batch values. Do not mutate them through old
 // references. Decode returns caller-owned state; successful Runner.Restore transfers it to the
-// ExecutionContext. A rejected Apply or failed Restore transfers no ownership. Do not encode or
-// apply concurrently with mutation or ownership transfer.
+// ExecutionContext. A rejected Apply or failed Restore transfers no ownership. Do not read,
+// encode, or apply concurrently with mutation or ownership transfer.
 type RunState struct {
 	data runStateData
 }
@@ -148,6 +148,24 @@ func (state *RunState) RunId() string { return state.data.RunId }
 // A live preview position does not establish persistence or advance this cursor.
 func (state *RunState) LastAppliedEventSequenceNumber() int {
 	return state.data.EventSequenceNumber
+}
+
+// CurrentTurnOutcome returns the pause or completion at the latest accepted checkpoint.
+// It returns nil before the first checkpoint and while that checkpoint shows work in progress.
+// A saved pause stays visible until a later checkpoint is accepted, even if Continue has started.
+// The outcome and all values it references are read-only.
+func (state *RunState) CurrentTurnOutcome() *SavedOutcome {
+	if state.data.Checkpoint == nil {
+		return nil
+	}
+	return state.data.Checkpoint.Outcome
+}
+
+// LastCompletedTurnOutcome returns the most recent finished turn, or nil before one finishes.
+// Success, refusal, and cancellation count as completion. A pause preserves the prior completion.
+// The outcome and all values it references are read-only.
+func (state *RunState) LastCompletedTurnOutcome() *SavedOutcome {
+	return state.data.LastOutcome
 }
 
 // Apply accepts one complete batch without running models, tools, Hooks, or output processing.
