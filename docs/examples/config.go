@@ -73,11 +73,14 @@ func requestHooks() *gent.Hooks {
 	return hooks
 }
 
-func compactConfig(model gent.Model) *gent.Config {
+func compactConfig(model, summary gent.Model) *gent.Config {
 	// docs:start compaction-summary
 	trigger := compaction.NewStatThresholdTrigger().OnCounter(gent.SCIterations, 20)
-	strategy := compaction.NewSummarization(model, format.NewXML()).WithKeepRecent(4)
+	strategy := compaction.NewSummarization("summary", format.NewXML()).WithKeepRecent(4)
 	config := &gent.Config{
+		Runtime: gent.NewRuntime(gent.ModelRegistry{
+			gent.DefaultModelId: model, "summary": summary,
+		}),
 		CompactionTrigger:  trigger,
 		CompactionStrategy: strategy,
 	}
@@ -93,9 +96,10 @@ func compactConfig(model gent.Model) *gent.Config {
 	return config
 }
 
-func windowConfig() *gent.Config {
+func windowConfig(model gent.Model) *gent.Config {
 	// docs:start compaction-window
 	config := &gent.Config{
+		Runtime:            gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
 		CompactionTrigger:  compaction.NewStatThresholdTrigger().OnCounter(gent.SCIterations, 10),
 		CompactionStrategy: compaction.NewSlidingWindow(6),
 	}

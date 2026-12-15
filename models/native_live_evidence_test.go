@@ -8,6 +8,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -52,30 +54,30 @@ const second = tool.call({tool:"read",args:{id:data.next_id}});
 if (second.kind !== "execution") throw new Error("read unavailable");
 })();`
 	calls := []string{"lookup:start", "read:record-9"}
-	output := []gent.ContentPart{gent.TextContent{Text: "record-finished"}}
+	reply := []gent.ContentPart{gent.TextContent{Text: "record-finished"}}
 	lookup := liveProgramCall{"lookup", &responseInput{ID: "start"}, `{"next_id":"record-9"}`, nil}
 	read := liveProgramCall{"read", &responseInput{ID: "record-9"}, "record-finished", nil}
 	programs := [][]liveProgramCall{{lookup, read}}
 	cases := []testCase{
 		{"valid program", input{[]string{program}, false},
-			expected{calls, programs, output, gent.TerminationSuccess, 1, 0, true, nil}},
+			expected{calls, programs, reply, gent.TerminationSuccess, 1, 0, true, nil}},
 		{"correct undefined function", input{[]string{`lookup({id:"start"});`, program}, false},
-			expected{calls, programs, output, gent.TerminationSuccess, 2, 1, true, nil}},
+			expected{calls, programs, reply, gent.TerminationSuccess, 2, 1, true, nil}},
 		{"correct top-level return", input{[]string{`return;`, program}, false},
-			expected{calls, programs, output, gent.TerminationSuccess, 2, 1, true, nil}},
+			expected{calls, programs, reply, gent.TerminationSuccess, 2, 1, true, nil}},
 		{"correct Promise after lookup", input{[]string{
 			`tool.call({tool:"lookup",args:{id:"start"}}).then(() => {});`, program,
 		}, false}, expected{[]string{"lookup:start", "lookup:start", "read:record-9"},
-			[][]liveProgramCall{{lookup}, {lookup, read}}, output,
+			[][]liveProgramCall{{lookup}, {lookup, read}}, reply,
 			gent.TerminationSuccess, 2, 1, true, nil}},
 		{"reject no-op program then direct calls", input{[]string{`console.log("no tools");`}, true},
-			expected{calls, nil, output, gent.TerminationSuccess, 1, 0, false, nil}},
+			expected{calls, nil, reply, gent.TerminationSuccess, 1, 0, false, nil}},
 		{"reject direct calls only", input{nil, true},
-			expected{calls, nil, output, gent.TerminationSuccess, 0, 0, false, nil}},
+			expected{calls, nil, reply, gent.TerminationSuccess, 0, 0, false, nil}},
 		{"reject calls in separate programs", input{[]string{
 			`tool.call({tool:"lookup",args:{id:"start"}});`,
 			`tool.call({tool:"read",args:{id:"record-9"}});`,
-		}, false}, expected{calls, [][]liveProgramCall{{lookup}, {read}}, output,
+		}, false}, expected{calls, [][]liveProgramCall{{lookup}, {read}}, reply,
 			gent.TerminationSuccess, 2, 0, false, nil}},
 	}
 	for _, test := range cases {
@@ -148,8 +150,9 @@ if (second.kind !== "execution") throw new Error("read unavailable");
 				if !assert.NoError(t, err) {
 					return
 				}
-				loop := react.NewAgent(model)
+				loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 				runner, execCtx := newModelExecution(t, context.Background(), loop, &gent.Config{
+					Runtime:   tt.Runtime(model),
 					ToolChain: chain, Limits: []gent.Limit{{Type: gent.LimitExactKey,
 						Key: gent.SCIterations, MaxValue: 6}}})
 				_, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart(

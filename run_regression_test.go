@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/trace"
 	"github.com/stretchr/testify/assert"
 )
@@ -46,8 +47,11 @@ func TestRunRestoresAcceptedPrefixAfterFailedTerminalSave(t *testing.T) {
 					},
 					responseOnly: test.input.responseOnly,
 				}
-				runner, execCtx := newTestExecution(t, context.Background(), react.NewAgent(original),
-					&gent.Config{Codecs: store.codecs, Recorder: store})
+				runner, execCtx := newTestExecution(t, context.Background(),
+					react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{
+						Runtime: tt.Runtime(original),
+						Codecs:  store.codecs, Recorder: store})
 				_, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Review.")))
 				assert.ErrorIs(t, err, failure)
 				assert.Nil(t, result)
@@ -61,10 +65,8 @@ func TestRunRestoresAcceptedPrefixAfterFailedTerminalSave(t *testing.T) {
 				}
 				freshRunner, restored := restoreTestExecution(
 					t,
-					react.NewAgent(
-						fresh,
-					),
-					nil,
+					react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{Runtime: tt.Runtime(fresh)},
 					store.runStateSnapshot,
 				)
 				answer, result, err := freshRunner.Continue(restored)
@@ -102,12 +104,14 @@ func TestRunCustomSettingsRecovery(t *testing.T) {
 					cancel: cancel,
 				}
 				model := &contentModel{}
-				agent := react.NewAgent(model).WithCallOptions(gent.WithMaxTokens(128))
+				agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput()).
+					WithCallOptions(gent.WithMaxTokens(128))
 				runner, execCtx := newTestExecution(
 					t,
 					owner,
 					agent,
 					&gent.Config{
+						Runtime:  tt.Runtime(model),
 						Codecs:   store.codecs,
 						Recorder: store,
 					},
@@ -116,8 +120,10 @@ func TestRunCustomSettingsRecovery(t *testing.T) {
 				assert.ErrorIs(t, err, context.Canceled)
 				assert.Empty(t, model.requests)
 				fresh := &contentModel{replies: correctionReplies("Done.")}
-				freshAgent := react.NewAgent(fresh).WithCallOptions(gent.WithMaxTokens(test.input.maxTokens))
-				freshRunner, restored := restoreTestExecution(t, freshAgent, nil, store.runStateSnapshot)
+				freshAgent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput()).
+					WithCallOptions(gent.WithMaxTokens(test.input.maxTokens))
+				freshRunner, restored := restoreTestExecution(t, freshAgent,
+					&gent.Config{Runtime: tt.Runtime(fresh)}, store.runStateSnapshot)
 				answer, _, err := freshRunner.Continue(restored)
 				if !assert.NoError(t, err) {
 					return
@@ -185,8 +191,11 @@ func TestRunTraceOutputPolicy(t *testing.T) {
 			defer unsubscribe()
 			store := newCheckpointStore()
 			model := &savedReplyModel{responses: []string{"PRIVATE ANSWER"}}
-			runner, execCtx := newTestExecution(t, context.Background(), react.NewAgent(model),
-				&gent.Config{Codecs: store.codecs, Recorder: store,
+			runner, execCtx := newTestExecution(t, context.Background(),
+				react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: tt.Runtime(model),
+					Codecs:  store.codecs, Recorder: store,
 					Subscribers: []*gent.SubscriberRegistration{{Subscriber: seq}}})
 			_, _, err = runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Review.")))
 			saved := seq.Snapshot()

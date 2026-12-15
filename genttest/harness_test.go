@@ -13,6 +13,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/genttest"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,8 +57,12 @@ func (s *testStore) Save(_ context.Context, batch *gent.SaveBatch,
 }
 
 func TestHarnessOutputInstructions(t *testing.T) {
-	h := genttest.NewHarness(t, genttest.Script{genttest.Stop{}, genttest.Answer{Text: "OK"}})
-	runner := h.Runner(&gent.Config{IncludeOutputInstructions: true})
+	h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "OK"}})
+	var execCtx *gent.ExecutionContext
+	cfg := &gent.Config{
+		IncludeOutputInstructions: true, Runtime: h.Runtime(), Hooks: stopFirstCall(&execCtx),
+	}
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), cfg)
 	execCtx, err := runner.NewExecutionContext(t.Context(), "policy")
 	require.NoError(t, err)
 	defer execCtx.Release()
@@ -103,10 +108,11 @@ func TestWorkerSaveFailures(t *testing.T) {
 			ctx := t.Context()
 			store := &testStore{codecs: gent.NewCodecRegistry()}
 			cfg := &gent.Config{Codecs: store.codecs, Recorder: store}
-			h := genttest.NewHarness(t, nil)
+			h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "OK"}})
 			sentinel := errors.New("connection lost")
 			h.At(tc.in.point).FailOnce(sentinel)
-			runner := h.Runner(cfg)
+			cfg.Runtime = h.Runtime()
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), cfg)
 			execCtx, err := runner.NewExecutionContext(ctx, "first worker")
 			require.NoError(t, err)
 			defer execCtx.Release()
@@ -123,8 +129,11 @@ func TestWorkerSaveFailures(t *testing.T) {
 				Task: task, Instructions: task.Instructions}}, h.Calls())
 			execCtx.Release()
 
-			newHarness := genttest.NewHarness(t, nil)
-			replacement := newHarness.Runner(cfg)
+			newHarness := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "OK"}})
+			next := *cfg
+			next.Runtime = newHarness.Runtime()
+			replacement := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&next)
 			if tc.want.rows == 0 {
 				fresh, err := replacement.NewExecutionContext(ctx, "unbound retry")
 				require.NoError(t, err)
@@ -165,9 +174,10 @@ func TestWorkerSaveFailures(t *testing.T) {
 
 func TestHarnessWorkerBeforeAdmission(t *testing.T) {
 	ctx := t.Context()
-	h := genttest.NewHarness(t, nil)
+	h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "OK"}})
 	store := &testStore{codecs: gent.NewCodecRegistry()}
-	worker := h.Runner(&gent.Config{Recorder: store, Codecs: store.codecs})
+	worker := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{Runtime: h.Runtime(), Recorder: store, Codecs: store.codecs})
 	task := gent.NewTask(gent.TextPart("Check."))
 	task.Instructions = []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem, "Policy.")}
 	failure := errors.New("worker stopped before admission")
@@ -197,8 +207,9 @@ func TestHarnessWorkerBeforeAdmission(t *testing.T) {
 }
 
 func TestHarnessWorkerRejectedRestore(t *testing.T) {
-	h := genttest.NewHarness(t, nil)
-	worker := h.Runner(&gent.Config{})
+	h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "OK"}})
+	worker := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{Runtime: h.Runtime()})
 	value, result, err := worker.Resume(t.Context(), gent.NewRunState("empty"))
 	assert.ErrorIs(t, err, gent.ErrInvalidArchive)
 	assert.Equal(t, "", value)
@@ -212,7 +223,8 @@ func TestGateAllowsConcurrentReadsAndStop(t *testing.T) {
 	h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "Finished."}})
 	store := &testStore{codecs: gent.NewCodecRegistry()}
 	cfg := &gent.Config{Recorder: store, Codecs: store.codecs}
-	runner := h.Runner(cfg)
+	cfg.Runtime = h.Runtime()
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), cfg)
 	execCtx, err := runner.NewExecutionContext(ctx, "worker")
 	require.NoError(t, err)
 	defer execCtx.Release()
@@ -264,53 +276,6 @@ func TestGateAllowsConcurrentReadsAndStop(t *testing.T) {
 	assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionNoActiveTurn}, result)
 }
 
-func TestManagedToolsAndScriptPositionSurviveReplacement(t *testing.T) {
-	failure := errors.New("lookup unavailable")
-	steps := genttest.Script{
-		genttest.HistoryMessage{Role: gent.ChatMessageTypeAI,
-			Parts: []gent.ContentPart{gent.TextPart("Checking policy.")}},
-		genttest.ToolCall{Name: "lookup", Err: failure},
-		genttest.ToolCall{Name: "lookup", Result: []gent.ContentPart{gent.TextPart("allowed")}},
-		genttest.Stop{},
-		genttest.Answer{Text: "Approved."},
-	}
-	run := genttest.Record(t, genttest.Scenario{Steps: steps})
-	require.NoError(t, run.Err)
-	require.Equal(t, gent.ExecutionPaused, run.Result.Status)
-	view := run.RunView(t)
-	var toolErrors []string
-	for _, event := range view.Activity {
-		if call, ok := event.Payload.(*gent.AfterToolCallEvent); ok {
-			assert.Equal(t, "lookup", call.ToolName)
-			message := ""
-			if call.Error != nil {
-				message = call.Error.Error()
-			}
-			toolErrors = append(toolErrors, message)
-		}
-	}
-	assert.Equal(t, []string{"lookup unavailable", ""}, toolErrors)
-	for _, row := range run.Rows() {
-		t.Run(fmt.Sprint(row.Receipt.LastEventSequenceNumber), func(t *testing.T) {
-			// A different harness has no memory of the old script index or tool execution.
-			runner := genttest.NewHarness(t, steps).Runner(&gent.Config{AttachmentStore: run.Files})
-			prefix := run.Through(t, row.Receipt.LastEventSequenceNumber)
-			restored, err := runner.Restore(t.Context(), prefix.RunState(t))
-			require.NoError(t, err)
-			require.Equal(t, gent.RestoreReady, restored.Status)
-			defer restored.Context.Release()
-			value, result, err := runner.Continue(restored.Context)
-			require.NoError(t, err)
-			if result.Status == gent.ExecutionPaused {
-				value, result, err = runner.Continue(restored.Context)
-				require.NoError(t, err)
-			}
-			assert.Equal(t, "Approved.", value)
-			assert.Equal(t, gent.ExecutionFinished, result.Status)
-		})
-	}
-}
-
 func TestReplaceUnfinishedTurn(t *testing.T) {
 	original := gent.NewTask(gent.TextPart("Old task."))
 	policy := []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem, "Original policy.")}
@@ -335,7 +300,8 @@ func TestReplaceUnfinishedTurn(t *testing.T) {
 			h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "Replacement."}})
 			codecs := gent.NewCodecRegistry()
 			store := &testStore{codecs: codecs}
-			runner := h.Runner(&gent.Config{Recorder: store, Codecs: codecs})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{Runtime: h.Runtime(), Recorder: store, Codecs: codecs})
 			restored, err := runner.Restore(t.Context(), run.RunState(t))
 			require.NoError(t, err)
 			require.Equal(t, gent.RestoreReady, restored.Status)
@@ -374,8 +340,8 @@ func TestReplaceUnfinishedTurn(t *testing.T) {
 func TestApplicationLoopUsesHarnessServices(t *testing.T) {
 	h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "Reviewed."}})
 	store := &testStore{codecs: gent.NewCodecRegistry()}
-	loop := react.NewAgent(h.Model(0))
-	cfg := &gent.Config{Recorder: h.WrapRecorder(store), Codecs: store.codecs}
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+	cfg := &gent.Config{Runtime: h.Runtime(), Recorder: store, Codecs: store.codecs}
 	worker := executor.NewRunner(loop, cfg)
 	execCtx, err := worker.NewExecutionContext(t.Context(), "application loop")
 	require.NoError(t, err)
@@ -396,4 +362,16 @@ func TestApplicationLoopUsesHarnessServices(t *testing.T) {
 	assert.Equal(t, "Reviewed.", value)
 	assert.Equal(t, gent.ExecutionFinished, result.Status)
 	require.NotEmpty(t, store.rows)
+}
+
+// Request a real pause during preparation. No scripted response has reached the provider yet.
+func stopFirstCall(handle **gent.ExecutionContext) *gent.Hooks {
+	first := true
+	return &gent.Hooks{BeforeModelCall: func(context.Context, *gent.BeforeModelCallEvent) error {
+		if first {
+			first = false
+			(*handle).Stop()
+		}
+		return nil
+	}}
 }

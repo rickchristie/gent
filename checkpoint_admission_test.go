@@ -12,6 +12,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -321,10 +322,12 @@ func TestCheckpointAdmissionFailureOrdering(t *testing.T) {
 			if test.input.saveFailure {
 				recorder.failure = saveFailure
 			}
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				ToolChain: toolchain.NewJsToolChainWrapper(inner), Recorder: recorder,
-				Codecs: recorder.codecs, NewLoopData: func() gent.LoopData { return data }, Hooks: hooks,
-			})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime:   tt.Runtime(model),
+					ToolChain: toolchain.NewJsToolChainWrapper(inner), Recorder: recorder,
+					Codecs: recorder.codecs, NewLoopData: func() gent.LoopData { return data }, Hooks: hooks,
+				})
 			execCtx, err := runner.NewExecutionContext(ctx, test.name)
 			if !assert.NoError(t, err) {
 				return
@@ -392,8 +395,10 @@ func assertCheckpointAdmissionRecovery(t *testing.T, recorder *checkpointAdmissi
 				&checkpointAdmissionCodec{gate: &checkpointAdmissionGate{}})) {
 				return
 			}
-			loop := react.NewAgent(tt.NewMockModel().AddResponse("Recovered", 0, 0))
-			runner := executor.NewRunner(loop, &gent.Config{Codecs: codecs,
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime:     tt.Runtime(tt.NewMockModel().AddResponse("Recovered", 0, 0)),
+				Codecs:      codecs,
 				ToolChain:   toolchain.NewJsToolChainWrapper(base),
 				NewLoopData: func() gent.LoopData { return &checkpointAdmissionData{} },
 			})

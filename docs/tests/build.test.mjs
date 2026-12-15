@@ -106,16 +106,24 @@ test('navigation, public declarations, and search use the same source', () => {
     'gent', 'executor', 'agents', 'agents/react', 'models', 'toolchain', 'toolchain/jsruntime',
     'output', 'schema', 'compaction', 'format', 'search', 'policy', 'trace', 'common', 'genttest',
   ].sort());
-  for (const name of ['ExecutionContext', 'RunState', 'RunView', 'Config', 'Recorder',
+  for (const name of ['Runtime', 'ModelRegistry', 'NewRuntime', 'ExecutionContext',
+    'ExecutionContext.GenerateModelStream', 'RunState', 'RunView', 'Config', 'Recorder',
     'ExecutionContext.RunId', 'RunState.Apply', 'CodecRegistry.MarshalRunViewDisplay',
-    'PreparedSave', 'CodecRegistry.PrepareSave', 'StoredBatch.Batch',
+    'PreparedSave', 'CodecRegistry.PrepareSave', 'StoredBatch.Batch', 'StoredOutcome',
+    'CodecRegistry.OpenOutcome',
     'Subscriber', 'Output', 'ModelUsage', 'ModelUsages', 'TurnModelUsages', 'UsageFor',
+    'TokenUsage', 'ModelUsagesByProvider', 'UsageByProvider', 'TurnUsageByProvider',
     'CodecProvider', 'NewConfiguredCodecRegistry',
     'DefineToolSpec', 'ToolSpec.Bind', 'ToolSpec.RegisterCodecs']) {
     assert.equal(keys.includes(`gent/${name}`), true, name);
   }
   assert.equal(keys.includes('executor/Runner.NewTurn'), true);
-  for (const name of ['Record', 'NewHarness', 'ReplayCase', 'RunnerWithOutput']) {
+  for (const key of ['agents/react/NewLoop', 'executor/RecordedRunner', 'executor/Runner.Recorded',
+    'output/NewDynamicOutput']) {
+    assert.equal(keys.includes(key), true, key);
+  }
+  for (const name of ['Record', 'NewHarness', 'ReplayCase', 'Harness.Runtime', 'Harness.ForModel',
+    'ModelScript.ForCall', 'Harness.ModelRequests', 'Harness.ToolReplies', 'ModelError']) {
     assert.equal(keys.includes(`genttest/${name}`), true, name);
   }
   const scope = {};

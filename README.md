@@ -66,7 +66,7 @@ fixtures. Real provider checks require configured credentials; see
 
 - Root Go files expose public interfaces and aliases.
 - `internal/core/` implements shared state and execution services.
-- `executor/` exposes the typed Runner.
+- `executor/` exposes one Runner for typed answers and recorded jobs.
 - `genttest/` supplies local recorded runs, scripted workers and replay failure fixtures.
 - `agents/react/` contains the reference loop.
 - `models/`, `toolchain/`, `output/`, and `compaction/` implement common interfaces.

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
-
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -132,13 +132,14 @@ func TestAgent_NativeLimits(t *testing.T) {
 							gent.TextContent{Text: "Return an approved result."}}}, nil
 					})
 				}
-				agent := NewWithOutput(model, out)
+				agent := NewLoop(gent.DefaultModelId, out)
 				threshold := float64(stop-1) * test.input.increment
 				if test.input.key == gent.SCIterations {
 					threshold = float64(stop)
 				}
 				limit := gent.Limit{Type: gent.LimitExactKey, Key: test.input.key, MaxValue: threshold}
 				runner, execCtx := newTestExecution(t, agent, &gent.Config{
+					Runtime:   tt.Runtime(model),
 					ToolChain: chain, Limits: []gent.Limit{limit},
 				})
 				_, result, err := runner.NewTurn(execCtx,
@@ -197,7 +198,7 @@ func TestAgent_NativePrefixLimit(t *testing.T) {
 				responses = append(responses, nativeTestResponse(choice))
 			}
 			model := newMockModel(responses...)
-			agent := NewAgent(model)
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			chain := toolchain.New()
 			for _, name := range []string{"alpha", "beta"} {
 				chain.RegisterTool(gent.DefineTool(name, func(context.Context, map[string]any) (
@@ -212,6 +213,7 @@ func TestAgent_NativePrefixLimit(t *testing.T) {
 			limit := gent.Limit{Type: gent.LimitKeyPrefix, Key: test.input.key, MaxValue: 2}
 			recorder := &testRecorder{}
 			runner, execCtx := newTestExecution(t, agent, &gent.Config{
+				Runtime:   tt.Runtime(model),
 				ToolChain: chain, Limits: []gent.Limit{limit}, Recorder: recorder,
 			})
 			_, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Use both tools.")))

@@ -12,6 +12,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/format"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -75,7 +76,7 @@ func checkProviderCompaction(t *testing.T, base context.Context, model gent.Mode
 	if !assert.NoError(t, err) {
 		return
 	}
-	agent := react.NewWithOutput(model, out).WithCallOptions(gent.WithMaxTokens(2048))
+	agent := react.NewLoop(gent.DefaultModelId, out).WithCallOptions(gent.WithMaxTokens(2048))
 	task := liveTask(out.Instructions()+`
 Use history and tools to answer exactly.
 The prior_work_summary is saved history. Tool calls and results in that summary are completed work.
@@ -90,10 +91,12 @@ Do not add any other fields or text.`)
 	} {
 		task.Messages = append(task.Messages, gent.TextParts(gent.ChatMessageTypeHuman, text))
 	}
-	config := &gent.Config{ToolChain: toolchain.New().RegisterTool(tool), Limits: liveLimits(),
-		CompactionTrigger:  compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1),
-		CompactionStrategy: compaction.NewSummarization(model, format.NewMarkdown()).WithKeepRecent(1),
-		Hooks:              &gent.Hooks{BeforeModelCall: (compactionCallChoice{}).beforeModelCall}}
+	config := &gent.Config{Runtime: tt.Runtime(model),
+		ToolChain: toolchain.New().RegisterTool(tool), Limits: liveLimits(),
+		CompactionTrigger: compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1),
+		CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId, format.NewMarkdown()).
+			WithKeepRecent(1),
+		Hooks: &gent.Hooks{BeforeModelCall: (compactionCallChoice{}).beforeModelCall}}
 	runner, execCtx := newModelExecution(t, base, agent, config)
 	defer logCompactionFailure(t, execCtx)
 	var result *gent.ExecutionResult
@@ -164,8 +167,9 @@ Do not add any other fields or text.`)
 	for range 2 {
 		restoredRunner, restoredCtx := restoreModelExecution(t, base, agent, &gent.Config{
 			ToolChain: config.ToolChain, Limits: liveLimits(),
-			CompactionTrigger:  compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1),
-			CompactionStrategy: compaction.NewSummarization(model, format.NewMarkdown()).WithKeepRecent(1),
+			CompactionTrigger: compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1),
+			CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId, format.NewMarkdown()).
+				WithKeepRecent(1),
 		}, saved)
 		value, restored, err := restoredRunner.GetLastTurnResult(restoredCtx)
 		assert.NoError(t, err)

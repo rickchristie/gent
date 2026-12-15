@@ -190,7 +190,8 @@ func TestProvidersImageCorrectionAndOfflineRestore(t *testing.T) {
 					})
 			}
 			runner, execCtx := newModelExecution(t, context.Background(),
-				react.NewWithOutput(fixtureModel(test.input.provider, client), newOutput()), nil)
+				react.NewLoop(gent.DefaultModelId, newOutput()),
+				&gent.Config{Runtime: tt.Runtime(fixtureModel(test.input.provider, client))})
 			value, result, err := runner.NewTurn(execCtx,
 				gent.NewTask(gent.TextPart("Return only two JPEG images.")))
 			if !assert.NoError(t, err) {
@@ -215,8 +216,10 @@ func TestProvidersImageCorrectionAndOfflineRestore(t *testing.T) {
 			})}
 			for range 2 {
 				runner, restoredCtx := restoreModelExecution(t, context.Background(),
-					react.NewWithOutput(fixtureModel(test.input.provider, client), newOutput()),
-					&gent.Config{AttachmentStore: execCtx.Config().AttachmentStore}, saved)
+					react.NewLoop(gent.DefaultModelId, newOutput()),
+					&gent.Config{
+						Runtime:         tt.Runtime(fixtureModel(test.input.provider, client)),
+						AttachmentStore: execCtx.Config().AttachmentStore}, saved)
 				restored, metadata, err := runner.GetLastTurnResult(restoredCtx)
 				assert.NoError(t, err)
 				assert.Equal(t, images, restored)

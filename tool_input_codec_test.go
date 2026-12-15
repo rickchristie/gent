@@ -8,6 +8,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,7 +50,7 @@ func TestToolSpecInputCodecs(t *testing.T) {
 		input    input
 		expected expected
 	}
-	loop := react.NewAgent(nil)
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	chain := toolchain.New().RegisterTool(bound)
 	searchChain := toolchain.NewSearch(toolchain.SearchHintDomainCategories).RegisterTool(bound)
 	for _, test := range []testCase{

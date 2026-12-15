@@ -1,0 +1,110 @@
+# Gent - Go LLM Agent Framework
+
+Gent provides explicit interfaces for custom Go agent loops and standard implementations. One
+ExecutionContext represents one conversation. NewTurn adds user input to the same RunId.
+
+## File organization
+
+- Root `.go` files expose public interfaces, type aliases, and constructors.
+- `internal/core/` implements shared state and runtime services behind those public aliases.
+- `executor/` exposes the typed Runner wrapper without exposing the internal runner type.
+- `agents/react/`, `models/`, `toolchain/`, `output/`, and `compaction/` implement the interfaces.
+- `internal/tt/` supplies test helpers; `internal/multiturntest/` proves recovery across savepoints.
+
+## Runner and Loop
+
+- `Loop[T].Next` returns LAContinue or LATerminate; `Output()` defines the accepted type.
+- `executor.NewRunner(loop, config)` binds common services. Models and loop policy stay on Loop.
+- `NewExecutionContext(ctx, name)` creates a fresh conversation; `Restore(ctx, state)` restores
+  local state.
+- NewTurn and Continue return `(T, *ExecutionResult, error)` and use fresh attempt resources.
+- Status is Finished, Paused, Busy, or NoActiveTurn. Stop and limits pause unfinished tasks.
+- Stop requests a recoverable pause. Go context cancellation interrupts the worker. Release disposes
+  of the handle and joins workers; it does not complete the task or make a terminal save.
+- After clean completion or pause, reuse the handle. After interruption or error, restore accepted
+  state. GetLastTurnResult returns the last completed result without execution or validation.
+- Custom Next restarts at entry on restored LoopData. Its author owns safe repeated local work and
+  new operation identities. Gent reuses accepted managed results for the same operation.
+- ReAct saves its model response and tool-plan progress internally; no custom step enum is required.
+
+## Task, custom data, history, and state
+
+- Task.Instructions supplies system prefix messages. Nil keeps the prefix; a non-nil slice replaces
+  it, including an empty slice that clears it. Task.Messages holds conversation input with at least
+  one user message. NewTask(parts...) creates one user message.
+- Task messages enter compactable history, including the original prompt. Instructions stay outside
+  compaction. Hooks cannot change the saved task; they can change effective request input.
+- LoopData embeds CheckpointState and TurnResetter. BasicLoopData is an empty default
+  implementation.
+- Config.NewLoopData creates an empty instance. Restore fills its saved fields; NewTurn keeps it and
+  resets only declared turn fields. ResetTurn must perform local assignment only.
+- History keeps stable absolute identities and saved origin. UpdateHistory proposes appended records
+  and a complete ordered selection. Approved saves accept the state and evidence together.
+- Private RunState holds compact execution state. RunView reconstructs the complete accepted
+  archive.
+  A compact RunStateSnapshot cannot replace earlier batches for archive reconstruction.
+- RunState capture is optional replay acceleration. Every SaveBatch carries complete custom data and
+  control state. The Recorder capture callback returns a stable value for that exact batch.
+- CodecRegistry validates format, integrity, and typed data. Register codecs before decoding. Apply,
+  UnmarshalRunState, and Restore report expected outcomes with typed results.
+  ApplyStoredBatch checks the stored bytes and optional batch.Receipt() before changing RunState
+  or RunView. Use the typed status and reason. A failed application codec returns a wrapped error.
+- See `docs/content/storage/history.md` for archive contracts and links to savepoints, recovery,
+  retention, and ownership.
+
+## Model and assistant content
+
+- Model receives standard context.Context and resolved ModelCallRequest; native adapters are in
+  `models/`. Managed calls go through ExecutionContext.GenerateModelStream.
+- OpenAI uses Responses. Each adapter owns its native request and response mapping.
+- Use native controls where supported. Unsupported media uses configured guidance; no transcoding.
+- Preserve native completion, refusal, tool IDs, phases, signatures, and opaque continuation items.
+- ModelCallResponse.Parts preserves ordered content and native tool requests. AssistantContent
+  classifies each logical item; known candidate output is FinalAnswerCandidate until accepted.
+- StreamChunk.Content uses the same item representation. Live chunks are frozen but provisional.
+- Model calls do not add independent request/response savepoints. The next approved save accepts
+  their evidence; interruption can repeat unsaved model work and lose unsaved usage accounting.
+- Stream producers call Complete only after cleanup, including cancellation. Response waits for it.
+- accepted_answer publishes complete FinalAnswer content only after the terminal save. Source IDs
+  link processed output to the original model candidates; the archive retains both.
+- See `docs/content/agent/models.md`, `docs/content/agent/tools.md`, and
+  `docs/content/agent/outputs.md` for provider and content details.
+
+## ToolChain and Output
+
+- Registry, SearchChain, and JsToolChainWrapper implement native ToolChain in `toolchain/`.
+- NativeTools selects definitions; PrepareCalls proposes a plan; ExecuteNext runs a managed step.
+- Save effective validated input before a tool starts; accept result, prepared reply, and plan
+  progress together afterward. Fresh Executed/Blocked reset call-error gauges; invalid input and
+  recovery do not. Publishing call events updates the corresponding statistics.
+- Tool.Recover reports Completed, NotStarted, or Unresolved. It inspects the original effect; it
+  does not repeat it. The model decides later actions. Accepted recovery preparation is reused.
+- SharedLocalSearch advertises search, shared execution, and pins. Current catalogs can change.
+- PTC exposes run_code and saves inner effects separately. Interrupted scripts return partial
+  evidence without restarting the script. Parallel plans require the chain's explicit support.
+- TextOutput, ImageOutput, JsonOutput[T], and SchemaOutput[T] implement Output[T]. Instructions()
+  supplies optional caller-authored guidance. Configure sets native controls; Process checks values.
+- Always run local validation, then the optional custom validator. OutputResult carries Accepted,
+  Value, Content, and Steering. Unexpected errors follow the Propagate, Fix, Restore, Continue rule.
+- Keep a rejected candidate and correction selected through the next main model call. Corrections
+  use normal limits. Terminal restoration reads accepted output without processing it again.
+- TextFormat renders tool-result sections; it does not parse answers or create agent prompts.
+
+## Statistics, limits, subscribers, and hooks
+
+- GetCounter is cumulative; GetTurnCounter subtracts the accepted turn baseline. Counters increase
+  only. NewTurn resets all gauges and rebuilds context-size gauges from retained state.
+- Limit.Scope defaults to LimitTurn. LimitRun measures cumulative counters; gauges remain
+  turn-scoped.
+  Exact iteration limits use >= at completed iteration boundaries; other rules use > per update.
+- Config.Limits has no hidden default. DefaultLimits returns an optional caller-selected preset.
+  Check saved usage before dependent work; Continue does not reset an exhausted allowance.
+- Child contexts, hierarchy propagation, and self-prefixed counters are removed under D116. A future
+  subagent feature must meet the root recovery and ease-of-use contract above.
+- Config.Subscribers registers bounded, ordered Accepted or explicit Live delivery. Payloads are
+  concrete read-only values. A stopped subscriber reports its cursor; it does not fail execution.
+- Config.Hooks supports only BeforeModelCall and BeforeToolCall. They run synchronously before input
+  is frozen. A failure prevents the dependent operation and propagates to the application.
+- Trace is a display projection, not recovery storage. Reconnect against the accepted archive and
+  reconcile provisional Live positions. See `docs/content/observe/subscribers.md` for delivery failure
+  handling.

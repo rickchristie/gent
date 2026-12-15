@@ -55,6 +55,7 @@ func TestTaskPointersAndMediaRemainOwnedAcrossRequests(t *testing.T) {
 		Items: []json.RawMessage{json.RawMessage(`{"signature":"original"}`)}}
 	codecs := NewCodecRegistry()
 	recorder := &runStateRecorder{codecs: codecs, capture: true}
+	model := &requestOwnershipModel{}
 	loop := &turnTestLoop{next: func(execCtx *ExecutionContext) (*AgentLoopResult, error) {
 		// Admission owns an independent saved task. The caller can reuse its input buffers.
 		task.Instructions[0].Role = ChatMessageTypeHuman
@@ -78,8 +79,8 @@ func TestTaskPointersAndMediaRemainOwnedAcrossRequests(t *testing.T) {
 		messages := append([]*ModelMessage{}, owned.Instructions...)
 		messages = append(messages, owned.Messages...)
 		messages = append(messages, &ModelMessage{Role: ChatMessageTypeAI, Continuation: native})
-		model := &requestOwnershipModel{}
-		stream, err := execCtx.GenerateContentStream(model, ModelCall{}, NewModelCallRequest(messages))
+		stream, err := execCtx.GenerateModelStream(
+			DefaultModelId, ModelCall{}, NewModelCallRequest(messages))
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +99,8 @@ func TestTaskPointersAndMediaRemainOwnedAcrossRequests(t *testing.T) {
 			model.request.Messages[2].Continuation.Items[0])
 		return acceptTurnText(execCtx, "Done")
 	}}
-	runner := NewRunner[string](loop, &Config{
+	runner := NewRunner[string](loop, &Config{Runtime: modelRuntime(model),
+
 		Codecs: codecs, Recorder: recorder, AttachmentStore: testFiles(),
 		Hooks: requestOwnershipHooks(func(request *ModelCallRequest) {
 			request.Messages[0].Parts[0] = TextPart("Request only.")

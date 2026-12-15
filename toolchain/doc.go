@@ -1,5 +1,9 @@
 // Package toolchain provides native tool definition, validation, execution, and recovery.
 //
+// Catalog lets an application register definitions once and select tools and access settings
+// per run. RegisterTool pairs a specification with a validator and a handler factory. Encode
+// saves the caller's selection. Build checks it again and creates a separate Registry per run.
+//
 // Registry advertises registered active tools. SharedLocalSearch advertises search, execute_tool,
 // and pinned tools; search returns current definitions without promoting them to native functions.
 // JsToolChainWrapper exposes the local JavaScript runtime as run_code. Configure chains before

@@ -9,7 +9,10 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/genttest"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -250,7 +253,9 @@ func TestLoadRunStateContinuesPausedTask(t *testing.T) {
 			data, err := codecs.MarshalRunState(state)
 			require.NoError(t, err)
 			assert.Equal(t, run.RunStateSnapshotJSON(t), data)
-			worker := genttest.NewHarness(t, steps).Runner(&gent.Config{Codecs: codecs})
+			h := genttest.NewHarness(t, steps[1:])
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			worker := executor.NewRunner(loop, &gent.Config{Runtime: h.Runtime(), Codecs: codecs})
 			restored, err := worker.Restore(ctx, state)
 			require.NoError(t, err)
 			require.Equal(t, gent.RestoreReady, restored.Status)

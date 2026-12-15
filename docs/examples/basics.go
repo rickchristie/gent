@@ -12,6 +12,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/models"
+	"github.com/rickchristie/gent/output"
 )
 
 // docs:end imports
@@ -24,8 +25,10 @@ func HelloWorld() error {
 		os.Getenv("OPENAI_API_KEY"),
 		os.Getenv("GENT_MODEL"),
 	)
-	loop := react.NewAgent(model)
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	runner := executor.NewRunner(loop, &gent.Config{
+		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+
 		// Limits are opt-in. An empty Config has no local execution limits.
 		Limits: gent.DefaultLimits(),
 	})
@@ -91,7 +94,10 @@ func submitTask(runner *executor.Runner[string], execCtx *gent.ExecutionContext,
 }
 
 func conversation(ctx context.Context, model gent.Model) ([]string, error) {
-	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{
+			Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+		})
 	// Context creation does not call the model.
 	execCtx, err := runner.NewExecutionContext(ctx, "conversation")
 	if err != nil {

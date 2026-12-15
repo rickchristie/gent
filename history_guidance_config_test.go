@@ -6,6 +6,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -85,7 +87,9 @@ func TestRecoveryAllowsChangedToolConfiguration(t *testing.T) {
 				if test.input.program {
 					chain = toolchain.NewJsToolChainWrapper(chain)
 				}
-				return react.NewAgent(model), &gent.Config{ToolChain: chain}
+				return react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+					Runtime:   tt.Runtime(model),
+					ToolChain: chain}
 			}
 			worker, cancel := context.WithCancel(context.Background())
 			defer cancel()

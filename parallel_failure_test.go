@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -133,9 +134,11 @@ func TestParallelOperationFailureCancelsPeers(t *testing.T) {
 				}},
 			}).AddResponse("Done", 0, 0)
 			recorder := &chainFailureRecorder{checkpointStore: newCheckpointStore()}
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				ToolChain: chain, Recorder: recorder, Codecs: recorder.codecs,
-			})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime:   tt.Runtime(model),
+					ToolChain: chain, Recorder: recorder, Codecs: recorder.codecs,
+				})
 			execCtx, err := runner.NewExecutionContext(ctx, test.name)
 			if !assert.NoError(t, err) {
 				return
@@ -191,9 +194,12 @@ func TestParallelOperationFailureCancelsPeers(t *testing.T) {
 			if test.expected.failed {
 				assert.Nil(t, returned.result)
 				assertChainFailureRecovery(t, recorder, func() *executor.Runner[string] {
-					return executor.NewRunner(react.NewAgent(tt.NewMockModel().
-						AddResponse("Recovered", 0, 0)), &gent.Config{
-						Codecs: recorder.codecs, ToolChain: toolchain.NewJsToolChainWrapper(base)})
+					return executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+						&gent.Config{
+							Runtime: tt.Runtime(tt.NewMockModel().
+								AddResponse("Recovered", 0, 0)),
+
+							Codecs: recorder.codecs, ToolChain: toolchain.NewJsToolChainWrapper(base)})
 				})
 			}
 		})

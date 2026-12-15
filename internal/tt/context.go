@@ -28,3 +28,15 @@ func (*componentLoop) Output() gent.Output[string] { return output.NewTextOutput
 func (*componentLoop) Next(*gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 	panic("component unit tests do not execute this loop")
 }
+
+// Runtime binds the default role for a test that needs a single provider.
+func Runtime(model gent.Model) *gent.Runtime {
+	return gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model})
+}
+
+// BindModel keeps each worker's model binding independent when a test shares other services.
+func BindModel(config *gent.Config, model gent.Model) *gent.Config {
+	cfg := *config
+	cfg.Runtime = Runtime(model)
+	return &cfg
+}

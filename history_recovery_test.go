@@ -13,6 +13,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/rickchristie/gent/trace"
 	"github.com/stretchr/testify/assert"
@@ -55,7 +57,9 @@ func newRecoveryAgent(model *recoveryModel, calls *[]gent.ToolIdentity,
 		*calls = append(*calls, identity)
 		return capturedToolResponse(input.Id+": exact original text", nil)
 	}).Description("Read the original policy").ParameterSchema(nil).Recovery(handler).MustBuild()
-	return react.NewAgent(model), &gent.Config{ToolChain: toolchain.New().RegisterTool(tool)}
+	return react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+		Runtime:   tt.Runtime(model),
+		ToolChain: toolchain.New().RegisterTool(tool)}
 }
 
 type recoveryStore struct {

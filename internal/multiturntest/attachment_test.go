@@ -28,8 +28,10 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone))
 	recorder := &memoryRecorder{codecs: codecs}
 	model := tt.NewMockModel()
-	runner := executor.NewRunner(react.NewWithOutput(model, output.NewImageOutput()),
-		&gent.Config{Codecs: codecs, Recorder: recorder, AttachmentStore: files})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewImageOutput()),
+		&gent.Config{
+			Runtime: tt.Runtime(model),
+			Codecs:  codecs, Recorder: recorder, AttachmentStore: files})
 	handle, err := runner.NewExecutionContext(ctx, "image output")
 	require.NoError(t, err)
 	defer handle.Release()
@@ -82,6 +84,14 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 		assert.Nil(t, saved)
 		assert.EqualError(t, err, needsFiles)
 		opaque, err := gent.SavedOutputValue[any](codecs, view.Checkpoint.Outcome)
+		assert.Nil(t, opaque)
+		assert.EqualError(t, err, needsFiles)
+		document, err := codecs.Marshal(view.Checkpoint.Outcome)
+		require.NoError(t, err)
+		opened, err := codecs.OpenOutcome(document)
+		require.NoError(t, err)
+		assert.Equal(t, result, opened.Result)
+		opaque, err = output.DecodeAnswer[any](opened)
 		assert.Nil(t, opaque)
 		assert.EqualError(t, err, needsFiles)
 		restored, err := runner.Restore(ctx, load.State)
@@ -143,9 +153,11 @@ func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
 		Completion:   gent.ModelCompletion{Status: gent.ModelStatusRefused, Refusal: refusal},
 		Continuation: native,
 	}}})
-	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-		AttachmentStore: files, Codecs: codecs, Recorder: recorder,
-	})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{
+			Runtime:         tt.Runtime(model),
+			AttachmentStore: files, Codecs: codecs, Recorder: recorder,
+		})
 	handle, err := runner.NewExecutionContext(ctx, "refused file")
 	require.NoError(t, err)
 	defer handle.Release()

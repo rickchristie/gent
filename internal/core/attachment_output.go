@@ -57,14 +57,15 @@ func (execCtx *ExecutionContext) saveStepFiles(step *AgentLoopResult) (*AgentLoo
 	return &copy, nil
 }
 
-func readOutput[T any](execCtx *ExecutionContext, encoded EncodedValue, inspect bool) (T, error) {
+func readOutput[T any](
+	execCtx *ExecutionContext, encoded EncodedValue, inspect bool, want reflect.Type,
+) (T, error) {
 	var zero T
 	decoded, err := execCtx.Codecs().Decode(encoded)
 	if err != nil {
 		return zero, err
 	}
 	if stored, ok := decoded.(attachmentOutput); ok {
-		want := reflect.TypeFor[T]()
 		decoder := valueDecoder{CodecRegistry: execCtx.Codecs()}
 		typ, err := decoder.resolveType(stored.TypeName)
 		if err != nil {
@@ -84,6 +85,9 @@ func readOutput[T any](execCtx *ExecutionContext, encoded EncodedValue, inspect 
 		if err != nil {
 			return zero, err
 		}
+	}
+	if want != reflect.TypeFor[T]() && reflect.TypeOf(decoded) != want {
+		return zero, fmt.Errorf("gent: saved output has type %T, expected %s", decoded, want)
 	}
 	return OutputAs[T](decoded)
 }

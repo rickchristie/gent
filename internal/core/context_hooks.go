@@ -2,14 +2,20 @@ package gent
 
 import "fmt"
 
-func (execCtx *ExecutionContext) publishConfigured(event Event, iteration *int, validate func() error) {
+type publication struct {
+	iteration *int // A model can finish after the iteration in which it started.
+	validate  func() error
+	progress  *ModelProgress
+}
+
+func (execCtx *ExecutionContext) publishConfigured(event Event, options publication) {
 	if execCtx.RecordingError() != nil {
 		return
 	}
 	execCtx.mu.Lock()
 	execCtx.populateBaseEvent(event, execCtx.name)
-	if iteration != nil {
-		eventBase(event).Iteration = *iteration
+	if options.iteration != nil {
+		eventBase(event).Iteration = *options.iteration
 	}
 	execCtx.mu.Unlock()
 	execCtx.updateStatsForEvent(event)
@@ -17,15 +23,15 @@ func (execCtx *ExecutionContext) publishConfigured(event Event, iteration *int, 
 		execCtx.stopRecording(err)
 		return
 	}
-	if validate != nil {
-		if err := validate(); err != nil {
+	if options.validate != nil {
+		if err := options.validate(); err != nil {
 			execCtx.stopRecording(err)
 			return
 		}
 	}
 	// RecordedEvent owns the frozen evidence. Do not also accumulate an unbounded Events list
 	// on the live context: full historical inspection belongs in the separately replayed RunView.
-	execCtx.recordEvent(event)
+	execCtx.recordEvent(event, options.progress)
 }
 
 func (execCtx *ExecutionContext) applyHook(event Event) error {

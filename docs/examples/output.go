@@ -26,8 +26,10 @@ func jsonRunner(model gent.Model) (*executor.Runner[Answer], error) {
 	if err != nil {
 		return nil, err
 	}
-	loop := react.NewWithOutput(model, out)
-	runner := executor.NewRunner(loop, &gent.Config{Limits: gent.DefaultLimits()})
+	loop := react.NewLoop(gent.DefaultModelId, out)
+	runner := executor.NewRunner(loop, &gent.Config{
+		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+		Limits:  gent.DefaultLimits()})
 	// NewTurn now returns Answer instead of string.
 	// docs:end output-json
 	return runner, nil
@@ -52,10 +54,9 @@ func schemaOutput() (*output.SchemaOutput[Answer], error) {
 }
 
 // docs:start output-save-schema
-func answerSchema() (json.RawMessage, error) {
-	out, err := output.NewJsonOutput[Answer](schema.Field("count").Min(0))
-	if err != nil {
-		return nil, err
+func jobSchema(out output.PortableSchema) (json.RawMessage, error) {
+	if out == nil {
+		return nil, nil // This job uses plain text.
 	}
 	return out.MarshalSchema()
 }
@@ -70,7 +71,8 @@ func answerWorker(model gent.Model, document json.RawMessage, config *gent.Confi
 	if err != nil {
 		return nil, err
 	}
-	loop := react.NewWithOutput(model, out)
+	loop := react.NewLoop(gent.DefaultModelId, out)
+	config.Runtime = gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model})
 	return executor.NewRunner(loop, config), nil
 }
 
@@ -129,8 +131,10 @@ func (*TrimmedOutput) Process(execCtx *gent.ExecutionContext, parts []gent.Conte
 
 func guidedRunner(model gent.Model, out gent.Output[Answer]) *executor.Runner[Answer] {
 	// docs:start output-guidance
-	loop := react.NewWithOutput(model, out)
-	runner := executor.NewRunner(loop, &gent.Config{IncludeOutputInstructions: true})
+	loop := react.NewLoop(gent.DefaultModelId, out)
+	runner := executor.NewRunner(loop, &gent.Config{
+		Runtime:                   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+		IncludeOutputInstructions: true})
 	// docs:end output-guidance
 	return runner
 }

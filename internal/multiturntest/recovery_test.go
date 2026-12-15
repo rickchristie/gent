@@ -8,6 +8,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -62,7 +63,8 @@ func TestAcceptedRecoverySurvivesAnotherInterruption(t *testing.T) {
 			codecs := gent.NewCodecRegistry()
 			recorder := &memoryRecorder{codecs: codecs}
 			config := &gent.Config{Codecs: codecs, Recorder: recorder, ToolChain: chain}
-			first := executor.NewRunner(react.NewAgent(firstModel), config)
+			first := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				tt.BindModel(config, firstModel))
 			execCtx, err := first.NewExecutionContext(worker, "recovery")
 			if !assert.NoError(t, err) {
 				return
@@ -96,7 +98,8 @@ func TestAcceptedRecoverySurvivesAnotherInterruption(t *testing.T) {
 				return state
 			}
 			nextModel := tt.NewMockModel().AddResponse("Complete", 10, 1)
-			next := executor.NewRunner(react.NewAgent(nextModel), config)
+			next := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				tt.BindModel(config, nextModel))
 			worker2, cancel2 := context.WithCancel(context.Background())
 			defer cancel2()
 			restored, err := next.Restore(worker2, restoreState())

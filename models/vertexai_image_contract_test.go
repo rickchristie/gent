@@ -78,12 +78,13 @@ func TestVertexAIImageContractOverridesMetadata(t *testing.T) {
 					"imageOutputOptions": map[string]any{"mimeType": test.input.metadata,
 						"compressionQuality": float64(80)}}}
 				out := output.NewImageOutput().SetAllowedMIMETypes(test.input.allowed...)
-				agent := react.NewWithOutput(fixtureVertex(&Config{Model: "image-model", HTTPClient: client}),
-					out).WithCallOptions(func(options *gent.CallOptions) {
-					options.Metadata["gemini"] = metadata
-				})
+				agent := react.NewLoop(gent.DefaultModelId, out).
+					WithCallOptions(func(options *gent.CallOptions) {
+						options.Metadata["gemini"] = metadata
+					})
 				runner, execCtx := newModelExecution(t, context.Background(), agent, &gent.Config{
-					Limits: []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations, MaxValue: 2}}})
+					Runtime: tt.Runtime(fixtureVertex(&Config{Model: "image-model", HTTPClient: client})),
+					Limits:  []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations, MaxValue: 2}}})
 				value, result, err := runner.NewTurn(
 					execCtx,
 					gent.NewTask(

@@ -9,17 +9,46 @@ import (
 	"github.com/rickchristie/gent/internal/modelcontext"
 )
 
-// GenerateContentStream is the managed model boundary. Hooks finish before the owned request is
-// accepted; the adapter receives precisely those options and messages. Completion waits for the
-// provider and accepted history, including when a consumer stops reading early.
-func (execCtx *ExecutionContext) GenerateContentStream(
-	model Model, call ModelCall, request *ModelCallRequest, chains ...ToolChain,
+// GenerateModelStream executes a logical operation with the registered model role. A saved
+// response is reused before lookup, even if the binding has changed or no longer exists.
+// Hooks finish before dispatch. The adapter receives the effective options and messages.
+// Completion waits for the provider and recorded history, even if a reader stops early.
+func (execCtx *ExecutionContext) GenerateModelStream(
+	modelId string, call ModelCall, request *ModelCallRequest, chains ...ToolChain,
+) (Stream, error) {
+	return GenerateConfiguredStream(execCtx, modelId, call, request, nil, chains...)
+}
+
+// GenerateConfiguredStream lets ReAct apply the bound model's defaults and output controls
+// after replay. A saved operation needs neither a binding nor another Configure call.
+func GenerateConfiguredStream(
+	execCtx *ExecutionContext, modelId string, call ModelCall, request *ModelCallRequest,
+	configure func(SamplingParams) error, chains ...ToolChain,
 ) (Stream, error) {
 	if err := execCtx.RecordingError(); err != nil {
 		return nil, err
 	}
-	if model == nil {
-		return nil, errors.New("gent: nil model adapter")
+	var err error
+	call.Id, err = execCtx.modelCallId(call.Id)
+	if err != nil {
+		return nil, err
+	}
+	stream, err := execCtx.replayModelCall(call.Id)
+	if err != nil {
+		return nil, err
+	}
+	if stream != nil {
+		execCtx.trackStream(stream.(*streamBuffer))
+		return stream, nil
+	}
+	model, progress, err := execCtx.config.Runtime.resolve(execCtx, modelId, call.Id)
+	if err != nil {
+		return nil, err
+	}
+	if configure != nil {
+		if err := configure(DefaultSamplingParams(model)); err != nil {
+			return nil, err
+		}
 	}
 	if call.Model == "" {
 		if named, ok := model.(interface{ ModelName() string }); ok {
@@ -38,19 +67,6 @@ func (execCtx *ExecutionContext) GenerateContentStream(
 	request.SelectionRevision = execCtx.run.working.Revision
 	request.ActiveEntryIds = append([]EntryId(nil), execCtx.active...)
 	execCtx.run.mu.RUnlock()
-	var err error
-	call.Id, err = execCtx.modelCallId(call.Id)
-	if err != nil {
-		return nil, err
-	}
-	stream, err := execCtx.replayModelCall(call.Id)
-	if err != nil {
-		return nil, err
-	}
-	if stream != nil {
-		execCtx.trackStream(stream.(*streamBuffer))
-		return stream, nil
-	}
 	var chain ToolChain
 	if len(chains) > 1 {
 		return nil, errors.New("gent: model call accepts at most one tool chain")
@@ -122,7 +138,7 @@ func (execCtx *ExecutionContext) GenerateContentStream(
 		opts := modelCallEventOptions{modelCallId: before.ModelCallId, streamId: before.StreamId,
 			streamTopicId: before.StreamTopicId, source: before.Source, provider: before.Provider}
 		event := newAfterModelCallEvent(before.Model, request, response, elapsed, cause, opts)
-		execCtx.publishWithEventIteration(event, &before.Iteration)
+		execCtx.publishConfigured(event, publication{iteration: &before.Iteration, progress: progress})
 	}
 	provider, err := model.GenerateContentStream(providerCtx, dispatch)
 	if err != nil {

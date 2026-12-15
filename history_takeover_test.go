@@ -10,6 +10,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -99,8 +101,10 @@ func TestNativeTakeoverStopsOldWorker(t *testing.T) {
 				if test.input.program {
 					selected = toolchain.NewJsToolChainWrapper(chain)
 				}
-				return react.NewAgent(&guidanceModel{program: test.input.program, finish: finish}),
-					&gent.Config{ToolChain: selected}
+				return react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{
+						Runtime:   tt.Runtime(&guidanceModel{program: test.input.program, finish: finish}),
+						ToolChain: selected}
 			}
 			store := &takeoverStore{lease: 1, codecs: gent.NewCodecRegistry()}
 			worker, cancel := context.WithTimeout(context.Background(), 10*time.Second)

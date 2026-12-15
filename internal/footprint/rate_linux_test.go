@@ -18,6 +18,8 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 )
 
@@ -153,13 +155,15 @@ func measureTurnRate(b *testing.B, count, seconds int) {
 			return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
 				Parts: []gent.ContentPart{gent.TextPart(businessOrder(input.ID))}}, nil
 		}).Description("Look up purchase order facts.").MustBuild())
-	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-		Codecs: codecs, Recorder: recorder, ToolChain: chain,
-		Subscribers: []*gent.SubscriberRegistration{
-			{Subscriber: subscriber, Delivery: gent.SubscriberLive},
-			{Subscriber: subscriber, Delivery: gent.SubscriberAccepted},
-		},
-	})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{
+			Runtime: tt.Runtime(model),
+			Codecs:  codecs, Recorder: recorder, ToolChain: chain,
+			Subscribers: []*gent.SubscriberRegistration{
+				{Subscriber: subscriber, Delivery: gent.SubscriberLive},
+				{Subscriber: subscriber, Delivery: gent.SubscriberAccepted},
+			},
+		})
 	ctx, cancel := context.WithCancel(context.Background())
 	contexts := make([]*gent.ExecutionContext, 0, count)
 	defer func() {

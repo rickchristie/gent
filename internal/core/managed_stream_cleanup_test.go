@@ -32,7 +32,7 @@ func TestManagedStreamsReleaseCompletedDelivery(t *testing.T) {
 			actual := expected{}
 			loop := &turnTestLoop{next: func(execCtx *ExecutionContext) (*AgentLoopResult, error) {
 				for range 20 {
-					stream, err := execCtx.GenerateContentStream(unreadChunksModel{}, ModelCall{},
+					stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{},
 						NewModelCallRequest(nil))
 					if err != nil {
 						return nil, err
@@ -56,7 +56,7 @@ func TestManagedStreamsReleaseCompletedDelivery(t *testing.T) {
 				}
 				return acceptTurnText(execCtx, "Done")
 			}}
-			runner := NewRunner[string](loop, &Config{})
+			runner := NewRunner[string](loop, &Config{Runtime: modelRuntime(unreadChunksModel{})})
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {
 				return
@@ -88,7 +88,7 @@ func TestAttemptJoinsUnreadReplayedStream(t *testing.T) {
 	initial := NewRunner[string](&turnTestLoop{next: func(execCtx *ExecutionContext) (
 		*AgentLoopResult, error,
 	) {
-		stream, err := execCtx.GenerateContentStream(model, ModelCall{Id: "saved-call"},
+		stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{Id: "saved-call"},
 			NewModelCallRequest(nil))
 		if err != nil {
 			return nil, err
@@ -100,7 +100,8 @@ func TestAttemptJoinsUnreadReplayedStream(t *testing.T) {
 		}
 		execCtx.Stop()
 		return nil, execCtx.Context().Err()
-	}}, &Config{Codecs: codecs, Recorder: store})
+	}}, &Config{Runtime: modelRuntime(model),
+		Codecs: codecs, Recorder: store})
 	execCtx, err := initial.NewExecutionContext(context.Background(), "save stream")
 	if !assert.NoError(t, err) {
 		return
@@ -115,7 +116,7 @@ func TestAttemptJoinsUnreadReplayedStream(t *testing.T) {
 	continued := NewRunner[string](&turnTestLoop{next: func(execCtx *ExecutionContext) (
 		*AgentLoopResult, error,
 	) {
-		stream, err := execCtx.GenerateContentStream(model, ModelCall{Id: "saved-call"},
+		stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{Id: "saved-call"},
 			NewModelCallRequest(nil))
 		if err != nil {
 			return nil, err
@@ -179,7 +180,7 @@ func TestAttemptJoinsUnreadManagedStream(t *testing.T) {
 				}
 			}()
 			loop := &turnTestLoop{next: func(execCtx *ExecutionContext) (*AgentLoopResult, error) {
-				stream, err := execCtx.GenerateContentStream(unreadChunksModel{}, ModelCall{},
+				stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{},
 					NewModelCallRequest(NewTask(TextPart("Read progress.")).Messages))
 				if err != nil {
 					return nil, err
@@ -191,7 +192,7 @@ func TestAttemptJoinsUnreadManagedStream(t *testing.T) {
 				}
 				return acceptTurnText(execCtx, "Done")
 			}}
-			runner := NewRunner[string](loop, &Config{})
+			runner := NewRunner[string](loop, &Config{Runtime: modelRuntime(unreadChunksModel{})})
 			for range 3 {
 				execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 				if !assert.NoError(t, err) {

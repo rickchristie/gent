@@ -101,12 +101,12 @@ func (strategy *RecentContext) Compact(execCtx *gent.ExecutionContext,
 
 // docs:end compaction-custom
 
-func managedModel(execCtx *gent.ExecutionContext, model gent.Model,
+func managedModel(execCtx *gent.ExecutionContext,
 	messages []*gent.ModelMessage,
 ) (*gent.ModelCallResponse, error) {
 	// docs:start loop-model
 	request := gent.NewModelCallRequest(messages)
-	stream, err := execCtx.GenerateContentStream(model, gent.ModelCall{Source: "review"}, request)
+	stream, err := execCtx.GenerateModelStream("reviewer", gent.ModelCall{Source: "review"}, request)
 	if err != nil {
 		return nil, err
 	}

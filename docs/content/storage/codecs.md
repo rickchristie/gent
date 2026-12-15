@@ -49,6 +49,9 @@ original batch receipt. You can remove the old manual `RegisterType` call for th
 
 Give the same registry to the Recorder, replay code and worker. When the worker needs the
 tool, [bind the service method](/agent/tools/#bind-a-tool-for-one-worker).
+If callers [select tools per run](/agent/tools/#select-tools-per-run), pass the whole
+`toolchain.Catalog` to `NewConfiguredCodecRegistry`. Each specification supplies its input
+codec even when a worker has no binding for that tool.
 
 ## Supply a custom codec
 

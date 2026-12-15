@@ -13,6 +13,13 @@ import (
 	"github.com/rickchristie/gent/schema"
 )
 
+// DecodeAnswer reads an answer from an outcome opened by [gent.CodecRegistry.OpenOutcome].
+// It returns an already typed T directly. For a worker's json.RawMessage it uses the same
+// strict decoding as [DecodeSavedJSON]. It never runs a model or an output validator.
+func DecodeAnswer[T any](outcome *gent.Outcome) (T, error) {
+	return savedJSONValue(outcome, decodeWorkerJSON[T])
+}
+
 // DecodeSavedJSON reads a worker's accepted json.RawMessage into T. It rejects unknown fields
 // and preserves dynamic numbers as json.Number. A missing value returns an error. Use a pointer
 // for T to receive a JSON null as nil without an error. No model or output validator runs.
@@ -22,9 +29,14 @@ func DecodeSavedJSON[T any](codecs *gent.CodecRegistry, outcome *gent.SavedOutco
 	if err != nil {
 		return zero, err
 	}
+	return decodeWorkerJSON[T](raw)
+}
+
+func decodeWorkerJSON[T any](raw json.RawMessage) (T, error) {
 	// No schema is needed to check whether the destination is a supported Go output type.
 	var shape schema.Schema
 	if err := shape.CheckOutputType(reflect.TypeFor[T]()); err != nil {
+		var zero T
 		return zero, fmt.Errorf("output: decode saved JSON: %w", err)
 	}
 	return decodeSavedDocument[T](raw)
@@ -35,7 +47,7 @@ func DecodeSavedJSON[T any](codecs *gent.CodecRegistry, outcome *gent.SavedOutco
 func (o *JsonOutput[T]) DecodeSaved(codecs *gent.CodecRegistry, outcome *gent.SavedOutcome) (
 	T, error,
 ) {
-	return savedJSONValue[T](codecs, outcome)
+	return savedJSONValue(core.BindOutcome(codecs, outcome), decodeSavedDocument[T])
 }
 
 // DecodeSaved reads an accepted T or a worker's json.RawMessage as T. The processor supplies
@@ -43,17 +55,21 @@ func (o *JsonOutput[T]) DecodeSaved(codecs *gent.CodecRegistry, outcome *gent.Sa
 func (o *SchemaOutput[T]) DecodeSaved(codecs *gent.CodecRegistry, outcome *gent.SavedOutcome) (
 	T, error,
 ) {
-	return savedJSONValue[T](codecs, outcome)
+	return savedJSONValue(core.BindOutcome(codecs, outcome), decodeSavedDocument[T])
 }
 
-func savedJSONValue[T any](codecs *gent.CodecRegistry, outcome *gent.SavedOutcome) (T, error) {
-	value, err := core.DecodeSavedOutput(codecs, outcome)
+// A processor has already checked T at construction. A standalone reader checks T when it
+// decodes a JSON document, since it has no processor.
+func savedJSONValue[T any](
+	outcome *gent.Outcome, decode func(json.RawMessage) (T, error),
+) (T, error) {
+	value, err := core.OutcomeValue[any](outcome)
 	if err != nil {
 		var zero T
 		return zero, err
 	}
 	if raw, ok := value.(json.RawMessage); ok {
-		return decodeSavedDocument[T](raw)
+		return decode(raw)
 	}
 	// A typed worker has already applied Go's JSON mappings. Re-encoding that value could
 	// change it or invoke application methods again.

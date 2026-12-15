@@ -14,10 +14,10 @@ type scriptTools struct {
 	operations map[string]*toolchain.Registry
 }
 
-func (h *Harness) toolChain() gent.ToolChain {
+func (s Script) toolChain() gent.ToolChain {
 	chain := &scriptTools{Registry: toolchain.New(), operations: map[string]*toolchain.Registry{}}
 	seen := make(map[string]bool)
-	for i, step := range h.script {
+	for i, step := range s {
 		call, ok := step.(ToolCall)
 		if !ok {
 			continue

@@ -88,24 +88,7 @@ func OutputValue[T any](execCtx *ExecutionContext) (T, error) {
 	if value == nil {
 		return zero, errors.New("gent: execution has no accepted typed value")
 	}
-	return readOutput[T](execCtx, *value, false)
-}
-
-// DecodeSavedOutput reads only the accepted value. A file reference needs the Runner's store
-// and context. Never expose the private storage representation, even to a caller asking for any.
-func DecodeSavedOutput(codecs *CodecRegistry, outcome *SavedOutcome) (any, error) {
-	if outcome == nil || outcome.Value == nil {
-		return nil, errors.New("gent: saved outcome has no accepted typed value")
-	}
-	decoded, err := codecs.Decode(*outcome.Value)
-	if err != nil {
-		return nil, fmt.Errorf("gent: decode saved output: %w", err)
-	}
-	if _, referenced := decoded.(attachmentOutput); referenced {
-		return nil, errors.New("gent: saved output requires an attachment store. " +
-			"Use Runner.GetLastTurnResult on the restored turn")
-	}
-	return decoded, nil
+	return readOutput[T](execCtx, *value, false, reflect.TypeFor[T]())
 }
 
 // OutputAs checks the same assignment for live and saved results. An accepted nil interface

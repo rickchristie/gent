@@ -1,5 +1,5 @@
-`Output[T]` defines the accepted answer type. ReAct uses `TextOutput` by default. Use
-`react.NewWithOutput` to select another contract. Local validation always runs, even when the
+`Output[T]` defines the accepted answer type. Pass the processor to `react.NewLoop`. For a
+string answer, use `output.NewTextOutput()`. Local validation always runs, even when the
 provider applies native output constraints.
 
 To include the processor's instructions in the system prefix, set
@@ -30,7 +30,7 @@ correction shows that value and the exact maximum of 18446744073709551615.
 
 {{example:output-schema}}
 
-Use this `out` with `react.NewWithOutput(model, out)` and `executor.NewRunner`, as in the preceding
+Use `react.NewLoop(gent.DefaultModelId, out)` and `executor.NewRunner` as in the preceding
 example. `NewTurn` returns `Answer` for both JSON output contracts.
 
 Use an explicit schema with `json.Number` for a custom bound that a `float64` argument to
@@ -42,17 +42,22 @@ schema and rely on the model to repair application configuration.
 
 ## Save a schema for a worker
 
-The caller can save the answer contract with a job. Both `NewJsonOutput` and `NewSchemaOutput`
-provide `MarshalSchema`. It returns one JSON Schema object with the original constraints, before
-any changes for a provider.
+Use `output.PortableSchema` for an optional schema field in a Go job request. Pass the `out`
+from either example above to `jobSchema(out)`. The caller already compiled the schema, so the
+job service can save it without compiling it again or knowing the caller's answer type.
 
 {{example:output-save-schema}}
 
-Store the returned `json.RawMessage` directly. Decoding numbers into `float64` can round an
-integer limit. Keep referenced definitions in the document, for example in `$defs`.
-`MarshalSchema` returns an error if the compiler used a separate file. The worker rejects
-external references before it reads any file. Supply the worker's usual `config` with its
-[Recorder](/storage/save-batches/) to save the answer.
+Check the error before you accept the job. Leave the interface nil for plain text. A typed nil
+processor returns an error. For structured output, store the returned `json.RawMessage` directly.
+It keeps the original constraints before any changes for a provider. Decoding numbers into
+`float64` can round an integer limit. Keep referenced definitions in the document, for example
+in `$defs`. `MarshalSchema` returns an error if the compiler used a separate file.
+
+If you receive raw JSON from an external caller, validate it with
+`NewSchemaOutputFromJSON[json.RawMessage]` before you accept the job. Use the same constructor
+on the worker to load a saved schema. It rejects external references before reading any file.
+Supply the worker's usual `config` with its [Recorder](/storage/save-batches/) to save the answer.
 
 {{example:output-load-schema}}
 
@@ -63,10 +68,32 @@ worker also needs the original Go decoding rules and an `Answer` result.
 The document contains no Go code. If a custom validator is required, call `SetCustomValidator`
 on the worker before you create the loop.
 
+## Run a job with an optional schema
+
+If the worker only needs the execution result, use the same Runner for both output types.
+Set `cfg.Recorder` and bind `"reviewer"` in `cfg.Runtime`. In this test, `document` requires
+a boolean field named `approved`.
+
+{{example:recorded-job}}
+
+A nil document selects plain text. A valid schema selects JSON. An empty, non-nil document
+or an invalid schema fails before the worker runs. The recorder saves the same `string` or
+`json.RawMessage` that a typed processor saves. Read the [accepted outcome](/storage/restore/).
+Use an explicit typed processor when the worker also needs a Go validator.
+
 ## Read a saved JSON answer
 
-After [replay](/storage/restore/#read-accepted-outcomes), the caller can decode the worker's
-`json.RawMessage` as `Answer`. You can also use `view.Checkpoint.Outcome` from a RunView.
+If a service gives you an [opened outcome](/storage/restore/#open-a-saved-outcome), check
+`opened.Result` for a successful completion. Read the answer without a codec registry.
+
+{{example:output-decode-answer}}
+
+Gent decodes a worker's `json.RawMessage` into the requested type. If the worker saved a Go
+value directly, request that same type. A saved JSON `null` gives a nil pointer with no
+error. A missing answer returns an error.
+
+If you have a `*gent.SavedOutcome` after [replay](/storage/restore/#read-accepted-outcomes),
+use the registry directly. You can also use `view.Checkpoint.Outcome` from a RunView.
 
 {{example:output-read-json}}
 
@@ -75,8 +102,7 @@ return type. This method also works when the worker saved an `Answer` directly.
 
 {{example:output-read-typed}}
 
-Check `err` first. A missing value returns an error. For a nullable answer, use
-`output.DecodeSavedJSON[*Answer]`. A saved JSON `null` returns a nil pointer with no error.
+Check `err` first. For a nullable JSON answer, use `output.DecodeSavedJSON[*Answer]`.
 
 JSON decoding rejects unknown struct fields, numeric overflow, and `null` in an integer field.
 Numbers in `any` remain exact `json.Number` values. Gent uses the Go type's decoding methods.
@@ -87,7 +113,7 @@ validator again.
 
 {{example:output-validator}}
 
-Pass this `out` to `react.NewWithOutput` before creating the Runner. `NewTurn` then returns a string
+Pass this `out` to `react.NewLoop` before creating the Runner. `NewTurn` then returns a string
 that passed both the built-in checks and this validator.
 
 A rejected candidate needs useful `Steering`. ReAct keeps the rejected candidate and correction
@@ -98,7 +124,7 @@ the attempt and follows [Execution control and failures](/run/control/).
 
 {{example:output-image}}
 
-Use this `out` with `react.NewWithOutput`. Give the Runner an attachment store before running the
+Use this `out` with `react.NewLoop`. Give the Runner an attachment store before running the
 turn. The typed answer from `NewTurn` contains the bytes in `[]gent.BinaryContent`.
 `ExecutionResult.Output` contains file references for display. Check the execution result before
 using the answer. [Implement an AttachmentStore](/start/attachment-store/).

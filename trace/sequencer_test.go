@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -58,18 +59,18 @@ func TestSequencer_SnapshotModelToolAndStreamCorrelation(t *testing.T) {
 		IncludeToolArgs:       true,
 		IncludeToolOutput:     true,
 	})
+	model := &traceModel{chunks: []gent.StreamChunk{
+		{Content: []gent.ContentPart{&gent.AssistantContent{Type: gent.AssistantContentIntermediary,
+			MessageId: "message", Content: []gent.ContentPart{gent.TextPart("hel")}}}},
+		{Content: []gent.ContentPart{&gent.AssistantContent{Type: gent.AssistantContentIntermediary,
+			MessageId: "message", Content: []gent.ContentPart{gent.TextPart("lo")}}}},
+	}, response: &gent.ModelCallResponse{Info: &gent.GenerationInfo{
+		InputTokens: 3, OutputTokens: 4, CachedInputTokens: 1, ReasoningTokens: 2, TotalTokens: 7}}}
 	loop := &traceTestLoop{next: func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 		request := gent.NewModelCallRequest([]*gent.ModelMessage{
 			gent.TextParts(gent.ChatMessageTypeHuman, "hello")},
 			gent.WithTemperature(0.2), gent.WithMaxTokens(123))
-		model := &traceModel{chunks: []gent.StreamChunk{
-			{Content: []gent.ContentPart{&gent.AssistantContent{Type: gent.AssistantContentIntermediary,
-				MessageId: "message", Content: []gent.ContentPart{gent.TextPart("hel")}}}},
-			{Content: []gent.ContentPart{&gent.AssistantContent{Type: gent.AssistantContentIntermediary,
-				MessageId: "message", Content: []gent.ContentPart{gent.TextPart("lo")}}}},
-		}, response: &gent.ModelCallResponse{Info: &gent.GenerationInfo{
-			InputTokens: 3, OutputTokens: 4, CachedInputTokens: 1, ReasoningTokens: 2, TotalTokens: 7}}}
-		stream, err := execCtx.GenerateContentStream(model, gent.ModelCall{Model: "gpt",
+		stream, err := execCtx.GenerateModelStream(gent.DefaultModelId, gent.ModelCall{Model: "gpt",
 			Provider: "openai", StreamId: "stream", StreamTopicId: "topic"}, request)
 		if err != nil {
 			return nil, err
@@ -86,7 +87,8 @@ func TestSequencer_SnapshotModelToolAndStreamCorrelation(t *testing.T) {
 		return traceTestDone(execCtx)
 	}}
 	runner, execCtx, _ := newTraceRun(t, context.Background(), loop,
-		&gent.Config{Subscribers: []*gent.SubscriberRegistration{{Subscriber: seq}}})
+		&gent.Config{Runtime: tt.Runtime(model),
+			Subscribers: []*gent.SubscriberRegistration{{Subscriber: seq}}})
 	_, _, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Search Gent.")))
 	require.NoError(t, err)
 

@@ -13,6 +13,7 @@ import (
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -40,10 +41,15 @@ func TestDiscardedTextCanBeSubmittedAfterSnapshotOnlyRestore(t *testing.T) {
 		summary.AddResponse("Summary.", 10, 2)
 	}
 	retain := &gent.UserMessageRetentionConfig{MaxBytes: 6, TruncationMarker: "!"}
-	strategy := compaction.NewSummarization(summary, format.NewXML()).WithUserMessageRetention(retain)
-	config := &gent.Config{Codecs: codecs, Recorder: save,
+	strategy := compaction.NewSummarization("summary", format.NewXML()).
+		WithUserMessageRetention(retain)
+	config := &gent.Config{
+		Runtime: gent.NewRuntime(gent.ModelRegistry{
+			gent.DefaultModelId: model, "summary": summary,
+		}),
+		Codecs: codecs, Recorder: save,
 		CompactionTrigger: eachIterationCompaction{}, CompactionStrategy: strategy}
-	runner := executor.NewRunner(react.NewAgent(model), config)
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), config)
 	handle, err := runner.NewExecutionContext(ctx, "discarded text")
 	require.NoError(t, err)
 	defer handle.Release()
@@ -58,7 +64,7 @@ func TestDiscardedTextCanBeSubmittedAfterSnapshotOnlyRestore(t *testing.T) {
 	// A new worker receives only these bytes. Its recorder has no earlier batches.
 	tail := &memoryRecorder{codecs: codecs}
 	config.Recorder = tail
-	fresh := executor.NewRunner(react.NewAgent(model), config)
+	fresh := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), config)
 	worker, err := fresh.Restore(ctx, fixtureState(t, codecs, last))
 	require.NoError(t, err)
 	require.Equal(t, gent.RestoreReady, worker.Status)
@@ -91,15 +97,16 @@ func TestRetainedUsersSurviveCompactionAndRestoration(t *testing.T) {
 	model := tt.NewMockModel().AddResponse("First answer", 10, 2).AddResponse("Second answer", 20, 2)
 	summary := tt.NewMockModel().WithName("summary").AddResponse("Summary one", 10, 2).
 		AddResponse("Summary two", 10, 2)
-	strategy := compaction.NewSummarization(summary, format.NewXML()).
+	strategy := compaction.NewSummarization("summary", format.NewXML()).
 		WithUserMessageRetention(&gent.UserMessageRetentionConfig{MaxBytes: 6, TruncationMarker: "!"})
 	codecs := gent.NewCodecRegistry()
 	recorder := &memoryRecorder{codecs: codecs}
 	runner := executor.NewRunner(
-		react.NewAgent(
-			model,
-		),
+		react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
 		&gent.Config{
+			Runtime: gent.NewRuntime(gent.ModelRegistry{
+				gent.DefaultModelId: model, "summary": summary,
+			}),
 			Codecs:             codecs,
 			Recorder:           recorder,
 			CompactionTrigger:  eachIterationCompaction{},

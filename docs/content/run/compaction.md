@@ -44,7 +44,8 @@ and the original archive. Choose the strategy according to the context your loop
 
 ## Attach the selected configuration
 
-Use the `config` from either strategy above. Here `model` is the main loop's model:
+Use the `config` from either strategy above. Both bind the main model to `gent.DefaultModelId`.
+Summarization also uses the `"summary"` role. The two roles can share an adapter.
 
 {{example:compaction-runner}}
 

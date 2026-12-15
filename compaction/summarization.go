@@ -94,7 +94,7 @@ import (
 //
 // # Model Usage
 //
-// The strategy calls the injected Model to generate
+// The strategy calls the registered model to generate
 // summaries. Token usage from these calls is tracked in the
 // ExecutionContext's stats (via the model's standard event
 // publishing). The summarization prompt can be customized.
@@ -111,26 +111,26 @@ import (
 //
 // # Example
 //
-//	strategy := compaction.NewSummarization(model, textFormat).
+//	strategy := compaction.NewSummarization("summary", textFormat).
 //	    WithKeepRecent(5)
 type SummarizationStrategy struct {
 	userRetention *gent.UserMessageRetentionConfig
-	model         gent.Model
+	modelId       string
 	textFormat    gent.TextFormat
 	keepRecent    int
 	systemPrompt  string
 	userPrompt    string
 }
 
-// NewSummarization creates a SummarizationStrategy with the given model and text format.
+// NewSummarization creates a SummarizationStrategy with the given model role.
 // The text format is used to wrap the summary output in a "prior_work_summary" section so the
 // agent LLM can distinguish compacted content from regular messages.
 //
 // By default, the strategy uses a two-message structure (system + user) to enable prompt
 // caching. See [WithPrompt] to override with a single-message format.
-func NewSummarization(model gent.Model, textFormat gent.TextFormat) *SummarizationStrategy {
+func NewSummarization(modelId string, textFormat gent.TextFormat) *SummarizationStrategy {
 	return &SummarizationStrategy{
-		model:        model,
+		modelId:      modelId,
 		textFormat:   textFormat,
 		keepRecent:   0,
 		systemPrompt: DefaultSummarizationSystemPrompt,
@@ -423,7 +423,7 @@ func (s *SummarizationStrategy) WithUserPrompt(
 // summarization is a simpler task than the agent's
 // primary reasoning, and the cost savings compound
 // across many compaction cycles. The [SummarizationStrategy]
-// accepts any [gent.Model], so you can inject a
+// accepts a model role so that you can bind a
 // cheaper model specifically for summarization.
 //
 // # What to Preserve vs. Discard
@@ -747,8 +747,8 @@ func (s *SummarizationStrategy) Compact(
 		"compaction-summarization-%d",
 		execCtx.Iteration(),
 	)
-	stream, err := execCtx.GenerateContentStream(
-		s.model,
+	stream, err := execCtx.GenerateModelStream(
+		s.modelId,
 		gent.ModelCall{StreamId: streamID, StreamTopicId: "compaction"},
 		gent.NewModelCallRequest(messages),
 	)

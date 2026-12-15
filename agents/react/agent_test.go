@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/rickchristie/gent/executor"
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -166,8 +168,10 @@ func savedAssistantId(t *testing.T, recorder *testRecorder, call, part int) stri
 
 func TestAgent_Next_ModelError(t *testing.T) {
 	model := newMockModel().WithErrors(errors.New("model failed"))
-	loop := NewAgent(model).WithToolResultFormat(format.NewXML())
-	runner, execCtx := newTestExecution(t, loop, &gent.Config{})
+	loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithToolResultFormat(format.NewXML())
+	runner, execCtx := newTestExecution(t, loop, &gent.Config{
+		Runtime: tt.Runtime(model),
+	})
 	value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Hello")))
 	require.Error(t, err)
 	assert.Equal(t, "", value)
@@ -277,7 +281,7 @@ func TestAgent_WithCallOptions(t *testing.T) {
 
 			format := format.NewXML()
 
-			agent := NewAgent(model).WithToolResultFormat(format)
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithToolResultFormat(format)
 
 			if tc.input.callOptions != nil {
 				agent.WithCallOptions(
@@ -286,7 +290,9 @@ func TestAgent_WithCallOptions(t *testing.T) {
 			}
 
 			recorder := &testRecorder{}
-			runner, execCtx := newTestExecution(t, agent, &gent.Config{Recorder: recorder})
+			runner, execCtx := newTestExecution(t, agent, &gent.Config{
+				Runtime:  tt.Runtime(model),
+				Recorder: recorder})
 			_, _, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("test")))
 			require.NoError(t, err)
 			require.Len(t, model.capturedOptions, 1)
@@ -379,7 +385,7 @@ func TestAgent_SamplingParams_ForbiddenModel(
 
 			format := format.NewXML()
 
-			agent := NewAgent(model).WithToolResultFormat(format)
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithToolResultFormat(format)
 
 			if tc.input.callOptions != nil {
 				agent.WithCallOptions(
@@ -388,7 +394,9 @@ func TestAgent_SamplingParams_ForbiddenModel(
 			}
 
 			recorder := &testRecorder{}
-			runner, execCtx := newTestExecution(t, agent, &gent.Config{Recorder: recorder})
+			runner, execCtx := newTestExecution(t, agent, &gent.Config{
+				Runtime:  tt.Runtime(model),
+				Recorder: recorder})
 			_, _, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("test")))
 			require.NoError(t, err)
 			require.Len(t, model.capturedOptions, 1)
@@ -543,7 +551,7 @@ func TestAgent_SamplingWarnings(t *testing.T) {
 
 			format := format.NewXML()
 
-			agent := NewAgent(model).WithToolResultFormat(format)
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithToolResultFormat(format)
 
 			if tc.input.callOptions != nil {
 				agent.WithCallOptions(
@@ -552,7 +560,9 @@ func TestAgent_SamplingWarnings(t *testing.T) {
 			}
 
 			recorder := &testRecorder{}
-			runner, execCtx := newTestExecution(t, agent, &gent.Config{Recorder: recorder})
+			runner, execCtx := newTestExecution(t, agent, &gent.Config{
+				Runtime:  tt.Runtime(model),
+				Recorder: recorder})
 			_, _, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("test")))
 			require.NoError(t, err)
 

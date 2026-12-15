@@ -94,11 +94,12 @@ func providerResumeBoundary(name string) func(*gent.SaveBatch) bool {
 	}
 }
 
-func configureProviderResume(config *gent.Config, model gent.Model, compact bool) {
+func configureProviderResume(config *gent.Config, compact bool) {
 	if compact {
 		config.CompactionTrigger = compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1)
-		config.CompactionStrategy = compaction.NewSummarization(model, format.NewMarkdown()).
-			WithKeepRecent(1)
+		config.CompactionStrategy = compaction.NewSummarization(
+			gent.DefaultModelId, format.NewMarkdown(),
+		).WithKeepRecent(1)
 	}
 }
 
@@ -115,7 +116,7 @@ func checkProviderResume(t *testing.T, base context.Context, build func() gent.M
 	model := build()
 	agent, config := providerToolJSONAgent(t, model, record, nil, &calls, &values)
 	config.Codecs, config.Recorder, config.Limits = codecs, store, liveLimits()
-	configureProviderResume(config, model, compact)
+	configureProviderResume(config, compact)
 	task := providerToolJSONTask(agent.Output())
 	if compact {
 		for _, text := range []string{
@@ -138,7 +139,7 @@ func checkProviderResume(t *testing.T, base context.Context, build func() gent.M
 		codecs = gent.NewCodecRegistry()
 		store.codecs = codecs
 		config.Codecs, config.Recorder, config.Limits = codecs, store, liveLimits()
-		configureProviderResume(config, model, compact)
+		configureProviderResume(config, compact)
 		runner, execCtx = restoreModelExecution(t, base, agent, config, store.saved)
 		value, result, err = runner.Continue(execCtx)
 	}

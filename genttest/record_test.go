@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/genttest"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -174,7 +177,8 @@ func TestPagedInterruptedRunContinuesAfterRepair(t *testing.T) {
 	require.Nil(t, run.Result)
 	require.Len(t, run.Rows(), 37)
 	worker := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "Recovered."}})
-	runner := worker.Runner(&gent.Config{})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{Runtime: worker.Runtime()})
 	restored, err := runner.Restore(t.Context(), run.RunState(t))
 	require.NoError(t, err)
 	require.Equal(t, gent.RestoreReady, restored.Status)

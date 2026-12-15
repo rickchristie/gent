@@ -7,7 +7,9 @@ Decisions through D145 cover multi-turn execution, recovery, and capture. D146â€
 [single-batch and paginated replay](#replay-and-load-interfaces). D153 defines
 [worker execution](#execution-apis-and-task-input). D154 defines
 [tool input registration](#tool-input-registration). D155 defines
-[automatic output instructions](#task-and-effective-system-instructions).
+[automatic output instructions](#task-and-effective-system-instructions). D156 defines
+[tool selection per run](#tool-selection-per-run). D157 defines
+[model roles and scripted execution](#model-roles-and-scripted-execution).
 
 The latest locked decision governs each topic. Superseded declarations and review questions have
 been removed. Decision IDs below identify approval sources; they do not define competing versions.
@@ -32,7 +34,7 @@ ExecutionContext; use role-specific names when several contexts share a scope. E
 conditions use result structs and typed statuses. Unexpected operation failures use error. Copy only
 for an independent mutable value or a stable captured value. (D25/D36/D49/D70)
 
-Loop-specific models, prompts, retries, and checks stay on Loop. Common services and execution
+Model roles, prompts, retries and checks stay on Loop. Common services and execution
 policies belong in gent.Config. In particular, shared SteeringMessages supplies tool, recovery, and
 media guidance; it does not absorb ReAct repetition or response-length settings. Shared Runner
 configuration is fixed while in use. Create another Runner and restore accepted state to change
@@ -149,6 +151,27 @@ RunState getters, wire fields, trace cursors, tests, examples, comments, guides,
 code generators/templates together. Use RunStateSnapshot and savepoint consistently. No development
 API compatibility aliases are required. Exact identity-generation and encoding formats are private
 implementation choices. (D59/D64/D66)
+
+## Model roles and scripted execution
+
+**D157, 2026-12-15.** Use executor.NewRunner for every Loop. A Loop selects a model role.
+Config.Runtime binds roles to adapters. A model-free Loop needs no Runtime. NewRuntime copies
+the registry. The role is independent of ModelCall.Id, the provider and the billed model name.
+GenerateModelStream checks for a saved operation before resolving a role. A missing binding
+fails new work. Only the application can select a fallback. No provider client enters storage.
+A new worker can replace bindings and tools without repeating accepted operations or usage.
+
+Runner.Recorded requires a Recorder. It delegates Run and Resume to the typed Runner and omits
+the returned answer. NewDynamicOutput uses text for nil and validates a supplied schema before
+execution. Save the original string or json.RawMessage identity and check it on recovery.
+These Go API changes require no change to v4 documents, saved identifiers or receipts.
+
+A genttest Harness supplies a Runtime. The application owns the loop, tools, recorder, Hooks,
+limits and output. Use separate scripts by role and stable operation ID for concurrent calls.
+A harness never dispatches to a real provider. Missing or exhausted scripts fail. Count actual
+dispatches. Each run starts independently. Each turn continues its run's script. Save a position
+with its response so a fresh harness can use the full script after either recovery path. Keep
+synthetic tool outcomes and control steps in genttest.Record.
 
 ## Execution APIs and task input
 
@@ -844,7 +867,13 @@ only. An exact retry with the same interval gives the same answer. The applicati
 to call the capture callback and must store each complete batch. The decision adds no stored fields.
 
 In Recorder.Save, CodecRegistry.PrepareSave encodes the fixed batch and returns its StoredBatch.
-It uses this recommendation to call capture once for a selected batch and never for other batches.
+When the checkpoint has a current Outcome, also return a StoredOutcome. Its Document is the
+standalone CodecRegistry.Marshal result for that SavedOutcome. Copy Status, TerminationReason
+and CompletedAt from the same outcome. CodecRegistry.OpenOutcome can read this document without
+earlier batches, a RunStateSnapshot or attachment reads. Otherwise return a nil Outcome. Never
+substitute LastOutcome. This rule is independent of the capture interval.
+
+After encoding the batch and any outcome, call capture once for a selected batch only.
 It checks the captured run ID, last batch ID and event position before encoding the StoredSnapshot.
 Any error returns no PreparedSave. A nil Snapshot leaves the previous RunStateSnapshot in place.
 Preparation does not commit data or check the writer lease. The application owns the transaction.
@@ -948,6 +977,27 @@ An alias cannot change the fields or meaning of saved data.
 and chains. A failure returns the cause and no partial registry. Repeating a tool specification
 registration must be safe. Reject a conflicting binding without changing the existing registry.
 
+### Tool selection per run
+
+**D156, 2026-12-15.** A `toolchain.Catalog` associates each tool specification with a concrete
+application configuration type, a validator and a handler factory. Register the catalog as a
+codec provider for all tools, including omitted tools. Keep the checked input schema on the
+specification. Share the read-only validator across bindings. Compile custom tools against
+their own declared schemas.
+
+The application selects tools and supplies access settings. The model supplies only tool input.
+`Encode` validates configurations and preserves selection order as `SavedTool` values with
+`Id` and `Config`. The application stores this list alongside the run. `Build` decodes fresh
+settings for each worker and validates the full selection before binding any handler. Reject
+unknown tools, duplicates, incorrect types, unknown configuration fields and invalid settings.
+Require exact JSON field names. Reject a selection if saving it changes the caller's settings,
+including the difference between nil and empty lists. An empty selection gives no tool chain.
+
+Workers can change the selection on recovery. A deprecated tool remains callable by name and
+available for recovery, but the model does not see it in the tool list. An omitted tool cannot
+run. Keep compatible recovery bindings while earlier operations can require them. Changing the
+selection must preserve accepted input, receipts and recovery evidence.
+
 ### Content references and attachments
 
 D146â€“D148 define file and text references in v4. Keep the existing Recorder.Save and replay
@@ -961,7 +1011,9 @@ This applies even when the Runner has no Recorder. Text and ordinary structured 
 tool arguments, work without a file store. This example shows the approved caller interface.
 
 ```go
-runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
+loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+runner := executor.NewRunner(loop, &gent.Config{
+    Runtime:         gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
     Recorder:        recorder,
     AttachmentStore: files,
 })
@@ -1329,9 +1381,17 @@ type StoredSnapshot struct {
     EventNumber int
 }
 
+type StoredOutcome struct {
+    Document          json.RawMessage
+    Status            ExecutionStatus
+    TerminationReason TerminationReason
+    CompletedAt       time.Time
+}
+
 type PreparedSave struct {
     Batch    StoredBatch
     Snapshot *StoredSnapshot
+    Outcome  *StoredOutcome
 }
 
 func (codecs *CodecRegistry) PrepareSave(
@@ -1803,6 +1863,13 @@ Both return nil before the first recorded pair. Keep earlier pairs with zero tur
 UsageFor reads one pair's cumulative counts directly. A missing pair keeps its requested names
 and has zero counts. Return independent rows. Each live reading must observe complete updates
 across model completions and turn resets. Applications own pricing, currency and storage.
+
+UsageByProvider and TurnUsageByProvider return the same run and turn counts in independent
+ModelUsagesByProvider maps. Index by provider and then model. Preserve empty names. Keep
+earlier pairs with zero turn counts. A missing pair reads as a zero TokenUsage. Return an
+initialized map even before the first recorded pair, so it encodes as `{}`. Use standard Go
+JSON with `inputTokens`, `cachedInputTokens` and `outputTokens` for each value. Read the
+existing counters without a second set of saved totals or a codec registry.
 
 Keep ExecutionContext.Iteration and event Iteration cumulative within their context. Read the
 current turn's iteration count through GetTurnCounter(SCIterations). Turn limits use that turn
@@ -2390,7 +2457,7 @@ originals in the archive. Provider-native compaction endpoints and opaque provid
 are outside this feature; neither is a Gent RunStateSnapshot. (D13/D22-D24)
 
 The standard compactor owns UserMessageRetentionConfig and the replaceable retention strategy.
-Configure compaction.NewSummarization(summaryModel, textFormat), then supply it through shared
+Bind the summary model in Runtime. Supply compaction.NewSummarization("summary", textFormat) in
 Config.CompactionStrategy with a CompactionTrigger. Do not add a second retention configuration or
 mandatory retention pass on Runner/Loop. A custom compactor may use its own policy while preserving
 required instruction, history, output-correction, and native-continuation groups. (D94-D96)

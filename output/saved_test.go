@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/output"
@@ -16,9 +17,11 @@ func savedValue(t *testing.T, codecs *gent.CodecRegistry, value any) *gent.Saved
 	if !assert.NoError(t, err) {
 		t.FailNow()
 	}
-	return &gent.SavedOutcome{Value: &encoded, Result: &gent.ExecutionResult{
-		Status: gent.ExecutionFinished, TerminationReason: gent.TerminationSuccess,
-	}}
+	return &gent.SavedOutcome{
+		Value: &encoded, CompletedAt: time.Unix(1700000000, 0).UTC(),
+		Result: &gent.ExecutionResult{TurnId: "turn", Status: gent.ExecutionFinished,
+			TerminationReason: gent.TerminationSuccess},
+	}
 }
 
 func readJSON[T any](codecs *gent.CodecRegistry, outcome *gent.SavedOutcome) (any, error) {
@@ -34,6 +37,62 @@ func TestSavedNilInterface(t *testing.T) {
 	absent, err := gent.SavedOutputValue[any](codecs, nil)
 	assert.EqualError(t, err, "gent: saved outcome has no accepted typed value")
 	assert.Nil(t, absent)
+	var missing *gent.Outcome
+	reply, err := missing.Text()
+	assert.Equal(t, "", reply)
+	assert.EqualError(t, err, "gent: saved outcome has no accepted typed value")
+	answer, err := output.DecodeAnswer[any](missing)
+	assert.Nil(t, answer)
+	assert.EqualError(t, err, "gent: saved outcome has no accepted typed value")
+}
+
+func TestDecodeAnswer(t *testing.T) {
+	type decision struct {
+		ID    any  `json:"id"`
+		Score int8 `json:"score"`
+	}
+	type input struct{ value any }
+	type expected struct {
+		answer *decision
+		err    string
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	const prefix = "output: decode saved JSON as *output_test.decision: "
+	for _, test := range []testCase{
+		{"exact", input{json.RawMessage(`{"id":9007199254740993,"score":127}`)},
+			expected{answer: &decision{ID: json.Number("9007199254740993"), Score: 127}}},
+		{"JSON null", input{json.RawMessage(`null`)}, expected{}},
+		{"extra field", input{json.RawMessage(`{"extra":2}`)},
+			expected{err: prefix + `json: unknown field "extra"`}},
+		{"overflow", input{json.RawMessage(`{"score":128}`)},
+			expected{err: prefix +
+				"json: cannot unmarshal number 128 into Go struct field decision.score of type int8"}},
+		{"text", input{`{"score":123}`},
+			expected{err: "gent: saved output has type string, expected *output_test.decision"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			writer := gent.NewCodecRegistry()
+			document, err := writer.Marshal(savedValue(t, writer, test.input.value))
+			if !assert.NoError(t, err) {
+				return
+			}
+			outcome, err := gent.NewCodecRegistry().OpenOutcome(document)
+			if !assert.NoError(t, err) {
+				return
+			}
+			answer, err := output.DecodeAnswer[*decision](outcome)
+			assert.Equal(t, test.expected.answer, answer)
+			if test.expected.err == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.EqualError(t, err, test.expected.err)
+			}
+		})
+	}
 }
 
 func TestDecodeSavedJSON(t *testing.T) {
@@ -190,4 +249,34 @@ func TestDecodeSavedCodecFailure(t *testing.T) {
 	assert.ErrorIs(t, err, cause)
 	assert.EqualError(t, err, `gent: decode saved output: gent: decode codec "test.savedCode": `+
 		"dictionary unavailable")
+
+	// A service can show the accepted result even if its answer decoder is unavailable.
+	document, err := writer.Marshal(outcome)
+	if !assert.NoError(t, err) {
+		return
+	}
+	unregistered, err := gent.NewCodecRegistry().OpenOutcome(document)
+	if !assert.NoError(t, err) {
+		return
+	}
+	missing, err = output.DecodeAnswer[savedCode](unregistered)
+	assert.Equal(t, savedCode(""), missing)
+	assert.EqualError(t, err, `gent: decode saved output: gent: unknown codec "test.savedCode"`)
+	opened, err := reader.OpenOutcome(document)
+	if !assert.NoError(t, err) {
+		return
+	}
+	assert.Equal(t, outcome.Result, opened.Result)
+	code, err := output.DecodeAnswer[savedCode](opened)
+	assert.Equal(t, savedCode(""), code)
+	assert.ErrorIs(t, err, cause)
+	assert.EqualError(t, err, `gent: decode saved output: gent: decode codec "test.savedCode": `+
+		"dictionary unavailable")
+	recovered, err := writer.OpenOutcome(document)
+	if !assert.NoError(t, err) {
+		return
+	}
+	code, err = output.DecodeAnswer[savedCode](recovered)
+	assert.NoError(t, err)
+	assert.Equal(t, savedCode("ABC"), code)
 }

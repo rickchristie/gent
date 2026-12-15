@@ -5,7 +5,10 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/genttest"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -69,7 +72,11 @@ func TestValidateTaskMatchesNewTurn(t *testing.T) {
 				assert.EqualError(t, err, test.expected.err)
 			}
 
-			runner := genttest.NewHarness(t, nil).Runner(&gent.Config{})
+			h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "OK"}})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime: h.Runtime(), AttachmentStore: genttest.NewAttachmentStore(),
+			})
 			execCtx, err := runner.NewExecutionContext(t.Context(), "validation")
 			if !assert.NoError(t, err) {
 				return

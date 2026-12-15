@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -90,9 +91,9 @@ func TestProvidersContinueRepeatedRejectionsAfterRestore(t *testing.T) {
 			recorder := &memoryRecorder{codecs: codecs}
 			observer := &contentObserver{preview: make(chan struct{})}
 			newRunner := func() *executor.Runner[string] {
-				return executor.NewRunner(react.NewWithOutput(
-					fixtureModel(test.input.provider, client), newOutput()), &gent.Config{
-					Codecs: codecs, Recorder: recorder, Subscribers: []*gent.SubscriberRegistration{
+				return executor.NewRunner(react.NewLoop(gent.DefaultModelId, newOutput()), &gent.Config{
+					Runtime: tt.Runtime(fixtureModel(test.input.provider, client)),
+					Codecs:  codecs, Recorder: recorder, Subscribers: []*gent.SubscriberRegistration{
 						{Subscriber: observer, Delivery: gent.SubscriberLive}}})
 			}
 			runner := newRunner()

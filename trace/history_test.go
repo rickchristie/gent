@@ -127,9 +127,9 @@ func TestHistoryReplayModelAttemptsAndKnownUsage(t *testing.T) {
 	seq := newTestSequencer(t, "", config)
 	defer seq.Close()
 	model := &interruptedProvider{started: make(chan struct{})}
-	buildLoop := func(model gent.Model) *traceTestLoop {
+	buildLoop := func() *traceTestLoop {
 		return &traceTestLoop{next: func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
-			stream, err := execCtx.GenerateContentStream(model,
+			stream, err := execCtx.GenerateModelStream(gent.DefaultModelId,
 				gent.ModelCall{Id: execCtx.ContextId() + ":policy", StreamId: "answer"},
 				gent.NewModelCallRequest([]*gent.ModelMessage{
 					gent.TextParts(gent.ChatMessageTypeHuman, "policy question")}))
@@ -149,8 +149,9 @@ func TestHistoryReplayModelAttemptsAndKnownUsage(t *testing.T) {
 				choice.CandidateSource)
 		}}
 	}
-	runner, execCtx, store := newTraceRun(t, context.Background(), buildLoop(model),
-		&gent.Config{Subscribers: []*gent.SubscriberRegistration{{Subscriber: seq}}})
+	runner, execCtx, store := newTraceRun(t, context.Background(), buildLoop(),
+		&gent.Config{Runtime: tt.Runtime(model),
+			Subscribers: []*gent.SubscriberRegistration{{Subscriber: seq}}})
 	type result struct {
 		execution *gent.ExecutionResult
 		err       error
@@ -175,7 +176,8 @@ func TestHistoryReplayModelAttemptsAndKnownUsage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, gent.RunStateReady, loaded.Status)
 	freshModel := tt.NewMockModel().AddResponse("complete answer", 12, 8)
-	fresh := executor.NewRunner[string](buildLoop(freshModel), &gent.Config{Codecs: codecs,
+	fresh := executor.NewRunner[string](buildLoop(), &gent.Config{Runtime: tt.Runtime(freshModel),
+		Codecs:   codecs,
 		Recorder: store, Subscribers: []*gent.SubscriberRegistration{{Subscriber: freshSeq}}})
 	restored, err := fresh.Restore(context.Background(), loaded.State)
 	require.NoError(t, err)

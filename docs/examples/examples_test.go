@@ -18,6 +18,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/output"
+	"github.com/rickchristie/gent/schema"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -204,7 +205,9 @@ func TestToolsAndConversations(t *testing.T) {
 	answers, err := conversation(context.Background(), &FixedModel{Text: "River"})
 	assert.Equal(t, []string{"River", "River", "River"}, answers)
 	assert.NoError(t, err)
-	runner := executor.NewRunner(reactOptions(&FixedModel{Text: "Ready."}), &gent.Config{})
+	runner := executor.NewRunner(reactOptions(), &gent.Config{
+		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: &FixedModel{Text: "Ready."}}),
+	})
 	answer, _ = runText(t, runner)
 	assert.Equal(t, "Ready.", answer)
 	assert.NoError(t, independentConversations(context.Background(), runner))
@@ -264,8 +267,18 @@ func TestToolResponses(t *testing.T) {
 	assert.Equal(t, expectedResponse, response)
 }
 
+func TestPlainTextJob(t *testing.T) {
+	document, err := jobSchema(nil)
+	assert.NoError(t, err)
+	assert.Nil(t, document)
+}
+
 func TestSavedOutputSchema(t *testing.T) {
-	document, err := answerSchema()
+	processor, err := output.NewJsonOutput[Answer](schema.Field("count").Min(0))
+	if !assert.NoError(t, err) {
+		return
+	}
+	document, err := jobSchema(processor)
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -291,7 +304,8 @@ func TestSavedOutputSchema(t *testing.T) {
 	assert.Equal(t, []gent.ContentPart{gent.TextPart(answer)}, result.Output)
 
 	id := execCtx.RunId()
-	state, err := loadRunState(t.Context(), id, store.Read(id), codecs)
+	saved := store.Read(id)
+	state, err := loadRunState(t.Context(), id, saved, codecs)
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -302,15 +316,24 @@ func TestSavedOutputSchema(t *testing.T) {
 	assert.NoError(t, err)
 	expected := Answer{Summary: "Ready", Count: 9007199254740993}
 	assert.Equal(t, expected, decoded)
-	processor, err := output.NewJsonOutput[Answer]()
-	if !assert.NoError(t, err) {
-		return
-	}
 	// docs:start output-read-typed
 	accepted, err := processor.DecodeSaved(codecs, outcome)
 	// docs:end output-read-typed
 	assert.NoError(t, err)
 	assert.Equal(t, expected, accepted)
+
+	if !assert.NotNil(t, saved.Outcome) {
+		return
+	}
+	opened, err := codecs.OpenOutcome(saved.Outcome.Document)
+	if !assert.NoError(t, err) || !assert.Equal(t, result, opened.Result) {
+		return
+	}
+	// docs:start output-decode-answer
+	answerValue, err := output.DecodeAnswer[*Answer](opened)
+	// docs:end output-decode-answer
+	assert.NoError(t, err)
+	assert.Equal(t, &expected, answerValue)
 }
 
 func TestOutputGuidance(t *testing.T) {

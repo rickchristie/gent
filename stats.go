@@ -17,6 +17,29 @@ type StatModel = core.StatModel
 // A zero count can mean the provider did not report usage. Applications supply prices and rates.
 type ModelUsage = core.ModelUsage
 
+// TokenUsage holds one model's token counts. InputTokens includes CachedInputTokens.
+// A zero count can mean the provider did not report usage.
+type TokenUsage = core.TokenUsage
+
+// ModelUsagesByProvider indexes counts by provider and then model, including empty names.
+// A missing pair returns a zero TokenUsage. Use encoding/json to store and read the map
+// without a CodecRegistry.
+type ModelUsagesByProvider = core.ModelUsagesByProvider
+
+// UsageByProvider returns independent run totals for each recorded provider and model.
+// Before the first model call it returns an empty map that marshals to {}. Use
+// batch.Runtime.Stats() in Recorder.Save to store the totals at the batch's position.
+func UsageByProvider(stats StatsReader) ModelUsagesByProvider {
+	return core.UsageByProvider(stats)
+}
+
+// TurnUsageByProvider returns independent counts since the current turn began.
+// It includes the same pairs as UsageByProvider, with zero counts for models used only
+// in earlier turns. Continue and Restore preserve the baseline.
+func TurnUsageByProvider(stats StatsReader) ModelUsagesByProvider {
+	return core.TurnUsageByProvider(stats)
+}
+
 // ModelUsages returns run totals in stats.Models order, or nil before the first recorded model.
 // The rows are independent of later updates. Live readings can include work not yet saved.
 func ModelUsages(stats StatsReader) []ModelUsage {

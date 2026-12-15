@@ -9,6 +9,7 @@ import (
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -84,8 +85,10 @@ func TestCompactionBaselineSurvivesNewTurns(t *testing.T) {
 			} else {
 				trigger.OnCounter("test:work", 10)
 			}
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				Codecs: codecs, Recorder: store, CompactionTrigger: trigger, CompactionStrategy: strategy})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: tt.Runtime(model),
+					Codecs:  codecs, Recorder: store, CompactionTrigger: trigger, CompactionStrategy: strategy})
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {
 				return

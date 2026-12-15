@@ -15,10 +15,8 @@ type turnPrefix struct {
 	outputMarker *EncodedValue
 }
 
-// PrepareTurnPrefix also lets genttest report the prefix for its selected output before
-// admission. The Runner saves the prefix and its marker together. Continue never consults
-// the current output for guidance.
-func PrepareTurnPrefix[T any](
+// Save the prefix and marker together. Continue never reads new output guidance.
+func prepareTurnPrefix[T any](
 	execCtx *ExecutionContext, loop Loop[T], caller []*ModelMessage,
 ) (turnPrefix, error) {
 	var text string

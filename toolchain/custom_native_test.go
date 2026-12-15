@@ -8,6 +8,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -73,10 +74,12 @@ func TestCustomNativeSelectionKeepsExecutionHooks(t *testing.T) {
 			}).Description("Read a record").ParameterSchema(inputSchema).MustBuild())
 	}
 	model := tt.NewMockModel().AddToolCall("lookup", `{"id":"raw"}`, 1, 1).AddResponse("Done.", 1, 1)
-	agent := react.NewAgent(model)
+	agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	hook := &selectedHook{}
-	runner := executor.NewRunner(agent, &gent.Config{ToolChain: chain,
-		Hooks: &gent.Hooks{BeforeToolCall: hook.OnBeforeToolCall}})
+	runner := executor.NewRunner(agent, &gent.Config{
+		Runtime:   tt.Runtime(model),
+		ToolChain: chain,
+		Hooks:     &gent.Hooks{BeforeToolCall: hook.OnBeforeToolCall}})
 	ctx, err := runner.NewExecutionContext(context.Background(), "selected")
 	if !assert.NoError(t, err) {
 		return

@@ -14,6 +14,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -77,8 +78,10 @@ func TestReleasedV4ImportedNativeTask(t *testing.T) {
 			}
 			recorder := &memoryRecorder{codecs: codecs}
 			model := tt.NewMockModel().AddResponse(want.answer, 3, 2).AddResponse(want.next, 2, 3)
-			runner := executor.NewRunner(react.NewAgent(model),
-				&gent.Config{Codecs: codecs, Recorder: recorder})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: tt.Runtime(model),
+					Codecs:  codecs, Recorder: recorder})
 			loaded, err := runner.Restore(ctx, state)
 			require.NoError(t, err)
 			require.Equal(t, gent.RestoreReady, loaded.Status, loaded.Detail)

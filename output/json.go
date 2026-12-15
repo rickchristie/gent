@@ -13,6 +13,16 @@ import (
 	"github.com/rickchristie/gent/schema"
 )
 
+// PortableSchema lets a service accept a [JsonOutput] or [SchemaOutput] without knowing its Go
+// result type. The service can save the caller's schema without compiling it again.
+// Use [NewSchemaOutputFromJSON] to check raw JSON from storage or an external caller.
+type PortableSchema interface {
+	// MarshalSchema returns an owned JSON Schema document. It excludes custom validators
+	// and fails if the processor is uninitialized or the schema needs an external file.
+	MarshalSchema() (json.RawMessage, error)
+	portableSchema()
+}
+
 // JsonOutput infers its schema once from T. Root pointers select the Go return type; they do not
 // make the JSON root nullable. JSON field names and omission tags determine field presence.
 // Integer bounds match the Go type. Field constraints can narrow that range.
@@ -27,6 +37,10 @@ type jsonOutput[T any] struct {
 	document  string
 	validator customValidator[T]
 }
+
+func (*jsonOutput[T]) portableSchema() {}
+
+var errSchemaRequired = errors.New("output: JSON schema is required")
 
 func NewJsonOutput[T any](fields ...*schema.FieldBuilder) (*JsonOutput[T], error) {
 	typ := reflect.TypeFor[T]()
@@ -63,7 +77,7 @@ func newSchemaOutput[T any](compiled *schema.Schema, err error) (*SchemaOutput[T
 		return nil, fmt.Errorf("output: compile JSON schema: %w", err)
 	}
 	if compiled == nil {
-		return nil, errors.New("output: JSON schema is required")
+		return nil, errSchemaRequired
 	}
 	if err := compiled.CheckOutputType(reflect.TypeFor[T]()); err != nil {
 		return nil, fmt.Errorf("output: %w", err)
@@ -78,18 +92,24 @@ func newSchemaOutput[T any](compiled *schema.Schema, err error) (*SchemaOutput[T
 // MarshalSchema returns an owned JSON Schema object with the inferred fields and constraints.
 // It excludes the Go type and custom validator. Load it with NewSchemaOutputFromJSON.
 func (o *JsonOutput[T]) MarshalSchema() (json.RawMessage, error) {
+	if o == nil {
+		return nil, errSchemaRequired
+	}
 	return o.marshalSchema()
 }
 
 // MarshalSchema returns an owned copy of the explicit JSON Schema without the custom validator.
 // It returns an error if compilation required a file outside the document.
 func (o *SchemaOutput[T]) MarshalSchema() (json.RawMessage, error) {
+	if o == nil {
+		return nil, errSchemaRequired
+	}
 	return o.marshalSchema()
 }
 
 func (o *jsonOutput[T]) marshalSchema() (json.RawMessage, error) {
 	if o.schema == nil {
-		return nil, errors.New("output: JSON schema is required")
+		return nil, errSchemaRequired
 	}
 	if err := o.schema.CheckSelfContained(); err != nil {
 		return nil, fmt.Errorf("output: marshal JSON schema: %w", err)

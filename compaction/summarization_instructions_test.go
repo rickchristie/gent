@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -79,11 +80,15 @@ Check the order.
 			recorder := &nativeSummaryRecorder{codecs: codecs}
 			summary := tt.NewMockModel().AddResponse("Keep the business rules.", 0, 0)
 			model := tt.NewMockModel().AddResponse("Done", 0, 0)
-			strategy := compaction.NewSummarization(summary, format.NewXML()).WithPrompt("%s%s")
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				AttachmentStore: tt.Files(), Codecs: codecs, Recorder: recorder,
-				CompactionTrigger:  alwaysCompact{},
-				CompactionStrategy: strategy})
+			strategy := compaction.NewSummarization("summary", format.NewXML()).WithPrompt("%s%s")
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: gent.NewRuntime(gent.ModelRegistry{
+						gent.DefaultModelId: model, "summary": summary,
+					}),
+					AttachmentStore: tt.Files(), Codecs: codecs, Recorder: recorder,
+					CompactionTrigger:  alwaysCompact{},
+					CompactionStrategy: strategy})
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {
 				return

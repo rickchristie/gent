@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/output"
+	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,11 +24,13 @@ func TestTypedWorkerPauseAndRefusal(t *testing.T) {
 	processor, err := output.NewJsonOutput[policyDecision]()
 	require.NoError(t, err)
 	h := genttest.NewHarness(t, genttest.Script{
-		genttest.Stop{},
 		genttest.Refusal{Code: "policy", Text: "Declined."},
 	})
-	worker := genttest.RunnerWithOutput(h, &gent.Config{}, processor)
-	execCtx, err := worker.NewExecutionContext(t.Context(), "review")
+	var execCtx *gent.ExecutionContext
+	loop := react.NewLoop(gent.DefaultModelId, processor)
+	worker := executor.NewRunner(loop,
+		&gent.Config{Runtime: h.Runtime(), Hooks: stopFirstCall(&execCtx)})
+	execCtx, err = worker.NewExecutionContext(t.Context(), "review")
 	require.NoError(t, err)
 	defer execCtx.Release()
 	task := gent.NewTask(gent.TextPart("Review this."))
@@ -77,7 +81,9 @@ func TestTypedWorkerSaveControls(t *testing.T) {
 			h := genttest.NewHarness(t, script)
 			failure := errors.New("connection lost")
 			h.At(tc.in.point).FailOnce(failure)
-			var worker *executor.Runner[*policyDecision] = genttest.RunnerWithOutput(h, cfg, processor)
+			cfg.Runtime = h.Runtime()
+			loop := react.NewLoop(gent.DefaultModelId, processor)
+			var worker *executor.Runner[*policyDecision] = executor.NewRunner(loop, cfg)
 			value, result, err := worker.Run(ctx, "check", task)
 			assert.ErrorIs(t, err, failure)
 			var uncertain *gent.PersistenceError
@@ -93,7 +99,9 @@ func TestTypedWorkerSaveControls(t *testing.T) {
 			}, calls)
 
 			next := genttest.NewHarness(t, script)
-			worker = genttest.RunnerWithOutput(next, cfg, processor)
+			replacement := *cfg
+			replacement.Runtime = next.Runtime()
+			worker = executor.NewRunner(loop, &replacement)
 			if tc.want.rows == 0 {
 				value, result, err = worker.Run(ctx, "retry", task)
 				require.NoError(t, err)
@@ -178,20 +186,34 @@ func TestTypedWorkerResumesCorrection(t *testing.T) {
 		task.Instructions[0], gent.TextParts(gent.ChatMessageTypeSystem, processor.Instructions()),
 	}
 	steps := genttest.Script{
-		genttest.ToolCall{Name: "lookup", Result: []gent.ContentPart{gent.TextPart(right)}},
-		genttest.Answer{Text: wrong, Call: gent.ModelCall{Id: "first"}},
-		genttest.Answer{Text: right, Call: gent.ModelCall{Id: "corrected"}},
+		genttest.ToolCall{Name: "lookup"},
+		genttest.Answer{Text: wrong},
+		genttest.Answer{Text: right},
 	}
 	store := &testStore{codecs: gent.NewCodecRegistry()}
 	cfg := &gent.Config{Codecs: store.codecs, Recorder: store, IncludeOutputInstructions: true}
 	h := genttest.NewHarness(t, steps)
 	failure := errors.New("worker interrupted")
 	h.At(genttest.BeforeModelCall(3)).FailOnce(failure)
-	value, result, err := genttest.RunnerWithOutput(h, cfg, processor).Run(ctx, "check", task)
+	cfg.Runtime = h.Runtime()
+	cfg.ToolChain = toolchain.New().RegisterTool(gent.DefineTool("lookup",
+		func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+			return &gent.ToolExecutionResponse{
+				Status: gent.ToolExecuted, Parts: []gent.ContentPart{gent.TextPart(right)},
+			}, nil
+		}).ParameterSchema(nil).MustBuild())
+	loop := react.NewLoop(gent.DefaultModelId, processor)
+	value, result, err := executor.NewRunner(loop, cfg).Run(ctx, "check", task)
 	require.ErrorIs(t, err, failure)
 	assert.Nil(t, value)
 	assert.Nil(t, result)
 	assert.Equal(t, []string{wrong}, candidates)
+	h.AssertToolCalls(t, "lookup")
+	assert.Equal(t, []genttest.ToolCall{{Name: "lookup", Arguments: "{}"}}, h.ToolCalls())
+	replies := h.ToolReplies()
+	require.Len(t, replies, 1)
+	assert.Equal(t, "lookup", replies[0].Name())
+	assert.Equal(t, []gent.ContentPart{gent.TextPart(right)}, replies[0].Parts())
 	state := loadWorkerState(t, store)
 	id, cursor := state.RunId(), state.LastAppliedEventSequenceNumber()
 	assert.Equal(t, []genttest.Call{
@@ -199,10 +221,15 @@ func TestTypedWorkerResumesCorrection(t *testing.T) {
 	}, h.Calls())
 
 	replacement := genttest.NewHarness(t, steps)
-	worker := genttest.RunnerWithOutput(replacement, cfg, processor)
+	next := *cfg
+	next.Runtime = replacement.Runtime()
+	next.ToolChain = nil // The accepted tool result survives removal of the tool.
+	worker := executor.NewRunner(loop, &next)
 	value, result, err = worker.Resume(ctx, state)
 	require.NoError(t, err)
 	assert.Equal(t, json.RawMessage(right), value)
+	replacement.AssertToolCalls(t)
+	replacement.AssertAllResponsesUsed(t)
 	assert.Equal(t, []genttest.Call{
 		{Operation: genttest.RestoreCall, RunId: id, Cursor: cursor, Task: task, Instructions: prefix},
 		{Operation: genttest.ContinueCall, RunId: id},
@@ -222,7 +249,10 @@ func TestTypedWorkerResumesCorrection(t *testing.T) {
 		}
 	}
 	require.Len(t, ids, 3)
-	assert.Equal(t, []string{"first", "corrected"}, ids[1:])
+	contextId := view.Activity[0].ContextId
+	assert.Equal(t, []string{
+		contextId + ":model:1", contextId + ":model:2", contextId + ":model:3",
+	}, ids)
 	correction := last.Messages[len(last.Messages)-1]
 	assert.Equal(t, []gent.ContentPart{gent.TextPart(retry)}, correction.Parts)
 	assert.Equal(t, 1, view.Runtime.Stats().GetCounter(gent.SCOutputRejectedTotal))

@@ -10,6 +10,10 @@ import (
 // models, tools, recovery, or output processing. Success transfers ownership of state; failure
 // leaves it owned by the caller. Only the accepted tail must be replayed after a RunStateSnapshot.
 func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*RestoreResult, error) {
+	var onReady func(*ExecutionContext)
+	if observer := runner.config.observer(); observer != nil {
+		onReady = observer.Restore(state)
+	}
 	if result := state.validate(); result != nil {
 		status := RestoreInvalid
 		if result.Status == RunStateIncompatible {
@@ -139,6 +143,9 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 		execCtx.terminationReason = outcome.Result.TerminationReason
 		execCtx.finalResult, execCtx.refusal = outcome.Result.Output, outcome.Result.Refusal
 		execCtx.endTime = outcome.CompletedAt
+	}
+	if onReady != nil {
+		onReady(execCtx)
 	}
 	transferred = true
 	return &RestoreResult{Status: RestoreReady, Context: execCtx}, nil

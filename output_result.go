@@ -31,6 +31,11 @@ func OutputValue[T any](execCtx *ExecutionContext) (T, error) {
 	return core.OutputValue[T](execCtx)
 }
 
+// Outcome is a read-only completion or pause opened by [CodecRegistry.OpenOutcome].
+// Check Result.Status and Result.TerminationReason before calling [Outcome.Text] or
+// output.DecodeAnswer. Persist the original [SavedOutcome].
+type Outcome = core.Outcome
+
 // SavedOutputValue decodes the accepted value as T without an execution context. Use the codec
 // registrations that wrote the result. A missing outcome or value returns an error. A saved nil
 // pointer or interface can return nil with no error. No model, validator, or file store runs.
@@ -38,10 +43,5 @@ func OutputValue[T any](execCtx *ExecutionContext) (T, error) {
 // For a worker that saved json.RawMessage, use output.DecodeSavedJSON to decode the document
 // into another Go type. For values that require file bytes, use Runner.GetLastTurnResult.
 func SavedOutputValue[T any](codecs *CodecRegistry, outcome *SavedOutcome) (T, error) {
-	decoded, err := core.DecodeSavedOutput(codecs, outcome)
-	if err != nil {
-		var zero T
-		return zero, err
-	}
-	return core.OutputAs[T](decoded)
+	return core.OutcomeValue[T](core.BindOutcome(codecs, outcome))
 }

@@ -69,8 +69,11 @@ func checkTypedOutput[T any](t *testing.T, expectedValue T) {
 		Messages: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeHuman, "Read the record.")}}
 	out := typedJSONOutput[T](t, "rules/v1", &processed, &validated)
 	store := &recoveryStore{codecs: gent.NewCodecRegistry()}
-	runner, execCtx := newTestExecution(t, context.Background(), react.NewWithOutput(model, out),
-		&gent.Config{Codecs: store.codecs, Recorder: store})
+	runner, execCtx := newTestExecution(t, context.Background(),
+		react.NewLoop(gent.DefaultModelId, out),
+		&gent.Config{
+			Runtime: tt.Runtime(model),
+			Codecs:  store.codecs, Recorder: store})
 	value, result, err := runner.NewTurn(execCtx, task)
 	if !assert.NoError(t, err) {
 		return
@@ -89,6 +92,10 @@ func checkTypedOutput[T any](t *testing.T, expectedValue T) {
 	decoded, err := reader.DecodeSaved(store.codecs, store.view.Checkpoint.Outcome)
 	assert.NoError(t, err)
 	assert.Equal(t, expectedValue, decoded)
+	opened := openSavedOutcome(t, store.codecs, store.view.Checkpoint.Outcome)
+	answer, err := output.DecodeAnswer[T](opened)
+	assert.NoError(t, err)
+	assert.Equal(t, expectedValue, answer)
 	assert.Equal(t, int64(1), processed.Load())
 	assert.Equal(t, int64(1), validated.Load())
 	assert.Equal(t, append(task.Instructions, task.Messages...), model.requests[0].Messages)
@@ -107,8 +114,8 @@ func checkTypedOutput[T any](t *testing.T, expectedValue T) {
 			var processed, validated atomic.Int64
 			freshModel := &contentModel{}
 			freshOutput := typedJSONOutput[T](t, test.input.rule, &processed, &validated)
-			freshRunner, fresh := restoreTestExecution(t, react.NewWithOutput(freshModel, freshOutput),
-				nil, store.runStateSnapshot)
+			freshRunner, fresh := restoreTestExecution(t, react.NewLoop(gent.DefaultModelId, freshOutput),
+				&gent.Config{Runtime: tt.Runtime(freshModel)}, store.runStateSnapshot)
 			value, result, err := freshRunner.GetLastTurnResult(fresh)
 			assert.NoError(t, err)
 			assert.Equal(t, expectedValue, value)
@@ -119,11 +126,10 @@ func checkTypedOutput[T any](t *testing.T, expectedValue T) {
 	}
 	// A changed result type cannot decode an old value as if it were the new contract.
 	incompatible := executor.NewRunner(
-		react.NewAgent(
-			&contentModel{},
-		),
+		react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
 		&gent.Config{
-			Codecs: store.codecs,
+			Runtime: tt.Runtime(&contentModel{}),
+			Codecs:  store.codecs,
 		},
 	)
 	loaded, err := store.codecs.UnmarshalRunState(store.runStateSnapshot)
@@ -245,8 +251,8 @@ func TestOutputCorrectionSurvivesCompactionAndRestore(t *testing.T) {
 				model := &contentModel{replies: correctionReplies("bad", "wrong", "ok")}
 				config := &gent.Config{Codecs: store.codecs, Recorder: store, AttachmentStore: tt.Files(),
 					CompactionTrigger: alwaysCompact{}, CompactionStrategy: discardHistory{}}
-				agent := react.NewWithOutput(model, correctionOutput())
-				runner, execCtx := newTestExecution(t, worker, agent, config)
+				agent := react.NewLoop(gent.DefaultModelId, correctionOutput())
+				runner, execCtx := newTestExecution(t, worker, agent, tt.BindModel(config, model))
 				answer, result, err := runner.NewTurn(execCtx, task)
 				requests := model.requests
 				if test.input.restore {
@@ -256,8 +262,9 @@ func TestOutputCorrectionSurvivesCompactionAndRestore(t *testing.T) {
 					assert.Equal(t, "", answer)
 					assert.Equal(t, gent.PhaseIterationCompleted, store.view.Checkpoint.Phase)
 					replacement := &contentModel{replies: correctionReplies("wrong", "ok")}
-					agent := react.NewWithOutput(replacement, correctionOutput())
-					freshRunner, fresh := restoreTestExecution(t, agent, config, store.runStateSnapshot)
+					agent := react.NewLoop(gent.DefaultModelId, correctionOutput())
+					freshRunner, fresh := restoreTestExecution(t, agent,
+						tt.BindModel(config, replacement), store.runStateSnapshot)
 					answer, result, err = freshRunner.Continue(fresh)
 					requests = append(requests, replacement.requests...)
 				}
@@ -311,8 +318,8 @@ func TestOutputCorrectionSurvivesCompactionAndRestore(t *testing.T) {
 					}
 				}
 				assert.Equal(t, []string{"bad", "wrong", "ok"}, candidates)
-				_, fresh := restoreTestExecution(t, react.NewWithOutput(&contentModel{}, correctionOutput()),
-					config, store.runStateSnapshot)
+				_, fresh := restoreTestExecution(t, react.NewLoop(gent.DefaultModelId, correctionOutput()),
+					tt.BindModel(config, &contentModel{}), store.runStateSnapshot)
 				assert.Equal(t, test.expected.rejections, fresh.Stats().GetCounter(gent.SCOutputRejectedTotal))
 				assert.Equal(t, test.expected.rejections,
 					fresh.Stats().GetCounter(gent.SCOutputCustomRejectedTotal))
@@ -368,8 +375,9 @@ func TestOutputInvalidDecisionsStopTheLoop(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			model := &contentModel{replies: correctionReplies("candidate")}
-			loop := react.NewWithOutput(model, decisionOutput{test.input.result, test.input.err})
-			runner, execCtx := newTestExecution(t, context.Background(), loop, nil)
+			loop := react.NewLoop(gent.DefaultModelId, decisionOutput{test.input.result, test.input.err})
+			runner, execCtx := newTestExecution(t, context.Background(), loop,
+				&gent.Config{Runtime: tt.Runtime(model)})
 			answer, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Answer.")))
 			assert.EqualError(t, err, fmt.Sprintf(
 				"gent: Loop.Next %T failed in run %q turn %q iteration 1: %s",
@@ -457,8 +465,11 @@ func TestNullableTypedOutputTerminalRestore(t *testing.T) {
 	}
 	model := &contentModel{replies: correctionReplies("null")}
 	store := &recoveryStore{codecs: gent.NewCodecRegistry()}
-	runner, execCtx := newTestExecution(t, context.Background(), react.NewWithOutput(model, out),
-		&gent.Config{Codecs: store.codecs, Recorder: store})
+	runner, execCtx := newTestExecution(t, context.Background(),
+		react.NewLoop(gent.DefaultModelId, out),
+		&gent.Config{
+			Runtime: tt.Runtime(model),
+			Codecs:  store.codecs, Recorder: store})
 	value, result, err := runner.NewTurn(
 		execCtx,
 		gent.NewTask(
@@ -488,11 +499,8 @@ func TestNullableTypedOutputTerminalRestore(t *testing.T) {
 	freshModel := &contentModel{}
 	freshRunner, fresh := restoreTestExecution(
 		t,
-		react.NewWithOutput(
-			freshModel,
-			out,
-		),
-		nil,
+		react.NewLoop(gent.DefaultModelId, out),
+		&gent.Config{Runtime: tt.Runtime(freshModel)},
 		store.runStateSnapshot,
 	)
 	restored, metadata, err := freshRunner.GetLastTurnResult(fresh)

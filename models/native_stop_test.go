@@ -12,7 +12,9 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/models"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -80,7 +82,7 @@ func TestNativeHTTP_AnthropicStopReasons(t *testing.T) {
 			provider := models.NewAnthropic(&models.Config{APIKey: "test-key",
 				Model: "wire-test", HTTPClient: client})
 			calls := 0
-			agent := react.NewAgent(provider)
+			agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			chain := toolchain.New().RegisterTool(
 				gent.DefineTool("lookup", func(context.Context, map[string]any) (
 					*gent.ToolExecutionResponse, error,
@@ -88,7 +90,9 @@ func TestNativeHTTP_AnthropicStopReasons(t *testing.T) {
 					calls++
 					return capturedToolResponse("record", nil)
 				}).Description("Read").ParameterSchema(nil).MustBuild())
-			runner := executor.NewRunner(agent, &gent.Config{ToolChain: chain})
+			runner := executor.NewRunner(agent, &gent.Config{
+				Runtime:   tt.Runtime(provider),
+				ToolChain: chain})
 			execCtx, err := runner.NewExecutionContext(context.Background(), t.Name())
 			if !assert.NoError(t, err) {
 				return

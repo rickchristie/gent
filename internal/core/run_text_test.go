@@ -281,14 +281,15 @@ func TestRunTextRecordsEachPhysicalRequest(t *testing.T) {
 		r.Messages[0].Parts[0] = TextPart(effective[calls])
 		calls++
 	})
-	config := &Config{Codecs: codecs, Recorder: save, Hooks: hooks}
+	config := &Config{Runtime: modelRuntime(model),
+		Codecs: codecs, Recorder: save, Hooks: hooks}
 	loop := &turnTestLoop{next: func(e *ExecutionContext) (*AgentLoopResult, error) {
 		task, err := e.Task()
 		if err != nil {
 			return nil, err
 		}
 		for range effective {
-			stream, err := e.GenerateContentStream(model, ModelCall{Id: "same-logical-call"},
+			stream, err := e.GenerateModelStream(DefaultModelId, ModelCall{Id: "same-logical-call"},
 				NewModelCallRequest(task.Messages))
 			if err != nil {
 				return nil, err

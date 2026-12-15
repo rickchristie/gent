@@ -23,6 +23,25 @@ func (save prepareRecorder) Save(_ context.Context, batch *gent.SaveBatch,
 	return save(batch, capture)
 }
 
+// Compare the complete transaction with the documents a recorder used to write separately.
+func expectedSave(t *testing.T, codecs *gent.CodecRegistry, batch *gent.SaveBatch,
+	document []byte,
+) *gent.PreparedSave {
+	t.Helper()
+	want := &gent.PreparedSave{Batch: gent.StoredBatch{Document: document, Receipt: batch.Receipt()}}
+	if batch.Checkpoint == nil || batch.Checkpoint.Outcome == nil {
+		return want
+	}
+	outcome := batch.Checkpoint.Outcome
+	data, err := codecs.Marshal(outcome)
+	assert.NoError(t, err)
+	want.Outcome = &gent.StoredOutcome{
+		Document: data, Status: outcome.Result.Status,
+		TerminationReason: outcome.Result.TerminationReason, CompletedAt: outcome.CompletedAt,
+	}
+	return want
+}
+
 func TestPrepareSaveRoundTrip(t *testing.T) {
 	type input struct {
 		compression gent.CodecCompression
@@ -47,6 +66,7 @@ func TestPrepareSaveRoundTrip(t *testing.T) {
 			codecs := gent.NewCodecRegistry(gent.WithCodecCompression(tc.in.compression))
 			db := new(batchIndex)
 			var first *gent.StoredSnapshot
+			var outcomes []*gent.StoredOutcome
 			store := prepareRecorder(func(batch *gent.SaveBatch, capture func() (*gent.RunState, error),
 			) error {
 				calls := 0
@@ -65,8 +85,7 @@ func TestPrepareSaveRoundTrip(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				row := gent.StoredBatch{Document: data, Receipt: batch.Receipt()}
-				want := &gent.PreparedSave{Batch: row}
+				want := expectedSave(t, codecs, batch, data)
 				if tc.want.snapshot {
 					assert.Equal(t, 1, calls)
 					snapshot, err := codecs.MarshalRunState(state)
@@ -82,6 +101,9 @@ func TestPrepareSaveRoundTrip(t *testing.T) {
 				if len(db.rows) == 0 {
 					first = save.Snapshot
 				}
+				if save.Outcome != nil {
+					outcomes = append(outcomes, save.Outcome)
+				}
 				db.rows = append(db.rows, save.Batch)
 				return nil
 			})
@@ -90,10 +112,23 @@ func TestPrepareSaveRoundTrip(t *testing.T) {
 			})
 			ctx := t.Context()
 			runner, execCtx := newTestExecution(t, ctx, loop, &gent.Config{Codecs: codecs, Recorder: store})
-			task := gent.NewTask(gent.TextPart(strings.Repeat("Shared prompt. ", 2000)))
-			answer, _, err := runner.NewTurn(execCtx, task)
-			require.ErrorIs(t, err, tc.want.err)
-			assert.Equal(t, tc.want.answer, answer)
+			// The answer text is in the accepted prefix. A standalone outcome still needs it.
+			task := gent.NewTask(gent.TextPart(strings.Repeat("Shared prompt. ", 2000)),
+				gent.TextPart("Ready."))
+			for turn := 1; turn <= 2; turn++ {
+				answer, result, err := runner.NewTurn(execCtx, task)
+				require.ErrorIs(t, err, tc.want.err)
+				assert.Equal(t, tc.want.answer, answer)
+				// The next admission carries LastOutcome but must not emit it again.
+				require.Len(t, outcomes, turn)
+				opened, err := gent.NewCodecRegistry().OpenOutcome(outcomes[turn-1].Document)
+				require.NoError(t, err)
+				assert.Equal(t, result, opened.Result)
+				assert.True(t, outcomes[turn-1].CompletedAt.Equal(opened.CompletedAt))
+				text, err := opened.Text()
+				require.NoError(t, err)
+				assert.Equal(t, tc.want.answer, text)
+			}
 			require.Greater(t, len(db.rows), 1)
 			head := db.rows[len(db.rows)-1].Receipt.LastEventSequenceNumber
 			options := gent.LoadRunOptions{RunId: execCtx.RunId(), LastEventNumber: head, PageSize: 1}
@@ -108,6 +143,91 @@ func TestPrepareSaveRoundTrip(t *testing.T) {
 			assert.Equal(t, full.CurrentTurnOutcome(), view.Checkpoint.Outcome)
 		})
 	}
+}
+
+func TestPrepareSaveWithoutAnswer(t *testing.T) {
+	type input struct {
+		steps  genttest.Script
+		limits []gent.Limit
+	}
+	type expected struct {
+		status gent.ExecutionStatus
+		reason gent.TerminationReason
+		err    string
+	}
+	type testCase struct {
+		name string
+		in   input
+		want expected
+	}
+	const absent = "gent: saved outcome has no accepted typed value"
+	for _, tc := range []testCase{
+		{"refused", input{steps: genttest.Script{genttest.Refusal{Code: "declined", Text: "No."}}},
+			expected{gent.ExecutionFinished, gent.TerminationRefused, absent}},
+		{"stopped", input{steps: genttest.Script{genttest.Stop{}}},
+			expected{gent.ExecutionPaused, gent.TerminationStopped, absent}},
+		{"limit", input{
+			steps:  genttest.Script{genttest.CommonEvent{Name: "step"}, genttest.Answer{Text: "Late"}},
+			limits: []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations, MaxValue: 1}},
+		}, expected{gent.ExecutionPaused, gent.TerminationLimitExceeded, absent}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			codecs := gent.NewCodecRegistry()
+			run := genttest.Record(t, genttest.Scenario{Steps: tc.in.steps, Limits: tc.in.limits})
+			require.NoError(t, run.Err)
+			rows := run.Rows()
+			row := rows[len(rows)-1]
+			save, err := codecs.PrepareSave(row.Batch(t, codecs), nil, 0)
+			require.NoError(t, err)
+			current := run.RunState(t).CurrentTurnOutcome()
+			document, err := codecs.Marshal(current)
+			require.NoError(t, err)
+			require.Equal(t, &gent.PreparedSave{Batch: row, Outcome: &gent.StoredOutcome{
+				Document: document, Status: tc.want.status, TerminationReason: tc.want.reason,
+				CompletedAt: current.CompletedAt,
+			}}, save)
+			opened, err := codecs.OpenOutcome(save.Outcome.Document)
+			require.NoError(t, err)
+			assert.Equal(t, run.Result, opened.Result)
+			assert.Equal(t, current.CompletedAt, opened.CompletedAt)
+			text, err := opened.Text()
+			assert.Equal(t, "", text)
+			assert.EqualError(t, err, tc.want.err)
+		})
+	}
+}
+
+func TestPrepareSaveOutcomeLimit(t *testing.T) {
+	// A repeated part fits in the batch by reference. The standalone outcome needs its body.
+	text := strings.Repeat("Accepted text. ", 4000)
+	loop := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
+		return gent.AcceptOutput(execCtx, &gent.OutputResult[string]{Accepted: true, Value: "OK",
+			Content: []gent.ContentPart{gent.TextPart(text)}}, nil)
+	})
+	plain := gent.WithCodecCompression(gent.CodecCompressionNone)
+	codecs := gent.NewCodecRegistry(plain)
+	var last *gent.SaveBatch
+	store := checkpointRecorder(func(ctx context.Context, batch *gent.SaveBatch) error {
+		last = batch
+		return ctx.Err()
+	})
+	runner, execCtx := newTestExecution(t, t.Context(), loop,
+		&gent.Config{Codecs: codecs, Recorder: store})
+	_, _, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart(text)))
+	require.NoError(t, err)
+	row, err := codecs.Marshal(last)
+	require.NoError(t, err)
+	limit := gent.WithCodecLimits(gent.CodecLimits{MaxEncodedBytes: len(row)})
+	calls := 0
+	save, err := gent.NewCodecRegistry(plain, limit).PrepareSave(last, func() (*gent.RunState, error) {
+		calls++
+		return nil, errors.New("unexpected capture")
+	}, 1)
+	assert.Nil(t, save)
+	assert.Equal(t, 0, calls)
+	assert.EqualError(t, err, fmt.Sprintf(
+		"gent: prepare outcome for batch %q: gent: encoded value exceeds %d bytes",
+		last.BatchId, len(row)))
 }
 
 func TestPrepareSaveFailures(t *testing.T) {
@@ -257,14 +377,15 @@ func TestRecorderEncodingHasOneOwner(t *testing.T) {
 					results <- result{save, err}
 				}()
 			}
+			expected := expectedSave(t, codecs, batch, want)
 			for range writers {
 				got := <-results
 				if got.err != nil {
 					return got.err
 				}
-				assert.Equal(t, &gent.PreparedSave{Batch: gent.StoredBatch{
-					Document: want, Receipt: batch.Receipt()}}, got.save)
+				assert.Equal(t, expected, got.save)
 				got.save.Batch.Document[0] = 0
+				got.save.Outcome.Document[0] = 0
 			}
 			assert.Equal(t, before+2+writers-1, codec.calls.Load())
 			digest, err := gent.BatchDigest(batch, codecs)
@@ -317,6 +438,5 @@ func TestRecorderEncodingExpiresOnFailure(t *testing.T) {
 	assert.Equal(t, before+1, codec.calls.Load())
 	document, err := codecs.Marshal(failed)
 	require.NoError(t, err)
-	assert.Equal(t, &gent.PreparedSave{Batch: gent.StoredBatch{Document: document,
-		Receipt: failed.Receipt()}}, retry)
+	assert.Equal(t, expectedSave(t, codecs, failed, document), retry)
 }

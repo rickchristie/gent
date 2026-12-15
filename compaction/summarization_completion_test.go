@@ -372,7 +372,10 @@ The order is paid.
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			execCtx := tt.NewContext(t, &gent.Config{})
+			model := tt.NewMockModel().AddRawResponse(&gent.ModelCallResponse{
+				Choices: []*gent.ContentChoice{test.input.choice},
+			})
+			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
 			defer execCtx.Release()
 			if !assert.NoError(t, execCtx.AppendRecord(&gent.HistoryEntry{
 				Messages: []*gent.MessageContent{{Role: gent.ChatMessageTypeHuman,
@@ -394,10 +397,7 @@ The order is paid.
 			if !assert.NoError(t, err) {
 				return
 			}
-			model := tt.NewMockModel().AddRawResponse(&gent.ModelCallResponse{
-				Choices: []*gent.ContentChoice{test.input.choice},
-			})
-			strategy := compaction.NewSummarization(model, format.NewXML())
+			strategy := compaction.NewSummarization(gent.DefaultModelId, format.NewXML())
 			update, err := strategy.Compact(execCtx, selection)
 			if test.expected.err != "" {
 				wantError := test.expected.err

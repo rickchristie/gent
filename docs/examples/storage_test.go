@@ -74,10 +74,12 @@ func TestRecorderCapturesCompaction(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			codecs := gent.NewCodecRegistry()
 			store := &firstCaptureStore{MemoryStore: NewMemoryStore()}
-			runner := executor.NewRunner(react.NewAgent(&FixedModel{Text: "Ready."}), &gent.Config{
-				Codecs: codecs, Recorder: &BatchRecorder{Codecs: codecs, Store: store},
-				CompactionTrigger: test.input.trigger, CompactionStrategy: compaction.NewSlidingWindow(1),
-			})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: &FixedModel{Text: "Ready."}}),
+					Codecs:  codecs, Recorder: &BatchRecorder{Codecs: codecs, Store: store},
+					CompactionTrigger: test.input.trigger, CompactionStrategy: compaction.NewSlidingWindow(1),
+				})
 			execCtx, err := runner.NewExecutionContext(context.Background(), "capture at compaction")
 			require.NoError(t, err)
 			defer execCtx.Release()
@@ -88,6 +90,11 @@ func TestRecorderCapturesCompaction(t *testing.T) {
 			require.Equal(t, test.expected.captures, store.phases)
 
 			saved := store.Read(execCtx.RunId())
+			require.NotNil(t, saved.Outcome)
+			opened, err := codecs.OpenOutcome(saved.Outcome.Document)
+			require.NoError(t, err)
+			assert.Equal(t, result, opened.Result)
+			assert.Equal(t, saved.Head, saved.OutcomeEventNumber)
 			full, err := replayBatches(t.Context(), execCtx.RunId(), saved, codecs)
 			require.NoError(t, err)
 			loaded, err := codecs.UnmarshalRunState(saved.Snapshot.Document)
@@ -242,6 +249,9 @@ func TestReplayExamples(t *testing.T) {
 			assert.NoError(t, config.Codecs.Unmarshal(saved.Batches[0].Document, &batch))
 			storedBefore := store.Read(execCtx.RunId())
 			assert.NoError(t, base.Save(context.Background(), &batch, nil))
+			// Retrying the first pause must not replace the second turn's outcome.
+			require.NoError(t, config.Codecs.Unmarshal(last.Document, &batch))
+			assert.NoError(t, base.Save(t.Context(), &batch, nil))
 			assert.Equal(t, storedBefore, store.Read(execCtx.RunId()))
 			seq, err := traceArchive(view)
 			assert.NoError(t, err)

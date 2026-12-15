@@ -15,6 +15,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/rickchristie/gent/trace"
 )
@@ -231,8 +232,10 @@ func demonstrate(out io.Writer, stop gent.ExecutionPhase) error {
 	firstWriter := store.claimWriter()
 	firstWriter.stop, firstWriter.cancel = stop, cancel
 	toolCalls := 0
-	runner := executor.NewRunner(react.NewAgent(&demoModel{}), &gent.Config{
-		Recorder: firstWriter, Codecs: store.codecs, ToolChain: newTools(&toolCalls)})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{
+			Runtime:  gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: &demoModel{}}),
+			Recorder: firstWriter, Codecs: store.codecs, ToolChain: newTools(&toolCalls)})
 	execCtx, err := runner.NewExecutionContext(worker, "refund")
 	if err != nil {
 		return err
@@ -247,9 +250,11 @@ func demonstrate(out io.Writer, stop gent.ExecutionPhase) error {
 	if err != nil {
 		return err
 	}
-	next := executor.NewRunner(react.NewAgent(&demoModel{answer: true}), &gent.Config{
-		Codecs: store.codecs, ToolChain: newTools(&toolCalls),
-		Recorder: store.claimWriter()})
+	next := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{
+			Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: &demoModel{answer: true}}),
+			Codecs:  store.codecs, ToolChain: newTools(&toolCalls),
+			Recorder: store.claimWriter()})
 	restored, err := next.Restore(context.Background(), state)
 	if err != nil {
 		return err

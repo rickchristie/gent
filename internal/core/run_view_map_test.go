@@ -27,7 +27,7 @@ func recordSavedMap(t *testing.T, codecs *CodecRegistry, value any) (
 		// A real managed call supplies retained evidence as well as history and custom state.
 		request := NewModelCallRequest([]*ModelMessage{TextParts(ChatMessageTypeHuman, "Keep it.")},
 			WithOptions(&CallOptions{Metadata: map[string]any{"app:map": value}}))
-		stream, err := execCtx.GenerateContentStream(&requestOwnershipModel{}, ModelCall{}, request)
+		stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{}, request)
 		if err != nil {
 			return nil, err
 		}
@@ -38,7 +38,8 @@ func recordSavedMap(t *testing.T, codecs *CodecRegistry, value any) (
 		execCtx.Stop()
 		return &AgentLoopResult{Action: LAContinue}, nil
 	}}
-	runner := NewRunner[string](loop, &Config{Codecs: codecs, Recorder: recorder})
+	runner := NewRunner[string](loop, &Config{Runtime: modelRuntime(&requestOwnershipModel{}),
+		Codecs: codecs, Recorder: recorder})
 	execCtx, err := runner.NewExecutionContext(context.Background(), t.Name())
 	if !assert.NoError(t, err) {
 		t.FailNow()

@@ -81,18 +81,16 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 					validated.Add(1)
 					return &gent.OutputValidationResult{Accepted: true}, nil
 				})
-				loop := react.NewWithOutput(
-					model,
-					observedOutput[[]gent.BinaryContent]{
-						Output: out,
-						calls:  &processed,
-					},
-				)
+				loop := react.NewLoop(gent.DefaultModelId, observedOutput[[]gent.BinaryContent]{
+					Output: out,
+					calls:  &processed,
+				})
 				runner, execCtx := newTestExecution(
 					t,
 					context.Background(),
 					loop,
 					&gent.Config{
+						Runtime:         tt.Runtime(model),
 						AttachmentStore: files, Codecs: store.codecs,
 						Recorder: store,
 						Subscribers: []*gent.SubscriberRegistration{

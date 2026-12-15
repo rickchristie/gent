@@ -37,7 +37,8 @@ func TestInferredSchemaDocument(t *testing.T) {
 	}
 	encoded, err := json.Marshal(want)
 	assert.NoError(t, err)
-	document, err := caller.MarshalSchema()
+	var contract output.PortableSchema = caller
+	document, err := contract.MarshalSchema()
 	assert.NoError(t, err)
 	if !assert.Equal(t, json.RawMessage(encoded), document) {
 		return
@@ -59,7 +60,7 @@ func TestInferredSchemaDocument(t *testing.T) {
 	expectedRequest.Options.ResponseModalities = []string{"text"}
 	assert.Equal(t, expectedRequest, next)
 	assert.Equal(t, caller.Instructions(), worker.Instructions())
-	original, err := caller.MarshalSchema()
+	original, err := contract.MarshalSchema()
 	assert.NoError(t, err)
 	assert.Equal(t, json.RawMessage(encoded), original)
 	saved, err := worker.MarshalSchema()
@@ -129,7 +130,8 @@ func TestExplicitSchemaDocument(t *testing.T) {
 	want, err := json.Marshal(raw)
 	assert.NoError(t, err)
 	clear(raw)
-	document, err := caller.MarshalSchema()
+	var contract output.PortableSchema = caller
+	document, err := contract.MarshalSchema()
 	assert.NoError(t, err)
 	assert.Equal(t, json.RawMessage(want), document)
 	worker, err := output.NewSchemaOutputFromJSON[json.Number](document)
@@ -191,6 +193,34 @@ func TestSchemaDocumentErrors(t *testing.T) {
 	}
 }
 
+func TestPortableSchemaRequiresProcessor(t *testing.T) {
+	// A typed nil pointer in an optional schema field makes the interface non-nil.
+	type input struct{ contract output.PortableSchema }
+	type expected struct {
+		document json.RawMessage
+		err      string
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	missing := expected{nil, "output: JSON schema is required"}
+	cases := []testCase{
+		{"nil inferred", input{(*output.JsonOutput[order])(nil)}, missing},
+		{"nil explicit", input{(*output.SchemaOutput[int])(nil)}, missing},
+		{"empty inferred", input{&output.JsonOutput[order]{}}, missing},
+		{"empty explicit", input{&output.SchemaOutput[int]{}}, missing},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			document, err := test.input.contract.MarshalSchema()
+			assert.Equal(t, test.expected.document, document)
+			assert.EqualError(t, err, test.expected.err)
+		})
+	}
+}
+
 func TestSchemaDocumentCannotLoadWorkerFiles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "local.json")
 	if !assert.NoError(t, os.WriteFile(path, []byte(`{"type":"integer"}`), 0600)) {
@@ -203,7 +233,8 @@ func TestSchemaDocumentCannotLoadWorkerFiles(t *testing.T) {
 	if !assert.NoError(t, err) {
 		return
 	}
-	saved, err := local.MarshalSchema()
+	var contract output.PortableSchema = local
+	saved, err := contract.MarshalSchema()
 	assert.Nil(t, saved)
 	assert.EqualError(t, err, fmt.Sprintf(
 		"output: marshal JSON schema: schema needs external resource %q", ref))

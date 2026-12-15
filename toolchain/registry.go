@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/rickchristie/gent"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/schema"
 )
 
@@ -40,13 +41,18 @@ func (c *Registry) RegisterTool(tool any) gent.ToolChain {
 	if _, found := c.toolMap[meta.Name()]; found {
 		panic(fmt.Errorf("duplicate tool %q", meta.Name()))
 	}
-	compiled, err := schema.Compile(meta.Schema())
-	if err != nil {
-		panic(fmt.Errorf("register tool %q schema: %w", meta.Name(), err))
-	}
+	compiled := meta.inputSchema()
 	c.tools = append(c.tools, tool)
 	c.toolMap[meta.Name()], c.schemaMap[meta.Name()] = tool, compiled
 	return c
+}
+
+func (meta *ToolMeta) inputSchema() *schema.Schema {
+	compiled, err := core.CompileToolSchema(meta.Tool(), meta.Schema())
+	if err != nil {
+		panic(fmt.Errorf("register tool %q schema: %w", meta.Name(), err))
+	}
+	return compiled
 }
 
 // RegisterDeprecatedTool keeps a normal execution and recovery binding without advertising it.
@@ -57,7 +63,8 @@ func (c *Registry) RegisterDeprecatedTool(tool any) *Registry {
 	return c
 }
 
-// GetToolSchema returns the compiled input schema, or nil when the tool has no schema or binding.
+// GetToolSchema returns the read-only input validator, or nil for no schema or binding.
+// All handlers bound from the same specification share this validator.
 func (c *Registry) GetToolSchema(name string) *schema.Schema { return c.schemaMap[name] }
 
 func (c *Registry) executeParsed(execCtx *gent.ExecutionContext, calls []*parsedCall,

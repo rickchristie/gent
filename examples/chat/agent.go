@@ -29,7 +29,7 @@ func (out *savedTextOutput) Process(execCtx *gent.ExecutionContext, parts []gent
 }
 
 func newAgent(model gent.Model, provider string) *react.Agent[string] {
-	return react.NewWithOutput(model, &savedTextOutput{output.NewTextOutput()}).
+	return react.NewLoop(gent.DefaultModelId, &savedTextOutput{output.NewTextOutput()}).
 		WithCallOptions(chatCallOptions(provider, model))
 }
 

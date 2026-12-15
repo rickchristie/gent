@@ -7,6 +7,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -94,8 +95,9 @@ func TestNativeRefusalSaveRestoreAndFailures(t *testing.T) {
 				runner, execCtx := newTestExecution(
 					t,
 					context.Background(),
-					react.NewWithOutput(model, out),
+					react.NewLoop(gent.DefaultModelId, out),
 					&gent.Config{
+						Runtime:   tt.Runtime(model),
 						Codecs:    store.codecs,
 						Recorder:  store,
 						ToolChain: chain,
@@ -129,8 +131,10 @@ func TestNativeRefusalSaveRestoreAndFailures(t *testing.T) {
 				assert.Equal(t, expectedResult, result)
 				assert.Equal(t, test.expected.refusal, store.view.Checkpoint.Outcome.Result.Refusal)
 				freshModel := &contentModel{}
-				freshRunner, fresh := restoreTestExecution(t, react.NewWithOutput(freshModel, out),
-					&gent.Config{ToolChain: chain}, store.runStateSnapshot)
+				freshRunner, fresh := restoreTestExecution(t, react.NewLoop(gent.DefaultModelId, out),
+					&gent.Config{
+						Runtime:   tt.Runtime(freshModel),
+						ToolChain: chain}, store.runStateSnapshot)
 				_, restored, err := freshRunner.GetLastTurnResult(fresh)
 				assert.NoError(t, err)
 				assert.Equal(t, expectedResult, restored)

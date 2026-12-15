@@ -9,7 +9,9 @@
 // assistant messages, native continuation, summaries, and custom run data. It resets declared
 // turn fields and gauges and records counter baselines. Continue keeps the unfinished task.
 //
-//	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
+//	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+//	runner := executor.NewRunner(loop, &gent.Config{
+//	    Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
 //	    ToolChain: tools,
 //	    Recorder: recorder,
 //	    Limits: gent.DefaultLimits(),

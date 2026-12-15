@@ -9,6 +9,7 @@ import (
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -34,22 +35,28 @@ func TestRunnerSetupExamples(t *testing.T) {
 	cases := []testCase{
 		{"model", input{func(model gent.Model) *executor.Runner[string] {
 			// docs:start model-runner
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{Limits: gent.DefaultLimits()})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				Limits:  gent.DefaultLimits()})
 			// docs:end model-runner
 			return runner
 		}}, expected{"Ready.", 1, messages}},
 		{"ReAct settings", input{func(model gent.Model) *executor.Runner[string] {
-			loop := reactOptions(model)
+			loop := reactOptions()
 			// docs:start react-runner
-			runner := executor.NewRunner(loop, &gent.Config{Limits: gent.DefaultLimits()})
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				Limits:  gent.DefaultLimits(),
+			})
 			// docs:end react-runner
 			return runner
 		}}, expected{"Ready.", 1, messages}},
 		{"shared configuration", input{func(model gent.Model) *executor.Runner[string] {
 			standard := configuration()[1]
 			// docs:start config-runner
-			loop := react.NewAgent(model)
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			standard.Runtime = gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model})
 			runner := executor.NewRunner(loop, standard)
 			// docs:end config-runner
 			return runner
@@ -57,16 +64,18 @@ func TestRunnerSetupExamples(t *testing.T) {
 		{"Hooks", input{func(model gent.Model) *executor.Runner[string] {
 			hooks := requestHooks()
 			// docs:start hooks-runner
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{Hooks: hooks})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				Hooks:   hooks})
 			// docs:end hooks-runner
 			return runner
 		}}, expected{"Ready.", 1, append(append([]*gent.ModelMessage(nil), messages...),
 			gent.TextParts(gent.ChatMessageTypeHuman, "Use metric units."))}},
 		{"compaction", input{func(model gent.Model) *executor.Runner[string] {
-			config := compactConfig(&FixedModel{Text: "Summary."})
+			config := compactConfig(model, &FixedModel{Text: "Summary."})
 			// docs:start compaction-runner
-			loop := react.NewAgent(model)
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			runner := executor.NewRunner(loop, config)
 			// docs:end compaction-runner
 			return runner
@@ -74,8 +83,10 @@ func TestRunnerSetupExamples(t *testing.T) {
 		{"custom output", input{func(model gent.Model) *executor.Runner[string] {
 			// docs:start output-custom-runner
 			out := &TrimmedOutput{}
-			loop := react.NewWithOutput(model, out)
-			runner := executor.NewRunner(loop, &gent.Config{})
+			loop := react.NewLoop(gent.DefaultModelId, out)
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+			})
 			// docs:end output-custom-runner
 			return runner
 		}}, expected{"Ready.", 1, messages}},
@@ -90,8 +101,10 @@ func TestRunnerSetupExamples(t *testing.T) {
 		{"custom model", input{func(_ gent.Model) *executor.Runner[string] {
 			// docs:start custom-model-runner
 			model := &FixedModel{Text: "Ready."}
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+			})
 			// docs:end custom-model-runner
 			return runner
 		}}, expected{"Ready.", 0, nil}},
@@ -130,11 +143,12 @@ func TestRecorderSetupExamples(t *testing.T) {
 		) *executor.Runner[string] {
 			// docs:start recorder-runner
 			recorder := &BatchRecorder{Codecs: codecs, Store: store}
-			loop := react.NewAgent(model)
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			config := &gent.Config{
 				Codecs:   codecs,
 				Recorder: recorder,
 			}
+			config.Runtime = gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model})
 			runner := executor.NewRunner(loop, config)
 			// Gent calls Save at its savepoints. The application does not call Save itself.
 			// docs:end recorder-runner
@@ -146,8 +160,10 @@ func TestRecorderSetupExamples(t *testing.T) {
 			interval := 1
 			// docs:start snapshot-runner
 			recorder := &BatchRecorder{Codecs: codecs, Store: store, Every: interval}
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{Codecs: codecs, Recorder: recorder})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				Codecs:  codecs, Recorder: recorder})
 			// docs:end snapshot-runner
 			return runner
 		}}, expected{"Saved.", true}},
@@ -186,6 +202,25 @@ func TestRecorderSetupExamples(t *testing.T) {
 			// docs:end saved-text-answer
 			assert.NoError(t, err)
 			assert.Equal(t, test.expected.answer, reply)
+			if !assert.NotNil(t, saved.Outcome) {
+				return
+			}
+			assert.Equal(t, saved.Head, saved.OutcomeEventNumber)
+			assert.Equal(t, result.Status, saved.Outcome.Status)
+			assert.Equal(t, result.TerminationReason, saved.Outcome.TerminationReason)
+			assert.True(t, completed.CompletedAt.Equal(saved.Outcome.CompletedAt))
+			// docs:start open-outcome
+			document := saved.Outcome.Document
+			opened, err := codecs.OpenOutcome(document)
+			// docs:end open-outcome
+			if !assert.NoError(t, err) || !assert.Equal(t, result, opened.Result) {
+				return
+			}
+			// docs:start outcome-text
+			text, err := opened.Text()
+			// docs:end outcome-text
+			assert.NoError(t, err)
+			assert.Equal(t, test.expected.answer, text)
 			if test.expected.capture {
 				loaded, err := codecs.UnmarshalRunState(saved.Snapshot.Document)
 				assert.NoError(t, err)
@@ -231,8 +266,10 @@ func TestToolChainSetupExamples(t *testing.T) {
 			// docs:start schema-runner
 			chain := toolchain.New()
 			chain.RegisterTool(tool)
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{ToolChain: chain})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime:   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				ToolChain: chain})
 			// docs:end schema-runner
 			return runner, nil
 		}, lookup}, expected{"Ready.", 1}},
@@ -243,8 +280,10 @@ func TestToolChainSetupExamples(t *testing.T) {
 			// docs:start recovery-runner
 			chain := toolchain.New()
 			chain.RegisterTool(tool)
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{ToolChain: chain})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime:   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				ToolChain: chain})
 			// Restore with this binding so Gent can inspect unfinished saved calls.
 			// docs:end recovery-runner
 			return runner, nil
@@ -257,8 +296,10 @@ func TestToolChainSetupExamples(t *testing.T) {
 				return nil, err
 			}
 			// docs:start discovery-runner
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{ToolChain: chain})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime:   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				ToolChain: chain})
 			// docs:end discovery-runner
 			return runner, nil
 		}, toolCall("execute_tool", `{"tool":"lookup_order","args":{"id":"ABC"}}`)},
@@ -268,8 +309,10 @@ func TestToolChainSetupExamples(t *testing.T) {
 		) {
 			wrapped := programmatic(toolchain.New().RegisterTool(tool))
 			// docs:start programmatic-runner
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{ToolChain: wrapped})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime:   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				ToolChain: wrapped})
 			// docs:end programmatic-runner
 			return runner, nil
 		}, toolCall("run_code", `{"code":"tool.call({tool:'lookup_order',args:{id:'ABC'}});"}`)},
@@ -283,8 +326,10 @@ func TestToolChainSetupExamples(t *testing.T) {
 				Allowed:  map[string]bool{"lookup_order": true},
 			}
 			chain.RegisterTool(tool)
-			loop := react.NewAgent(model)
-			runner := executor.NewRunner(loop, &gent.Config{ToolChain: chain})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime:   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				ToolChain: chain})
 			// docs:end custom-chain-runner
 			return runner, nil
 		}, lookup}, expected{"Ready.", 1}},
@@ -378,7 +423,10 @@ func TestTaskSubmissionExamples(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			model := &scriptModel{Answer: "Ready."}
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+				})
 			execCtx, err := runner.NewExecutionContext(context.Background(), "task")
 			if !assert.NoError(t, err) {
 				return
@@ -428,9 +476,10 @@ func TestCodecRunnerExample(t *testing.T) {
 	if !assert.NoError(t, err) {
 		return
 	}
-	loop := react.NewWithOutput(model, out)
+	loop := react.NewLoop(gent.DefaultModelId, out)
 	// docs:start codec-runner
 	config := &gent.Config{Codecs: codecs}
+	config.Runtime = gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model})
 	runner := executor.NewRunner(loop, config)
 	// The same registry must encode the recorder's batches and decode saved state.
 	// docs:end codec-runner
@@ -453,8 +502,9 @@ func TestStreamingRunnerExample(t *testing.T) {
 	ui := &EventLog{}
 	model := &FixedModel{Text: "Ready."}
 	// docs:start stream-runner
-	loop := react.NewAgent(model)
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	runner := executor.NewRunner(loop, &gent.Config{
+		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
 		Subscribers: []*gent.SubscriberRegistration{
 			{Subscriber: ui, Delivery: gent.SubscriberLive},
 		},
@@ -537,9 +587,9 @@ func TestCustomCompactionSetupExamples(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			summary := &scriptModel{Answer: "Summary."}
-			config := compactConfig(summary)
+			config := compactConfig(&FixedModel{Text: "Ready."}, summary)
 			test.input.configure(config)
-			runner := executor.NewRunner(react.NewAgent(&FixedModel{Text: "Ready."}), config)
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), config)
 			execCtx, err := runner.NewExecutionContext(context.Background(), "compaction")
 			if !assert.NoError(t, err) {
 				return

@@ -9,6 +9,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/schema"
 	"github.com/stretchr/testify/assert"
@@ -47,8 +48,9 @@ func TestAnthropicIntegerBoundsCorrection(t *testing.T) {
 		formats = append(formats, body["output_config"])
 		return fixtureHTTP(providerTextResponse(t, "anthropic", answer), "application/json"), nil
 	})}
-	loop := react.NewWithOutput(fixtureModel("anthropic", client), out)
-	runner, execCtx := newModelExecution(t, context.Background(), loop, nil)
+	loop := react.NewLoop(gent.DefaultModelId, out)
+	runner, execCtx := newModelExecution(t, context.Background(), loop,
+		&gent.Config{Runtime: tt.Runtime(fixtureModel("anthropic", client))})
 	value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Assess quality.")))
 	if !assert.NoError(t, err) {
 		return

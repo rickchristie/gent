@@ -10,10 +10,10 @@ import (
 	core "github.com/rickchristie/gent/internal/core"
 )
 
-type scriptLoop[T any] struct {
-	*react.Agent[T]
-	h   *Harness
-	pad func(*gent.ExecutionContext, Step) error
+type scriptLoop struct {
+	*react.Agent[string]
+	steps Script
+	pad   func(*gent.ExecutionContext, Step) error
 }
 
 const positionKey = "genttest:script-position"
@@ -32,15 +32,15 @@ func scriptIndex(execCtx *gent.ExecutionContext) (int, error) {
 	return positions[execCtx.TurnId()], nil
 }
 
-func (l *scriptLoop[T]) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
+func (l *scriptLoop) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 	i, err := scriptIndex(execCtx)
 	if err != nil {
 		return nil, err
 	}
-	if i < 0 || i >= len(l.h.script) {
+	if i < 0 || i >= len(l.steps) {
 		return nil, errScriptEnd
 	}
-	step := l.h.script[i]
+	step := l.steps[i]
 	if l.pad != nil {
 		if err := l.pad(execCtx, step); err != nil {
 			return nil, err
@@ -48,10 +48,10 @@ func (l *scriptLoop[T]) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopRes
 	}
 	next := &gent.AgentLoopResult{Action: gent.LAContinue}
 	switch step := step.(type) {
-	case Answer, Refusal:
-		next, err = l.respond(execCtx, l.h.model(i))
+	case Answer, Refusal, ModelError:
+		next, err = l.respond(execCtx, i)
 	case ToolCall:
-		next, err = react.NewWithOutput(l.h.model(i), l.Output()).Next(execCtx)
+		next, err = react.NewLoop(fixtureId(i), l.Output()).Next(execCtx)
 	case CommonEvent:
 		execCtx.PublishCommonEvent(step.Name, step.Description, step.Data)
 		err = execCtx.RecordingError()
@@ -91,7 +91,7 @@ func (l *scriptLoop[T]) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopRes
 	return next, nil
 }
 
-func (l *scriptLoop[T]) respond(execCtx *gent.ExecutionContext, model *localModel) (
+func (l *scriptLoop) respond(execCtx *gent.ExecutionContext, index int) (
 	*gent.AgentLoopResult, error,
 ) {
 	records, err := execCtx.Scratchpad()
@@ -104,7 +104,10 @@ func (l *scriptLoop[T]) respond(execCtx *gent.ExecutionContext, model *localMode
 	if err := l.Output().Configure(req); err != nil {
 		return nil, err
 	}
-	stream, err := execCtx.GenerateContentStream(model, model.call, req, execCtx.Config().ToolChain)
+	model := newResponse(index, l.steps[index])
+	stream, err := execCtx.GenerateModelStream(
+		fixtureId(index), model.call, req, execCtx.Config().ToolChain,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -5,19 +5,9 @@ import (
 	"fmt"
 )
 
-// Worker keeps the same execution path for explicit context management and Run and Resume.
-// The test harness can observe these calls without changing the public Runner type.
-type Worker[T any] interface {
-	NewExecutionContext(context.Context, string) (*ExecutionContext, error)
-	NewTurn(*ExecutionContext, *Task) (T, *ExecutionResult, error)
-	Restore(context.Context, *RunState) (*RestoreResult, error)
-	Continue(*ExecutionContext) (T, *ExecutionResult, error)
-	GetLastTurnResult(*ExecutionContext) (T, *ExecutionResult, error)
-}
-
 // RunOnce owns a new conversation for the duration of one NewTurn call.
 func RunOnce[T any](
-	ctx context.Context, runner Worker[T], name string, task *Task,
+	ctx context.Context, runner *Runner[T], name string, task *Task,
 ) (T, *ExecutionResult, error) {
 	execCtx, err := runner.NewExecutionContext(ctx, name)
 	if err != nil {
@@ -31,7 +21,7 @@ func RunOnce[T any](
 // ResumeOnce owns the handle only after Restore succeeds. Continue decides whether the
 // accepted turn needs work. A failed restore has no execution result to return.
 func ResumeOnce[T any](
-	ctx context.Context, runner Worker[T], state *RunState,
+	ctx context.Context, runner *Runner[T], state *RunState,
 ) (T, *ExecutionResult, error) {
 	var zero T
 	restored, err := runner.Restore(ctx, state)

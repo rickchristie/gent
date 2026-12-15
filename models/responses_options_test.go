@@ -93,8 +93,8 @@ func TestResponsesManagedOptions(t *testing.T) {
 			request := gent.NewModelCallRequest(nil, gent.WithOptions(test.input.options))
 			for attempt := range test.input.repeats {
 				body = nil
-				execCtx := tt.NewContext(t, &gent.Config{})
-				stream, err := execCtx.GenerateContentStream(model, gent.ModelCall{}, request)
+				execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
+				stream, err := execCtx.GenerateModelStream(gent.DefaultModelId, gent.ModelCall{}, request)
 				if err == nil {
 					for range stream.Chunks() {
 					}

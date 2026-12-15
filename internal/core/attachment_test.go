@@ -46,7 +46,8 @@ func TestRunStoresOneTextAndOnlyFileReferences(t *testing.T) {
 	var saved []ContentPart
 	var prefix []*ModelMessage
 	var reads [][2]string
-	config := &Config{Recorder: recorder, Codecs: codecs, AttachmentStore: files}
+	config := &Config{Runtime: modelRuntime(model),
+		Recorder: recorder, Codecs: codecs, AttachmentStore: files}
 	deliveries := make(chan []ContentPart, 4)
 	for _, mode := range []SubscriberDelivery{SubscriberLive, SubscriberAccepted} {
 		observer := &subscriberCallbacks{event: func(_ context.Context, event *RecordedEvent) error {
@@ -84,7 +85,7 @@ func TestRunStoresOneTextAndOnlyFileReferences(t *testing.T) {
 		assert.Equal(t, prefix, execCtx.Instructions())
 		assert.Equal(t, prefix, owned.Instructions)
 		assert.Empty(t, files.Reads())
-		stream, err := execCtx.GenerateContentStream(model, ModelCall{},
+		stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{},
 			NewModelCallRequest(owned.Messages))
 		if err != nil {
 			return nil, err
@@ -235,8 +236,9 @@ func TestFileFailuresPreserveAcceptedTurn(t *testing.T) {
 			cause := errors.New("storage fixture interrupted")
 			recorder := &interruptFileSave{runStateRecorder: &runStateRecorder{
 				codecs: codecs, capture: true}, err: cause}
-			config := &Config{Codecs: codecs, Recorder: recorder, AttachmentStore: files}
 			model := &requestOwnershipModel{}
+			config := &Config{Runtime: modelRuntime(model),
+				Codecs: codecs, Recorder: recorder, AttachmentStore: files}
 			var extra *AttachmentRef
 			loop := &turnTestLoop{next: func(e *ExecutionContext) (*AgentLoopResult, error) {
 				task, err := e.Task()
@@ -246,7 +248,8 @@ func TestFileFailuresPreserveAcceptedTurn(t *testing.T) {
 				if extra != nil {
 					task.Messages[0].Parts = append(task.Messages[0].Parts, extra)
 				}
-				stream, err := e.GenerateContentStream(model, ModelCall{}, NewModelCallRequest(task.Messages))
+				stream, err := e.GenerateModelStream(
+					DefaultModelId, ModelCall{}, NewModelCallRequest(task.Messages))
 				if err != nil {
 					return nil, err
 				}

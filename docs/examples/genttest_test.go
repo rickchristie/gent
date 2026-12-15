@@ -3,11 +3,14 @@ package examples
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
@@ -118,7 +121,8 @@ func TestGetRunViewWithGenttest(t *testing.T) {
 	// docs:end genttest-batch
 	// docs:start recorder-stats
 	stats := batch.Runtime.Stats()
-	usage := gent.ModelUsages(stats)
+	usage := gent.UsageByProvider(stats)
+	replyUsage := gent.TurnUsageByProvider(stats)
 	runTokens := stats.GetCounter(gent.SCTotalTokens)
 	replyTokens := stats.GetTurnCounter(gent.SCTotalTokens)
 	counters, gauges := stats.Counters(), stats.Gauges()
@@ -128,9 +132,26 @@ func TestGetRunViewWithGenttest(t *testing.T) {
 	view := run.RunView(t)
 	assert.Equal(t, view.Runtime.Stats().Counters(), counters)
 	assert.Equal(t, run.RunState(t).Stats().Gauges(), gauges)
-	want := gent.ModelUsage{Provider: "local", Model: "policy", InputTokens: 51,
-		CachedInputTokens: 11, OutputTokens: 7}
-	assert.Equal(t, []gent.ModelUsage{want}, usage)
+	wantUsage := gent.ModelUsagesByProvider{
+		"local": {"policy": {InputTokens: 51, CachedInputTokens: 11, OutputTokens: 7}},
+	}
+	assert.Equal(t, wantUsage, usage)
+	assert.Equal(t, wantUsage, replyUsage)
+
+	// docs:start usage-json
+	document, err := json.Marshal(usage)
+	require.NoError(t, err)
+
+	var stored gent.ModelUsagesByProvider
+	require.NoError(t, json.Unmarshal(document, &stored))
+	counts := stored["local"]["policy"]
+	uncached := counts.InputTokens - counts.CachedInputTokens
+	// docs:end usage-json
+	wantJSON := `{"local":{"policy":{"inputTokens":51,"cachedInputTokens":11,"outputTokens":7}}}`
+	assert.Equal(t, wantJSON, string(document))
+	assert.Equal(t, wantUsage, stored)
+	assert.Equal(t, 40, uncached)
+	assert.Equal(t, gent.TokenUsage{}, stored["missing"]["policy"])
 
 	// docs:start model-usage
 	saved := view.Runtime.Stats()
@@ -138,6 +159,8 @@ func TestGetRunViewWithGenttest(t *testing.T) {
 	reply := gent.TurnModelUsages(saved)
 	policy := gent.UsageFor(saved, "local", "policy")
 	// docs:end model-usage
+	want := gent.ModelUsage{Provider: "local", Model: "policy", InputTokens: 51,
+		CachedInputTokens: 11, OutputTokens: 7}
 	assert.Equal(t, []gent.ModelUsage{want}, conversation)
 	assert.Equal(t, []gent.ModelUsage{want}, reply)
 	assert.Equal(t, want, policy)
@@ -184,7 +207,8 @@ func TestTypedWorkerWithGenttest(t *testing.T) {
 		genttest.Answer{Text: `{"approved":"yes"}`},
 		genttest.Answer{Text: `{"approved":true}`},
 	})
-	worker := genttest.RunnerWithOutput(h, &gent.Config{}, processor)
+	loop := react.NewLoop(gent.DefaultModelId, processor)
+	worker := executor.NewRunner(loop, &gent.Config{Runtime: h.Runtime()})
 	value, result, err := worker.Run(t.Context(), "review", gent.NewTask(gent.TextPart("Check.")))
 	require.NoError(t, err)
 	assert.Equal(t, gent.ExecutionFinished, result.Status)
@@ -201,24 +225,14 @@ type firstSnapshotRecorder struct {
 func (r firstSnapshotRecorder) Save(ctx context.Context, batch *gent.SaveBatch,
 	capture func() (*gent.RunState, error),
 ) error {
-	data, err := r.codecs.Marshal(batch)
+	// These tests have no compaction. Select only the first checkpoint for the snapshot.
+	interval := 0
+	if batch.PreviousEventSequenceNumber == 0 {
+		interval = 1
+	}
+	save, err := r.codecs.PrepareSave(batch, capture, interval)
 	if err != nil {
 		return err
-	}
-	// This test needs exactly the first checkpoint, independent of the event interval.
-	save := &gent.PreparedSave{Batch: gent.StoredBatch{Document: data, Receipt: batch.Receipt()}}
-	if batch.PreviousEventSequenceNumber == 0 {
-		state, err := capture()
-		if err != nil {
-			return err
-		}
-		snapshot, err := r.codecs.MarshalRunState(state)
-		if err != nil {
-			return err
-		}
-		save.Snapshot = &gent.StoredSnapshot{
-			Document: snapshot, EventNumber: save.Batch.Receipt.LastEventSequenceNumber,
-		}
 	}
 	return r.store.Commit(ctx, batch, save)
 }
@@ -233,7 +247,9 @@ func TestRecoverWorkerWithGenttest(t *testing.T) {
 	h := genttest.NewHarness(t, steps)
 	lost := errors.New("commit acknowledgement lost")
 	h.At(genttest.AfterCommit(2)).FailOnce(lost)
-	worker := h.Runner(cfg)
+	cfg.Runtime = h.Runtime()
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+	worker := executor.NewRunner(loop, cfg)
 	task := gent.NewTask(gent.TextPart("Check."))
 	_, result, err := worker.Run(ctx, "review", task)
 	require.ErrorIs(t, err, lost)
@@ -254,11 +270,24 @@ func TestRecoverWorkerWithGenttest(t *testing.T) {
 	require.NoError(t, err)
 
 	replacement := genttest.NewHarness(t, steps)
-	value, result, err := replacement.Runner(cfg).Resume(ctx, state)
+	next := *cfg
+	next.Runtime = replacement.Runtime()
+	value, result, err := executor.NewRunner(loop, &next).Resume(ctx, state)
 	require.NoError(t, err)
 	assert.Equal(t, gent.ExecutionFinished, result.Status)
 	assert.Equal(t, "Approved.", value)
+	replacement.AssertOperations(t, genttest.RestoreCall, genttest.ContinueCall)
+	replacement.AssertRestoreCursor(t, saved.Head)
 	// docs:end genttest-recover
+	assert.Nil(t, saved.Outcome)
+	committed := store.Read(runId)
+	require.NotNil(t, committed.Outcome)
+	opened, err := codecs.OpenOutcome(committed.Outcome.Document)
+	require.NoError(t, err)
+	assert.Equal(t, result, opened.Result)
+	text, err := opened.Text()
+	require.NoError(t, err)
+	assert.Equal(t, value, text)
 	assert.Equal(t, []genttest.Call{
 		{Operation: genttest.NewTurnCall, RunId: runId, Task: task},
 	}, h.Calls())
@@ -266,4 +295,45 @@ func TestRecoverWorkerWithGenttest(t *testing.T) {
 		{Operation: genttest.RestoreCall, RunId: runId, Task: task, Cursor: saved.Head},
 		{Operation: genttest.ContinueCall, RunId: runId},
 	}, replacement.Calls())
+}
+
+func TestRecordedJob(t *testing.T) {
+	ctx := t.Context()
+	document := json.RawMessage(`{"type":"object","required":["approved"],
+		"properties":{"approved":{"type":"boolean"}}}`)
+	task := gent.NewTask(gent.TextPart("Check."))
+	codecs, store := gent.NewCodecRegistry(), NewMemoryStore()
+	recorder := firstSnapshotRecorder{codecs, store}
+	// docs:start harness-roles
+	h := genttest.NewHarness(t)
+	h.ForModel("reviewer").Respond(genttest.Answer{Text: `{"approved":true}`})
+	cfg := &gent.Config{Runtime: h.Runtime(), Recorder: recorder, Codecs: codecs}
+	// docs:end harness-roles
+
+	// docs:start recorded-job
+	processor, err := output.NewDynamicOutput(document)
+	require.NoError(t, err)
+	loop := react.NewLoop("reviewer", processor)
+	worker := executor.NewRunner(loop, cfg).Recorded()
+	result, err := worker.Run(ctx, "review", task)
+	require.NoError(t, err)
+	assert.Equal(t, gent.ExecutionFinished, result.Status)
+	// docs:end recorded-job
+
+	// docs:start harness-requests
+	h.AssertOperations(t, genttest.NewTurnCall)
+	h.AssertModelCalls(t, "reviewer", 1)
+	h.AssertAllResponsesUsed(t)
+	request := h.ModelRequests("reviewer")[0]
+	assert.Equal(t, task.Messages, request.Messages)
+	// docs:end harness-requests
+
+	saved := store.Read(h.Calls()[0].RunId)
+	state, err := gent.LoadRunState(ctx, codecs, saved.read, gent.LoadRunOptions{
+		RunId: h.Calls()[0].RunId, LastEventNumber: saved.Head, Snapshot: saved.Snapshot,
+	})
+	require.NoError(t, err)
+	value, err := gent.SavedOutputValue[json.RawMessage](codecs, state.CurrentTurnOutcome())
+	require.NoError(t, err)
+	assert.Equal(t, json.RawMessage(`{"approved":true}`), value)
 }

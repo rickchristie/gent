@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -116,7 +117,8 @@ func TestResponsesReasoningAndSavedEvidence(t *testing.T) {
 			var result *gent.ModelCallResponse
 			actual := expected{}
 			loop := modelFixtureLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
-				stream, err := execCtx.GenerateContentStream(model, gent.ModelCall{Id: "fixture-call"},
+				stream, err := execCtx.GenerateModelStream(
+					gent.DefaultModelId, gent.ModelCall{Id: "fixture-call"},
 					gent.NewModelCallRequest(nil))
 				if err != nil {
 					return nil, err
@@ -136,7 +138,8 @@ func TestResponsesReasoningAndSavedEvidence(t *testing.T) {
 				}
 				return modelFixtureDone(execCtx)
 			})
-			runner, execCtx := newModelExecution(t, context.Background(), loop, nil)
+			runner, execCtx := newModelExecution(t, context.Background(), loop,
+				&gent.Config{Runtime: tt.Runtime(model)})
 			_, _, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read the record.")))
 			if !assert.NoError(t, err) || !assert.Len(t, result.Choices, 1) {
 				return

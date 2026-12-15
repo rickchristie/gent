@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent"
 	agentutil "github.com/rickchristie/gent/agents"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -109,7 +110,7 @@ func TestRefusalBeforeResponseGuards(t *testing.T) {
 				validations++
 				return &gent.OutputValidationResult{Accepted: true}, nil
 			})
-			loop := NewWithOutput(model, out).WithMaxResponseChars(3)
+			loop := NewLoop(gent.DefaultModelId, out).WithMaxResponseChars(3)
 			config := agentutil.DefaultRepetitionConfig()
 			config.Enabled, config.BlockSize = test.input.repetition, 4
 			config.Action = agentutil.RepetitionTerminate
@@ -127,6 +128,7 @@ func TestRefusalBeforeResponseGuards(t *testing.T) {
 			codecs := gent.NewCodecRegistry()
 			recorder := &testRecorder{codecs: codecs}
 			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime:   tt.Runtime(model),
 				ToolChain: chain, Recorder: recorder, Codecs: codecs,
 			})
 			execCtx, err := runner.NewExecutionContext(base, "guarded")
@@ -192,11 +194,13 @@ cleanup failed`, 1}},
 					Refusal: &gent.ModelRefusal{Code: "blocked"}}
 			}
 			model := &guardedModel{choice: choice, streamed: true, completionErr: test.input.completionErr}
-			loop := NewAgent(model).WithMaxResponseChars(3).
+			loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithMaxResponseChars(3).
 				WithRepetitionConfig(agentutil.RepetitionConfig{})
 			base, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			runner := executor.NewRunner(loop, &gent.Config{})
+			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime: tt.Runtime(model),
+			})
 			execCtx, err := runner.NewExecutionContext(base, "guarded")
 			if !assert.NoError(t, err) {
 				return

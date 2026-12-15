@@ -14,6 +14,7 @@ import (
 	"github.com/rickchristie/gent/common"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/policy"
 	"github.com/rickchristie/gent/search"
 	"github.com/stretchr/testify/assert"
@@ -91,8 +92,10 @@ Refunds are available within 14 days.`,
 		toolCall("get_policy", `{"policy_id":"refund"}`),
 	}, Answer: "Refunds are available within 30 days."}
 	// docs:start policies-runner
-	loop := react.NewAgent(model)
-	runner := executor.NewRunner(loop, &gent.Config{ToolChain: chain})
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+	runner := executor.NewRunner(loop, &gent.Config{
+		Runtime:   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+		ToolChain: chain})
 	// Keep the embedder open until all conversations that use these tools have finished.
 	// docs:end policies-runner
 	answer, _ := runText(t, runner)

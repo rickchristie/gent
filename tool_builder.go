@@ -1,10 +1,10 @@
 package gent
 
-import (
-	"context"
+import core "github.com/rickchristie/gent/internal/core"
 
-	core "github.com/rickchristie/gent/internal/core"
-)
+// ToolHandler is the call function for DefineTool and ToolSpec.Bind. Bind application settings
+// in the handler. Only I comes from the model.
+type ToolHandler[I any] = core.ToolHandler[I]
 
 // ToolBuilder prepares a tool before registration. Setters transfer ownership of retained values.
 // A builder is for setup in one goroutine; built tools can be shared between runs.
@@ -26,8 +26,6 @@ func DefineToolSpec[I any](name string) *ToolSpecBuilder[I] {
 
 // DefineTool starts a tool definition. The function can be a bound method on a service.
 // Use Build to check the definition, or MustBuild for fixed application configuration.
-func DefineTool[I any](
-	name string, call func(context.Context, I) (*ToolExecutionResponse, error),
-) *ToolBuilder[I] {
+func DefineTool[I any](name string, call ToolHandler[I]) *ToolBuilder[I] {
 	return core.DefineTool[I](name, call)
 }

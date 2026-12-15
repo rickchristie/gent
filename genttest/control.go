@@ -12,6 +12,7 @@ type Point struct {
 	stage string
 	n     int
 	run   string
+	route route
 }
 
 // BeforeNewTurn is reached before the real Runner admits the task.
@@ -105,6 +106,12 @@ func (h *Harness) visit(ctx context.Context, stage Point, run string) error {
 	var matched []func(context.Context) error
 	for _, a := range h.actions {
 		if a.point.stage != stage.stage || a.point.run != "" && a.point.run != run {
+			continue
+		}
+		if a.point.route.model != "" && a.point.route.model != stage.route.model {
+			continue
+		}
+		if a.point.route.call != "" && a.point.route.call != stage.route.call {
 			continue
 		}
 		if a.count < a.point.n {

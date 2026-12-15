@@ -38,6 +38,74 @@ the saved tool name while interrupted calls can still need it.
 If the handler is always available, `DefineTool` also accepts `InputCodec` and `InputCodecAlias`.
 Both the registry and the search chain register these names when they configure the tool.
 
+## Select tools per run
+
+Use `toolchain.Catalog` when callers use different tools or access rules. Suppose the caller
+allows access to order `ABC`. The model can request an order ID through this input.
+
+{{example:lookup-input}}
+
+Only the application selects the permitted order. Use an ID that the caller is authorized to
+read. Keep the settings in JSON fields so a replacement worker can restore them.
+
+{{example:lookup-config}}
+
+The handler checks the requested ID before it calls the service. For `ABC` the service runs.
+For `XYZ` the model gets a blocked response.
+
+{{example:lookup-bind}}
+
+### Register once at startup
+
+Create the catalog in each process. Here `service` is the order service from the earlier
+example. The specification compiles the input schema once. Each binding uses that validator.
+
+{{example:lookup-catalog}}
+
+Register the whole catalog before reading saved calls. This keeps
+[earlier input names](/storage/codecs/#keep-tool-inputs-readable-after-a-move) readable even
+when the worker no longer offers a tool. Registration does not call the binding function.
+
+{{example:lookup-codecs}}
+
+### Save the caller's selection
+
+Call `Encode` before starting or retrying a run. It checks each configuration and preserves
+the caller's order. Unknown tools, duplicate IDs and incorrect configuration types fail.
+
+{{example:lookup-select}}
+
+Use concrete settings that read back as the same Go value. Gent checks this with
+`reflect.DeepEqual`. For example, if an empty list denies access and a nil list means
+inherit, `omitempty` can change permissions. Gent rejects that selection. Keep services,
+credentials and other process resources in the handler factory. Use typed numbers or
+`json.Number` for numeric settings.
+
+Store `saved` alongside the run in application storage. In this example, `json.Marshal(saved)`
+produces `[{"Id":"lookup_order","Config":{"orderId":"ABC"}}]`.
+
+### Bind on the worker
+
+Load the list into `[]*toolchain.SavedTool`. Build a separate chain for each run.
+
+{{example:lookup-chain}}
+
+`Build` decodes fresh settings and runs the validator again before binding handlers. Struct
+fields must use their exact JSON names. Unknown fields and duplicate keys fail. This prevents
+an older worker from ignoring a new access rule. Keep the catalog read-only after startup.
+Its callbacks can run concurrently. An empty list gives a nil tool chain.
+
+| Selection | Listed for model | Callable by name | Saved input readable |
+| --- | --- | --- | --- |
+| Active | Yes | Yes | Yes |
+| Deprecated | No | Yes | Yes |
+| Omitted, still in catalog | No | No | Yes |
+
+Set `Deprecated: true` to hide the tool for one run. **Omit the tool to disable calls.**
+The application can change the selection before resuming a run. Keep a compatible
+[recovery handler](/storage/tool-recovery/) on the specification while unfinished calls need
+it. Check permissions in that handler too.
+
 ## Return data and guidance
 
 Inside a tool handler, return the computed `sum` as structured data:

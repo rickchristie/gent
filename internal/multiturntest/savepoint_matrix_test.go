@@ -13,6 +13,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -251,8 +252,13 @@ func matrixRunner(
 				Parts: []gent.ContentPart{gent.TextPart(fmt.Sprintf("Saved %d", request.Input().Number))}}}, nil
 	}).MustBuild())
 	assert.NoError(t, chain.RegisterCodecs(store.codecs))
-	loop := &matrixLoop{Agent: react.NewAgent(model), custom: custom, external: external}
-	return executor.NewRunner[string](loop, &gent.Config{Codecs: store.codecs, Recorder: store,
+	loop := &matrixLoop{
+		Agent:  react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		custom: custom, external: external,
+	}
+	return executor.NewRunner[string](loop, &gent.Config{
+		Runtime: tt.Runtime(model),
+		Codecs:  store.codecs, Recorder: store,
 		ToolChain: chain, CompactionTrigger: matrixCompactor{}, CompactionStrategy: matrixCompactor{},
 		NewLoopData: func() gent.LoopData {
 			data := &matrixData{Name: "original", Tags: []string{"first", "second"},

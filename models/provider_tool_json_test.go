@@ -10,6 +10,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -44,7 +45,7 @@ func providerToolJSONAgent(t *testing.T, model gent.Model, record string, choice
 		*calls = append(*calls, value)
 		return capturedToolResponse(record, nil)
 	}).Description("Read the record for the supplied id.").MustBuild()
-	return react.NewWithOutput(model, out).WithCallOptions(
+	return react.NewLoop(gent.DefaultModelId, out).WithCallOptions(
 			gent.WithMaxTokens(2048),
 			func(
 				o *gent.CallOptions,
@@ -52,6 +53,7 @@ func providerToolJSONAgent(t *testing.T, model gent.Model, record string, choice
 				o.ToolChoice = choice
 			},
 		), &gent.Config{
+			Runtime: tt.Runtime(model),
 			ToolChain: toolchain.New().RegisterTool(
 				tool,
 			),

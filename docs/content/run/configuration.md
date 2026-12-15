@@ -54,6 +54,10 @@ turns have zero counts in `reply`.
 and zero counts. Check the list if you must distinguish a missing model from one with no
 reported usage. You can change the returned rows without changing the statistics.
 
+For a dashboard or a JSON column, use `gent.UsageByProvider(saved)` for the conversation or
+`gent.TurnUsageByProvider(saved)` for the latest turn. Both maps use the same pairs and counts
+as the lists. See [how to save and read usage](/storage/save-batches/#save-usage-with-the-batch).
+
 Gent uses the provider and model on `AfterModelCallEvent`. A missing identifier stays empty.
 The response can name a different model version. For example, if two providers each serve
 `policy`, `gent.InputTokensFor("local", "policy")` selects the local one. The existing key

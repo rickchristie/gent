@@ -8,6 +8,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/schema"
 	"github.com/rickchristie/gent/toolchain"
 )
@@ -31,8 +32,9 @@ func toolsExample(model gent.Model) *executor.Runner[string] {
 
 	chain := toolchain.New()
 	chain.RegisterTool(add)
-	loop := react.NewAgent(model)
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	runner := executor.NewRunner(loop, &gent.Config{
+		Runtime:   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
 		ToolChain: chain,
 		Limits:    gent.DefaultLimits(),
 	})
@@ -40,9 +42,12 @@ func toolsExample(model gent.Model) *executor.Runner[string] {
 	return runner
 }
 
+// docs:start lookup-input
 type lookupInput struct {
 	ID string `json:"id"`
 }
+
+// docs:end lookup-input
 
 type orderService struct{}
 
@@ -74,7 +79,7 @@ func orderWorker(model gent.Model, service *orderService) (*executor.Runner[stri
 		InputCodecAlias("example.com/shop/oldtools/lookupInput", 1).
 		Description("Read the order with the supplied ID.").MustBuild()
 
-	loop := react.NewAgent(model)
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	codecs, err := gent.NewConfiguredCodecRegistry(loop, lookup)
 	if err != nil {
 		return nil, err
@@ -82,7 +87,9 @@ func orderWorker(model gent.Model, service *orderService) (*executor.Runner[stri
 	// docs:end tool-codecs
 	// docs:start tool-bind
 	chain := toolchain.New().RegisterTool(lookup.Bind(service.Lookup))
-	runner := executor.NewRunner(loop, &gent.Config{Codecs: codecs, ToolChain: chain})
+	runner := executor.NewRunner(loop, &gent.Config{
+		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+		Codecs:  codecs, ToolChain: chain})
 	// docs:end tool-bind
 	return runner, nil
 }

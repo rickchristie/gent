@@ -406,13 +406,7 @@ func (execCtx *ExecutionContext) updateContextState(fn func()) {
 // publish is the internal implementation for all event publishing.
 // It records the event, updates stats, checks limits, and dispatches to subscribers.
 func (execCtx *ExecutionContext) publish(event Event) {
-	execCtx.publishWithEventIteration(event, nil)
-}
-
-// publishWithEventIteration publishes an event and optionally pins AfterModelCallEvent to the
-// iteration where its asynchronous model call started.
-func (execCtx *ExecutionContext) publishWithEventIteration(event Event, iteration *int) {
-	execCtx.publishConfigured(event, iteration, nil)
+	execCtx.publishConfigured(event, publication{})
 }
 
 // Publish records a custom event, updates stats, checks limits, and dispatches to subscribers.
@@ -751,13 +745,13 @@ func (execCtx *ExecutionContext) PublishBeforeModelCall(
 		execCtx.stopRecording(err)
 		return event
 	}
-	execCtx.publishConfigured(event, nil, func() error {
+	execCtx.publishConfigured(event, publication{validate: func() error {
 		if event.Request == nil {
 			return fmt.Errorf("gent: missing effective model request")
 		}
 		event.Request, err = files.request(event.Request)
 		return err
-	})
+	}})
 	return event
 }
 
@@ -808,7 +802,7 @@ func (execCtx *ExecutionContext) publishModelResponse(event *AfterModelCallEvent
 		execCtx.stopRecording(err)
 		return
 	}
-	execCtx.publishWithEventIteration(event, iteration)
+	execCtx.publishConfigured(event, publication{iteration: iteration})
 }
 
 func newAfterModelCallEvent(
@@ -844,7 +838,7 @@ func newAfterModelCallEvent(
 // PublishBeforeToolCall publishes a BeforeToolCallEvent.
 // Returns the event so callers can use the (potentially modified) Args field.
 // Stats updated: ToolCalls (and per-tool variants).
-// WithToolCallInputValidation checks Hook changes before the event and tool-ready save are accepted.
+// WithToolCallInputValidation checks Hook changes before accepting the event and tool-ready save.
 // Check RecordingError before starting the tool; a validation failure must reach the application.
 func (execCtx *ExecutionContext) PublishBeforeToolCall(
 	toolName string,
@@ -872,7 +866,7 @@ func (execCtx *ExecutionContext) PublishBeforeToolCall(
 		Args:       args,
 		ToolCallId: options.toolCallId,
 	}
-	execCtx.publishConfigured(event, nil, func() error {
+	execCtx.publishConfigured(event, publication{validate: func() error {
 		if options.validateInput == nil {
 			return nil
 		}
@@ -881,7 +875,7 @@ func (execCtx *ExecutionContext) PublishBeforeToolCall(
 				toolName, execCtx.RunId(), execCtx.TurnId(), execCtx.ContextId(), event.ToolCallId, err)
 		}
 		return nil
-	})
+	}})
 	if execCtx.RecordingError() != nil {
 		return event
 	}

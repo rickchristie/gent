@@ -9,6 +9,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/trace"
 )
 
@@ -93,8 +94,9 @@ func traceRunner(model gent.Model) (*trace.Sequencer, *executor.Runner[string], 
 	if err != nil {
 		return nil, nil, err
 	}
-	loop := react.NewAgent(model)
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	runner := executor.NewRunner(loop, &gent.Config{
+		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
 		Subscribers: []*gent.SubscriberRegistration{
 			{Subscriber: seq, Delivery: gent.SubscriberLive},
 		},

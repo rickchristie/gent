@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -17,6 +18,8 @@ type Runner[T any] struct {
 func NewRunner[T any](loop Loop[T], config *Config) *Runner[T] {
 	return &Runner[T]{loop: loop, config: config}
 }
+
+func (runner *Runner[T]) HasRecorder() bool { return runner.config.Recorder != nil }
 
 func (runner *Runner[T]) NewExecutionContext(
 	ctx context.Context, name string,
@@ -96,14 +99,24 @@ func (runner *Runner[T]) NewTurn(
 			panic(failure)
 		}
 	}()
+	var observePrefix func([]*ModelMessage)
+	if observer := runner.config.observer(); observer != nil {
+		observePrefix, err = observer.NewTurn(execCtx, task)
+		if err != nil {
+			return value, nil, err
+		}
+	}
 	owned, err := execCtx.prepareTask(task)
 	if err != nil {
 		return value, nil, fmt.Errorf("gent: validate NewTurn input for run %q: %w", execCtx.RunId(), err)
 	}
-	prefix, err := PrepareTurnPrefix(execCtx, runner.loop, owned.Instructions)
+	prefix, err := prepareTurnPrefix(execCtx, runner.loop, owned.Instructions)
 	if err != nil {
 		return value, nil, fmt.Errorf("gent: prepare NewTurn instructions for run %q: %w",
 			execCtx.RunId(), err)
+	}
+	if observePrefix != nil {
+		observePrefix(prefix.Messages)
 	}
 	if err = execCtx.startDelivery(attempt); err != nil {
 		return value, nil, err
@@ -130,6 +143,9 @@ func (runner *Runner[T]) NewTurn(
 func (runner *Runner[T]) Continue(execCtx *ExecutionContext) (
 	value T, result *ExecutionResult, err error,
 ) {
+	if observer := runner.config.observer(); observer != nil {
+		observer.Continue(execCtx)
+	}
 	attempt, result, err := execCtx.beginAttempt(runner, true)
 	if attempt == nil {
 		return value, result, err
@@ -187,7 +203,13 @@ func (runner *Runner[T]) outcomeValue(
 	if outcome.Result.TerminationReason != TerminationSuccess {
 		return zero, nil
 	}
-	value, err := readOutput[T](execCtx, *outcome.Value, inspect)
+	want := reflect.TypeFor[T]()
+	if want == reflect.TypeFor[any]() {
+		if processor, ok := any(runner.loop.Output()).(*DynamicOutput); ok {
+			want = processor.valueType
+		}
+	}
+	value, err := readOutput[T](execCtx, *outcome.Value, inspect, want)
 	if err != nil {
 		return zero, fmt.Errorf("gent: read accepted output for turn %q: %w", outcome.Result.TurnId, err)
 	}

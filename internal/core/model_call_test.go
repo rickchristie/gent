@@ -49,9 +49,11 @@ func TestManagedRequestHooksOwnNestedValues(t *testing.T) {
 	changed := makeRequest("changed", "read", "low")
 	changed.Options.SteeringMessages = DefaultSteeringMessages()
 	want := expected{changed.Messages, changed.Options, &ModelCallResponse{}, nil}
+	model := &requestOwnershipModel{}
 	execCtx := newComponentContext(
 		t,
-		&Config{
+		&Config{Runtime: modelRuntime(model),
+
 			Hooks: requestOwnershipHooks(
 				func(
 					request *ModelCallRequest,
@@ -68,8 +70,7 @@ func TestManagedRequestHooksOwnNestedValues(t *testing.T) {
 			),
 		},
 	)
-	model := &requestOwnershipModel{}
-	stream, err := execCtx.GenerateContentStream(model, ModelCall{}, request)
+	stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{}, request)
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -107,14 +108,15 @@ func TestRequestHooksRetainOutputControls(t *testing.T) {
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			execCtx := newComponentContext(t, &Config{Hooks: requestOwnershipHooks(tt.input.change)})
+			model := &requestOwnershipModel{}
+			execCtx := newComponentContext(t, &Config{Runtime: modelRuntime(model),
+				Hooks: requestOwnershipHooks(tt.input.change)})
 			request := NewModelCallRequest([]*ModelMessage{TextParts(ChatMessageTypeHuman, "Name.")})
 			request.Options.ResponseSchema = map[string]any{"type": "object",
 				"properties": map[string]any{"name": map[string]any{"type": "string"}}}
 			request.Options.ResponseMIMEType = "application/json"
 			request.Options.ResponseModalities = []string{"text"}
-			model := &requestOwnershipModel{}
-			stream, err := execCtx.GenerateContentStream(model, ModelCall{}, request)
+			stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{}, request)
 			actual := expected{called: model.request != nil}
 			if err != nil {
 				actual.err = err.Error()
@@ -142,9 +144,11 @@ func TestRequestHookEditsToolMediaWithoutChangingSavedReply(t *testing.T) {
 	}
 	original := makeRecord("O1", 1)
 	want := makeRecord("O2", 9)
+	model := &requestOwnershipModel{}
 	execCtx := newComponentContext(
 		t,
-		&Config{
+		&Config{Runtime: modelRuntime(model),
+
 			AttachmentStore: testFiles(),
 			Hooks: requestOwnershipHooks(
 				func(
@@ -159,9 +163,8 @@ func TestRequestHookEditsToolMediaWithoutChangingSavedReply(t *testing.T) {
 			),
 		},
 	)
-	model := &requestOwnershipModel{}
 	request := NewModelCallRequest([]*ModelMessage{original.ModelMessage()})
-	stream, err := execCtx.GenerateContentStream(model, ModelCall{}, request)
+	stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{}, request)
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -176,4 +179,8 @@ func (m *requestOwnershipModel) PrepareRequest(execCtx *ExecutionContext,
 	request *ModelCallRequest, chain ToolChain,
 ) (*ModelCallRequest, error) {
 	return PrepareModelRequest(execCtx, request, chain)
+}
+
+func modelRuntime(model Model) *Runtime {
+	return NewRuntime(ModelRegistry{DefaultModelId: model})
 }

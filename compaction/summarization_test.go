@@ -90,9 +90,9 @@ func (s *drainRequiredSummaryStream) Close() {}
 
 func TestSummarization_CompactDrainsModelStream(t *testing.T) {
 
-	execCtx := tt.NewContext(t, &gent.Config{})
+	execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(&drainRequiredSummaryModel{})})
 	setTestRecords(t, execCtx, []*gent.HistoryEntry{makeIter("data")})
-	strategy := NewSummarization(&drainRequiredSummaryModel{}, tt.NewMockFormat())
+	strategy := NewSummarization(gent.DefaultModelId, tt.NewMockFormat())
 
 	done := make(chan error, 1)
 	go func() {
@@ -458,7 +458,7 @@ Custom summarized` +
 			}
 
 			strategy := NewSummarization(
-				model, mockFmt,
+				gent.DefaultModelId, mockFmt,
 			)
 			if tc.input.keepRecent > 0 {
 				strategy.WithKeepRecent(
@@ -471,7 +471,8 @@ Custom summarized` +
 				)
 			}
 
-			execCtx := tt.NewContext(t, &gent.Config{AttachmentStore: tt.Files()})
+			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model),
+				AttachmentStore: tt.Files()})
 			setTestRecords(t, execCtx, tc.input.scratchpad)
 
 			err := applyTestCompaction(execCtx, strategy)
@@ -696,7 +697,7 @@ func TestSummarization_PromptContent(t *testing.T) {
 			)
 
 			strategy := NewSummarization(
-				model, mockFmt,
+				gent.DefaultModelId, mockFmt,
 			)
 			if tc.input.keepRecent > 0 {
 				strategy.WithKeepRecent(
@@ -704,7 +705,7 @@ func TestSummarization_PromptContent(t *testing.T) {
 				)
 			}
 
-			execCtx := tt.NewContext(t, &gent.Config{})
+			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
 			setTestRecords(t, execCtx, tc.input.scratchpad)
 
 			err := applyTestCompaction(execCtx, strategy)
@@ -793,11 +794,11 @@ func TestSummarization_WithPromptSingleMessage(
 	model.AddResponse("custom summary", 10, 5)
 
 	mockFmt := tt.NewMockFormat()
-	strategy := NewSummarization(model, mockFmt).
+	strategy := NewSummarization(gent.DefaultModelId, mockFmt).
 		WithPrompt(`Custom: %s
 %s`)
 
-	execCtx := tt.NewContext(t, &gent.Config{})
+	execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
 	setTestRecords(t, execCtx, []*gent.HistoryEntry{
 		makeIter("test data"),
 	})
@@ -829,9 +830,9 @@ func TestSummarization_DefaultTwoMessages(t *testing.T) {
 	model.AddResponse("summary", 10, 5)
 
 	mockFmt := tt.NewMockFormat()
-	strategy := NewSummarization(model, mockFmt)
+	strategy := NewSummarization(gent.DefaultModelId, mockFmt)
 
-	execCtx := tt.NewContext(t, &gent.Config{})
+	execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
 	setTestRecords(t, execCtx, []*gent.HistoryEntry{
 		makeIter("step 1"),
 		makeIter("step 2"),

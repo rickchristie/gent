@@ -12,6 +12,8 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 )
 
@@ -131,8 +133,9 @@ func configureBusiness(model gent.Model, codecs *gent.CodecRegistry,
 			return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
 				Parts: []gent.ContentPart{gent.TextPart(businessOrder(input.ID))}}, nil
 		}).Description("Look up the current purchase order and delivery facts.").MustBuild())
-	return executor.NewRunner(react.NewAgent(model), &gent.Config{
-		Codecs: codecs, Recorder: recorder, ToolChain: chain,
+	return executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+		Runtime: tt.Runtime(model),
+		Codecs:  codecs, Recorder: recorder, ToolChain: chain,
 	})
 }
 

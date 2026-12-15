@@ -1,20 +1,35 @@
 package gent
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 )
 
-// PreparedSave holds one complete batch and the optional RunStateSnapshot for the same commit.
+// StoredOutcome pairs a standalone SavedOutcome document with its index fields.
+// Open Document with [CodecRegistry.OpenOutcome] to read the result and any typed answer.
+type StoredOutcome struct {
+	Document          json.RawMessage
+	Status            ExecutionStatus
+	TerminationReason TerminationReason
+	CompletedAt       time.Time
+}
+
+// PreparedSave holds a complete batch and any RunStateSnapshot and outcome for the same commit.
 type PreparedSave struct {
 	Batch    StoredBatch
 	Snapshot *StoredSnapshot
+	Outcome  *StoredOutcome
 }
 
 // PrepareSave encodes the fixed batch from Recorder.Save and returns its receipt with the bytes.
+// A pause or completion also supplies Outcome, independent of the snapshot interval. Other
+// batches return a nil Outcome even when the checkpoint retains a previous turn's result.
+//
 // Call it during Save with Gent's capture callback. A nonpositive snapshotInterval selects
 // compaction only. A positive interval also selects batches that cross an event multiple.
-// After batch encoding succeeds, PrepareSave calls capture once if
+// After batch and outcome encoding succeed, PrepareSave calls capture once if
 // SaveBatch.ShouldCaptureRunStateSnapshot selects this batch. Otherwise it skips capture.
 //
 // The caller owns the documents. On error there is no partial save. The application still
@@ -36,6 +51,12 @@ func (codecs *CodecRegistry) PrepareSave(
 		return nil, fmt.Errorf("gent: encode batch %q: %w", batch.BatchId, err)
 	}
 	save := &PreparedSave{Batch: StoredBatch{Document: data, Receipt: batch.Receipt()}}
+	if checkpoint := batch.Checkpoint; checkpoint != nil && checkpoint.Outcome != nil {
+		save.Outcome, err = codecs.prepareOutcome(checkpoint.Outcome)
+		if err != nil {
+			return nil, fmt.Errorf("gent: prepare outcome for batch %q: %w", batch.BatchId, err)
+		}
+	}
 	if !batch.ShouldCaptureRunStateSnapshot(snapshotInterval) {
 		return save, nil
 	}
@@ -44,6 +65,23 @@ func (codecs *CodecRegistry) PrepareSave(
 		return nil, fmt.Errorf("gent: prepare RunStateSnapshot for batch %q: %w", batch.BatchId, err)
 	}
 	return save, nil
+}
+
+func (codecs *CodecRegistry) prepareOutcome(saved *SavedOutcome) (*StoredOutcome, error) {
+	if err := validateSavedOutcome(saved); err != nil {
+		return nil, err
+	}
+	// A reader can open this document without the batch or its earlier text definitions.
+	document, err := codecs.Marshal(saved)
+	if err != nil {
+		return nil, err
+	}
+	return &StoredOutcome{
+		Document:          document,
+		Status:            saved.Result.Status,
+		TerminationReason: saved.Result.TerminationReason,
+		CompletedAt:       saved.CompletedAt,
+	}, nil
 }
 
 func (codecs *CodecRegistry) prepareSnapshot(

@@ -99,7 +99,8 @@ func (app *application) runner(recorder gent.Recorder,
 ) *executor.Runner[string] {
 	model := app.model()
 	return executor.NewRunner(newAgent(model, app.provider), &gent.Config{
-		Codecs: app.store.codecs, Recorder: recorder, ToolChain: session.tools,
+		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+		Codecs:  app.store.codecs, Recorder: recorder, ToolChain: session.tools,
 		AttachmentStore: app.store,
 		Limits: []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations,
 			Scope: gent.LimitTurn, MaxValue: session.config.MaxIterations}},
@@ -110,7 +111,7 @@ func (app *application) runner(recorder gent.Recorder,
 			{Subscriber: &eventSubscriber{app.hub, gent.SubscriberAccepted, app.store.codecs}},
 		},
 		CompactionTrigger:  compaction.NewStatThresholdTrigger().OnGauge(gent.SGScratchpadLength, 30),
-		CompactionStrategy: compaction.NewSummarization(model, format.NewXML()),
+		CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId, format.NewXML()),
 	})
 }
 

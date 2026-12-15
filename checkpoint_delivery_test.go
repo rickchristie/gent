@@ -10,6 +10,8 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -111,8 +113,11 @@ func TestCheckpointModelChunksGrouped(t *testing.T) {
 						recoveryAnswerChoice("Done.")}}, nil)
 					return stream, nil
 				})
-				runner, execCtx := newTestExecution(t, context.Background(), react.NewAgent(model),
-					&gent.Config{Codecs: store.codecs, Recorder: store})
+				runner, execCtx := newTestExecution(t, context.Background(),
+					react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{
+						Runtime: tt.Runtime(model),
+						Codecs:  store.codecs, Recorder: store})
 				done := make(chan error, 1)
 				go func() {
 					_, _, err := runner.NewTurn(
@@ -183,8 +188,11 @@ func TestCheckpointIterationSavePreventsModelWork(t *testing.T) {
 					return nil
 				}
 				model := &contentModel{replies: correctionReplies("Done.")}
-				runner, execCtx := newTestExecution(t, context.Background(), react.NewAgent(model),
-					&gent.Config{Codecs: store.codecs, Recorder: store})
+				runner, execCtx := newTestExecution(t, context.Background(),
+					react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{
+						Runtime: tt.Runtime(model),
+						Codecs:  store.codecs, Recorder: store})
 				done := make(chan error, 1)
 				go func() {
 					_, _, err := runner.NewTurn(

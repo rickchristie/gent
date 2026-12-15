@@ -40,7 +40,6 @@ func TestManagedRequestsReadStoredFilesAfterHooks(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			data := []byte{1, 2, 3}
-			execCtx := tt.NewContext(t, &gent.Config{Hooks: test.input.hooks, AttachmentStore: tt.Files()})
 			var actual expected
 			model := checkpointModel(func(_ context.Context, request *gent.ModelCallRequest) (
 				gent.Stream, error,
@@ -49,10 +48,12 @@ func TestManagedRequestsReadStoredFilesAfterHooks(t *testing.T) {
 				actual = expected{shared: &received[0] == &data[0], bytes: received}
 				return gent.NewCompletedStream(&gent.ModelCallResponse{}, nil), nil
 			})
+			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model),
+				Hooks: test.input.hooks, AttachmentStore: tt.Files()})
 			request := gent.NewModelCallRequest([]*gent.ModelMessage{
 				{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{gent.PDFPart(data)}},
 			})
-			stream, err := execCtx.GenerateContentStream(model, gent.ModelCall{}, request)
+			stream, err := execCtx.GenerateModelStream(gent.DefaultModelId, gent.ModelCall{}, request)
 			if !assert.NoError(t, err) {
 				return
 			}

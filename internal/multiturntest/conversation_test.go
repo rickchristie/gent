@@ -8,6 +8,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -48,10 +49,9 @@ func TestReActConversationKeepsUserInputAndPreviousAnswers(t *testing.T) {
 	codecs := gent.NewCodecRegistry()
 	recorder := &memoryRecorder{codecs: codecs}
 	runner := executor.NewRunner(
-		react.NewAgent(
-			model,
-		),
+		react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
 		&gent.Config{
+			Runtime:  tt.Runtime(model),
 			Recorder: recorder,
 			Codecs:   codecs,
 		},

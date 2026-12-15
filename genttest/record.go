@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/output"
 )
 
 // Scenario describes one task. The defaults use a text task, an OK answer and Gent's natural
@@ -72,7 +75,11 @@ func Record(t testing.TB, s Scenario) *RecordedRun {
 	a := &archive{codecs: s.Codecs}
 	submitted, err := s.Codecs.Marshal(s.Task)
 	check(t, err)
-	h := NewHarness(t, s.Steps)
+	files := NewAttachmentStore()
+	steps := freeze(s.Steps)
+	if len(steps) == 0 {
+		steps = Script{Answer{Text: "OK"}}
+	}
 	var pad func(*gent.ExecutionContext, Step) error
 	if s.BatchCount > 0 {
 		pad = func(execCtx *gent.ExecutionContext, step Step) error {
@@ -80,7 +87,7 @@ func Record(t testing.TB, s Scenario) *RecordedRun {
 			switch step.(type) {
 			case Answer, Refusal, Stop:
 				// The Runner will save the terminal result or pause after this step.
-			case Failure:
+			case Failure, ModelError:
 				remaining = 0 // An unexpected error cannot create a terminal save.
 			default:
 				return nil
@@ -94,7 +101,9 @@ func Record(t testing.TB, s Scenario) *RecordedRun {
 			return nil
 		}
 	}
-	runner := h.runner(&gent.Config{Recorder: a, Codecs: a.codecs, Limits: s.Limits}, pad)
+	runner := fixtureRunner(steps, &gent.Config{
+		Recorder: a, Codecs: a.codecs, Limits: s.Limits, AttachmentStore: files,
+	}, pad)
 	execCtx, err := runner.NewExecutionContext(t.Context(), "genttest")
 	check(t, err)
 	defer execCtx.Release()
@@ -104,7 +113,7 @@ func Record(t testing.TB, s Scenario) *RecordedRun {
 		t.Fatalf("genttest: requested %d batches, execution saved %d (error: %v)",
 			s.BatchCount, len(a.rows), err)
 	}
-	run := &RecordedRun{RunId: a.id, Files: h.Files, Value: value, Result: result, Err: err,
+	run := &RecordedRun{RunId: a.id, Files: files, Value: value, Result: result, Err: err,
 		submitted: submitted}
 	run.RunPrefix = RunPrefix{BatchRange{a, 0, len(a.rows)}}
 	return run
@@ -272,4 +281,24 @@ func (r BatchRange) AcceptedEvents(t testing.TB) []*gent.RecordedEvent {
 	})
 	// Release the preceding archive when the caller retains only the catch-up events.
 	return slices.Clone(view.Activity[i:])
+}
+
+func fixtureId(i int) string { return fmt.Sprintf("fixture-%d", i) }
+
+// Only archive fixtures supply a loop and local tool handlers. A Harness never makes these
+// choices for an application. Each fixture response has a stable role for replay.
+func fixtureRunner(steps Script, cfg *gent.Config, pad func(*gent.ExecutionContext, Step) error,
+) *executor.Runner[string] {
+	models := make(gent.ModelRegistry)
+	for i, step := range steps {
+		switch step.(type) {
+		case Answer, Refusal, ToolCall, ModelError:
+			models[fixtureId(i)] = newResponse(i, step)
+		}
+	}
+	cfg.Runtime = gent.NewRuntime(models)
+	cfg.ToolChain = steps.toolChain()
+	loop := &scriptLoop{Agent: react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		steps: steps, pad: pad}
+	return executor.NewRunner(loop, cfg)
 }

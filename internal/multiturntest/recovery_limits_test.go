@@ -8,6 +8,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -59,8 +60,10 @@ func TestSavedLimitsBlockRecoveryBeforeTaskReplacement(t *testing.T) {
 			})
 			codecs := gent.NewCodecRegistry()
 			recorder := &memoryRecorder{codecs: codecs}
-			first := executor.NewRunner(react.NewAgent(firstModel), &gent.Config{
-				Codecs: codecs, Recorder: recorder, ToolChain: chain})
+			first := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: tt.Runtime(firstModel),
+					Codecs:  codecs, Recorder: recorder, ToolChain: chain})
 			execCtx, err := first.NewExecutionContext(ctx, test.name)
 			if !assert.NoError(t, err) {
 				return
@@ -76,8 +79,10 @@ func TestSavedLimitsBlockRecoveryBeforeTaskReplacement(t *testing.T) {
 			rule := gent.Limit{Type: gent.LimitExactKey, Key: gent.SCToolCalls,
 				MaxValue: 0, Scope: test.input.scope}
 			model := tt.NewMockModel().AddResponse("Done", 0, 0)
-			next := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				Codecs: codecs, Recorder: recorder, ToolChain: chain, Limits: []gent.Limit{rule}})
+			next := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: tt.Runtime(model),
+					Codecs:  codecs, Recorder: recorder, ToolChain: chain, Limits: []gent.Limit{rule}})
 			loaded, err := codecs.UnmarshalRunState(recorder.states[len(recorder.states)-1])
 			if !assert.NoError(t, err) || !assert.Equal(t, gent.RunStateReady, loaded.Status) {
 				return

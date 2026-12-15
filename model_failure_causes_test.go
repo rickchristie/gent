@@ -12,6 +12,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -75,10 +76,11 @@ func TestManagedStreamKeepsProviderAndValidationFailures(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			model := &partialFailureModel{MockModel: tt.NewMockModel(),
 				response: test.input.response, chunks: test.input.chunks, failure: test.input.failure}
-			loop := react.NewAgent(model)
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			recorder := &chainFailureRecorder{checkpointStore: newCheckpointStore()}
 			var callId string
 			runner := executor.NewRunner(loop, &gent.Config{
+				Runtime:  tt.Runtime(model),
 				Recorder: recorder, Codecs: recorder.codecs,
 				Hooks: &gent.Hooks{BeforeModelCall: func(_ context.Context,
 					event *gent.BeforeModelCallEvent,
@@ -124,8 +126,11 @@ func TestManagedStreamKeepsProviderAndValidationFailures(t *testing.T) {
 				phases: []gent.ExecutionPhase{gent.PhaseInitial, gent.PhaseIterationReady}},
 				outcome{value, result, errors.Is(err, failure), err.Error(), recorder.phases})
 			assertChainFailureRecovery(t, recorder, func() *executor.Runner[string] {
-				return executor.NewRunner(react.NewAgent(tt.NewMockModel().
-					AddResponse("Recovered", 0, 0)), &gent.Config{Codecs: recorder.codecs})
+				return executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{
+						Runtime: tt.Runtime(tt.NewMockModel().
+							AddResponse("Recovered", 0, 0)),
+						Codecs: recorder.codecs})
 			})
 		})
 	}

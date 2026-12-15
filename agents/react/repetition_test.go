@@ -8,6 +8,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	agentutil "github.com/rickchristie/gent/agents"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,9 +74,11 @@ func TestAgent_ResponseGuardRecovery(t *testing.T) {
 					calls++
 					return capturedToolResponse("tool result", nil)
 				}).Description("Read a result").ParameterSchema(nil).MustBuild())
-			loop := NewAgent(model).WithRepetitionConfig(cfg).WithMaxResponseChars(test.input.max)
+			loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).
+				WithRepetitionConfig(cfg).WithMaxResponseChars(test.input.max)
 			recorder := &testRecorder{}
 			runner, execCtx := newTestExecution(t, loop, &gent.Config{
+				Runtime:   tt.Runtime(model),
 				ToolChain: chain, Recorder: recorder,
 			})
 			value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("test task")))
@@ -104,8 +108,10 @@ func TestAgent_RepetitionDetection_TerminateImmediately(t *testing.T) {
 	cfg.BlockSize = 50
 	cfg.Action = agentutil.RepetitionTerminate
 	model := newMockModel(nativeTestResponse(answerChoice(strings.Repeat("x", cfg.BlockSize*5))))
-	loop := NewAgent(model).WithRepetitionConfig(cfg)
-	runner, execCtx := newTestExecution(t, loop, &gent.Config{})
+	loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithRepetitionConfig(cfg)
+	runner, execCtx := newTestExecution(t, loop, &gent.Config{
+		Runtime: tt.Runtime(model),
+	})
 	value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("test")))
 	require.ErrorIs(t, err, agentutil.ErrRepetitionDetected)
 	assert.EqualError(t, err, fmt.Sprintf(

@@ -9,6 +9,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/rickchristie/gent/trace"
 	"github.com/stretchr/testify/assert"
@@ -41,7 +42,8 @@ func TestOrderWorker(t *testing.T) {
 func TestHooksAndStatistics(t *testing.T) {
 	model := &scriptModel{Answer: "Ready."}
 	config := &gent.Config{Hooks: requestHooks()}
-	runText(t, executor.NewRunner(react.NewAgent(model), config))
+	config.Runtime = gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model})
+	runText(t, executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), config))
 	assert.Equal(t, []*gent.ModelMessage{
 		gent.TextParts(gent.ChatMessageTypeHuman, "Run the example."),
 		gent.TextParts(gent.ChatMessageTypeHuman, "Use metric units."),
@@ -70,7 +72,10 @@ func TestHooksAndStatistics(t *testing.T) {
 		return nil
 	})
 	for _, config := range configuration() {
-		runText(t, executor.NewRunner(react.NewAgent(&FixedModel{Text: "Ready."}), config))
+		config.Runtime = gent.NewRuntime(gent.ModelRegistry{
+			gent.DefaultModelId: &FixedModel{Text: "Ready."},
+		})
+		runText(t, executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), config))
 	}
 }
 
@@ -81,7 +86,8 @@ func TestObservationExamples(t *testing.T) {
 	config := subscriberConfig(live, accepted)
 	model := &FixedModel{Text: "Ready."}
 	// docs:start subscriber-runner
-	loop := react.NewAgent(model)
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+	config.Runtime = gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model})
 	runner := executor.NewRunner(loop, config)
 	// The configured handlers receive events from NewTurn and Continue.
 	// docs:end subscriber-runner
@@ -153,9 +159,11 @@ func TestControlExamples(t *testing.T) {
 }
 
 func TestCompactionConfiguration(t *testing.T) {
-	config := compactConfig(&FixedModel{Text: "Summary."})
-	runText(t, executor.NewRunner(react.NewAgent(&FixedModel{Text: "Ready."}), config))
-	runText(t, executor.NewRunner(react.NewAgent(&FixedModel{Text: "Ready."}), windowConfig()))
+	model := &FixedModel{Text: "Ready."}
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+	runText(t, executor.NewRunner(loop, compactConfig(model, &FixedModel{Text: "Summary."})))
+	window := windowConfig(model)
+	runText(t, executor.NewRunner(loop, window))
 	runCheck(t, &gent.Config{}, func(execCtx *gent.ExecutionContext) error {
 		trigger := &LengthTrigger{Maximum: 100}
 		compact, err := trigger.ShouldCompact(execCtx)

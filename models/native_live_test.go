@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/integrationtest/liveclient"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -185,7 +186,7 @@ The program and its tool calls are complete. Do not run them again.`)}}, nil
 					}
 					return &gent.OutputValidationResult{Accepted: true}, nil
 				})
-			agent := react.NewWithOutput(model, out).WithCallOptions(gent.WithMaxTokens(3000))
+			agent := react.NewLoop(gent.DefaultModelId, out).WithCallOptions(gent.WithMaxTokens(3000))
 			// Search, program execution, and the final answer need separate remote calls.
 			// Use the same whole-turn deadline as the other multi-turn provider checks.
 			worker, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -204,9 +205,11 @@ The program and its tool calls are complete. Do not run them again.`)}}, nil
 					return nil
 				}}
 			}
-			runner, execCtx := newModelExecution(t, worker, agent, &gent.Config{ToolChain: program,
-				Hooks:  hooks,
-				Limits: []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations, MaxValue: 6}}})
+			runner, execCtx := newModelExecution(t, worker, agent, &gent.Config{
+				Runtime:   tt.Runtime(model),
+				ToolChain: program,
+				Hooks:     hooks,
+				Limits:    []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations, MaxValue: 6}}})
 			t.Cleanup(func() {
 				if !t.Failed() {
 					return

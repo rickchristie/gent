@@ -56,7 +56,10 @@ func TestCloneKeepsLiveAndDetachedFormsOfOneBatch(t *testing.T) {
 	var live *gent.SaveBatch
 	save := &memoryRecorder{codecs: codecs, afterSave: func(batch *gent.SaveBatch) { live = batch }}
 	model := tt.NewMockModel().AddResponse("Reviewed.", 10, 2)
-	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{Codecs: codecs, Recorder: save})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{
+			Runtime: tt.Runtime(model),
+			Codecs:  codecs, Recorder: save})
 	execCtx, err := runner.NewExecutionContext(context.Background(), t.Name())
 	require.NoError(t, err)
 	defer execCtx.Release()
@@ -115,8 +118,10 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 				applyFixtureBatch(t, codecs, batch, state.Apply, gent.ApplyApplied)
 				applyFixtureBatch(t, codecs, batch, view.Apply, gent.ApplyApplied)
 			}
-			runner := executor.NewRunner(react.NewWithOutput(tt.NewMockModel(), output.NewImageOutput()),
-				&gent.Config{AttachmentStore: files, Codecs: codecs})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewImageOutput()),
+				&gent.Config{
+					Runtime:         tt.Runtime(tt.NewMockModel()),
+					AttachmentStore: files, Codecs: codecs})
 			loaded, err := runner.Restore(ctx, state)
 			require.NoError(t, err)
 			require.Equal(t, gent.RestoreReady, loaded.Status, loaded.Detail)
@@ -185,8 +190,10 @@ func TestFixedRunReceiptsAndContinuation(t *testing.T) {
 					assert.Equal(t, latest, state)
 					recorder := &memoryRecorder{codecs: codecs}
 					model := tt.NewMockModel().AddResponse("New answer.", 3, 2)
-					runner := executor.NewRunner(react.NewAgent(model),
-						&gent.Config{Codecs: codecs, Recorder: recorder})
+					runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+						&gent.Config{
+							Runtime: tt.Runtime(model),
+							Codecs:  codecs, Recorder: recorder})
 					handle, err := runner.Restore(context.Background(), state)
 					require.NoError(t, err)
 					require.Equal(t, gent.RestoreReady, handle.Status, handle.Detail)

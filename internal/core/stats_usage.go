@@ -9,6 +9,16 @@ type ModelUsage struct {
 	OutputTokens      int
 }
 
+// TokenUsage holds the counts for one pair. InputTokens includes CachedInputTokens.
+type TokenUsage struct {
+	InputTokens       int `json:"inputTokens"`
+	CachedInputTokens int `json:"cachedInputTokens"`
+	OutputTokens      int `json:"outputTokens"`
+}
+
+// ModelUsagesByProvider uses the provider and model names as JSON object keys.
+type ModelUsagesByProvider map[string]map[string]TokenUsage
+
 // ModelUsages reads all run totals from the same counters that enforce model limits.
 func ModelUsages(stats StatsReader) []ModelUsage {
 	return readUsage(stats, func(s StatsReader) []ModelUsage {
@@ -27,6 +37,20 @@ func TurnModelUsages(stats StatsReader) []ModelUsage {
 func UsageFor(stats StatsReader, provider, model string) ModelUsage {
 	return readUsage(stats, func(s StatsReader) ModelUsage {
 		return modelUsage(s.GetCounter, provider, model)
+	})
+}
+
+// UsageByProvider groups the cumulative counters for independent storage.
+func UsageByProvider(stats StatsReader) ModelUsagesByProvider {
+	return readUsage(stats, func(s StatsReader) ModelUsagesByProvider {
+		return usageByProvider(s.Models(), s.GetCounter)
+	})
+}
+
+// TurnUsageByProvider reads the same pairs against the current turn's saved baseline.
+func TurnUsageByProvider(stats StatsReader) ModelUsagesByProvider {
+	return readUsage(stats, func(s StatsReader) ModelUsagesByProvider {
+		return usageByProvider(s.Models(), s.GetTurnCounter)
 	})
 }
 
@@ -54,10 +78,34 @@ func modelUsages(models []StatModel, get func(StatKey) int) []ModelUsage {
 }
 
 func modelUsage(get func(StatKey) int, provider, model string) ModelUsage {
-	suffix := modelSuffix(provider, model)
+	tokens := tokenUsage(get, provider, model)
 	return ModelUsage{
 		Provider:          provider,
 		Model:             model,
+		InputTokens:       tokens.InputTokens,
+		CachedInputTokens: tokens.CachedInputTokens,
+		OutputTokens:      tokens.OutputTokens,
+	}
+}
+
+// Build the caller's maps directly. A recorder can request this on every batch, including
+// the first one before any calls, when the JSON document must be {}.
+func usageByProvider(models []StatModel, get func(StatKey) int) ModelUsagesByProvider {
+	usage := make(ModelUsagesByProvider)
+	for _, model := range models {
+		byModel := usage[model.Provider]
+		if byModel == nil {
+			byModel = make(map[string]TokenUsage)
+			usage[model.Provider] = byModel
+		}
+		byModel[model.Name] = tokenUsage(get, model.Provider, model.Name)
+	}
+	return usage
+}
+
+func tokenUsage(get func(StatKey) int, provider, model string) TokenUsage {
+	suffix := modelSuffix(provider, model)
+	return TokenUsage{
 		InputTokens:       get(modelInput + suffix),
 		CachedInputTokens: get(modelCachedInput + suffix),
 		OutputTokens:      get(modelOutput + suffix),

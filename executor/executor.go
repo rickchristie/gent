@@ -12,21 +12,13 @@ import (
 // savepoints, and attempt cleanup. Configure the Loop and Config before use; their services must
 // support concurrent use when one Runner serves separate conversations.
 type Runner[T any] struct {
-	worker core.Worker[T]
+	worker *core.Runner[T]
 }
 
 // NewRunner binds the Loop and read-only configuration. NewExecutionContext or Restore validates
 // and resolves configuration before execution. Zero Config fields select documented defaults.
 func NewRunner[T any](loop gent.Loop[T], config *gent.Config) *Runner[T] {
-	worker := core.NewRunner(loop, config)
-	// Only internal loops can name the worker type. A scripted loop observes calls here
-	// so application code can take the same concrete Runner in production and in tests.
-	if observer, ok := loop.(interface {
-		ObserveRunner(*core.Runner[T]) core.Worker[T]
-	}); ok {
-		return &Runner[T]{worker: observer.ObserveRunner(worker)}
-	}
-	return &Runner[T]{worker: worker}
+	return &Runner[T]{worker: core.NewRunner(loop, config)}
 }
 
 // Run creates a new conversation, calls NewTurn once and releases the context before returning.

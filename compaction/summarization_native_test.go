@@ -11,6 +11,7 @@ import (
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -135,15 +136,15 @@ record 8
 				var originals []*gent.HistoryEntry
 				codecs := gent.NewCodecRegistry()
 				recorder := &nativeSummaryRecorder{codecs: codecs}
-				loop := &nativeSummaryLoop{Agent: react.NewAgent(model)}
+				summary := tt.NewMockModel().AddResponse("Read records 7 and 8.", 0, 0)
+				loop := &nativeSummaryLoop{Agent: react.NewLoop(gent.DefaultModelId, output.NewTextOutput())}
 				loop.check = func(execCtx *gent.ExecutionContext, result *gent.AgentLoopResult) {
 					assert.Equal(t, &gent.AgentLoopResult{Action: gent.LAContinue}, result)
 					original, err := execCtx.Scratchpad()
 					if !assert.NoError(t, err) {
 						return
 					}
-					summary := tt.NewMockModel().AddResponse("Read records 7 and 8.", 0, 0)
-					strategy := compaction.NewSummarization(summary, format.NewXML()).WithPrompt(`%s
+					strategy := compaction.NewSummarization("summary", format.NewXML()).WithPrompt(`%s
 %s`)
 					selection, err := execCtx.CompactionInput()
 					if !assert.NoError(t, err) {
@@ -169,6 +170,7 @@ Read records 7 and 8.
 					originals = original
 				}
 				runner := executor.NewRunner(loop, &gent.Config{
+					Runtime:   gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model, "summary": summary}),
 					ToolChain: chain, Codecs: codecs, Recorder: recorder,
 				})
 				execCtx, err := runner.NewExecutionContext(context.Background(), t.Name())
@@ -191,7 +193,8 @@ Read records 7 and 8.
 }
 
 func TestSummarization_TextAndMedia(t *testing.T) {
-	execCtx := tt.NewContext(t, &gent.Config{})
+	model := tt.NewMockModel().AddResponse("Two records.", 0, 0)
+	execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
 	assert.NoError(t, execCtx.AppendRecord(&gent.HistoryEntry{Messages: []*gent.MessageContent{
 		{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
 			gent.TextContent{Text: "Read the image."},
@@ -201,8 +204,7 @@ func TestSummarization_TextAndMedia(t *testing.T) {
 			gent.TextContent{Text: "The image has two records."},
 		}},
 	}}, true))
-	model := tt.NewMockModel().AddResponse("Two records.", 0, 0)
-	strategy := compaction.NewSummarization(model, format.NewXML()).WithPrompt(`%s
+	strategy := compaction.NewSummarization(gent.DefaultModelId, format.NewXML()).WithPrompt(`%s
 %s`)
 	selection, err := execCtx.CompactionInput()
 	if !assert.NoError(t, err) {

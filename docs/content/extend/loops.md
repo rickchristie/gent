@@ -28,9 +28,10 @@ accepted entries in place. Active selection is different from the complete archi
 
 ## Use managed operations
 
-Call `execCtx.GenerateContentStream` for model work. Supply a stable ModelCall identity when order
-alone is not enough, such as concurrent calls. PrepareCalls proposes a tool plan; ExecuteNext runs
-its managed next step. Direct Tool.Call or unrelated external writes bypass this recovery contract.
+Call `execCtx.GenerateModelStream` for model work. The role selects a model. `ModelCall.Id`
+identifies one logical operation. Supply stable, distinct IDs for concurrent operations or
+when order can change on recovery. Tool planning uses `PrepareCalls`. Use `ExecuteNext` for
+each managed step. Direct `Tool.Call` or unrelated external writes bypass this contract.
 
 After restore, custom Next starts at its entry point on restored LoopData. The author owns safe
 repeated local work and identities for new operations. Gent reuses accepted managed results and
@@ -39,7 +40,8 @@ enum. Managed subagent loops are not available in this version.
 
 ## Call a model
 
-Within Next, `messages` is your selected request input, including the effective system prefix:
+Bind `"reviewer"` in [the Runtime](/agent/models/#give-the-model-to-the-runner). Within
+`Next`, `messages` includes the effective system prefix.
 
 {{example:loop-model}}
 

@@ -25,8 +25,8 @@ func NewCodecRegistry(options ...CodecOption) *CodecRegistry {
 	return core.NewCodecRegistry(options...)
 }
 
-// CodecProvider supplies bindings needed to read and write saved runs. A loop, a tool chain
-// and a ToolSpec can contribute to the same registry without starting an execution.
+// CodecProvider supplies bindings needed to read and write saved runs. A loop, a tool chain,
+// a tool catalog and a ToolSpec can contribute to the same registry without starting a run.
 type CodecProvider interface {
 	RegisterCodecs(*CodecRegistry) error
 }

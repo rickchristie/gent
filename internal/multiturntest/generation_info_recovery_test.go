@@ -9,6 +9,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -52,9 +53,11 @@ func TestGenerationInfoArchiveAndRecovery(t *testing.T) {
 			})
 			codecs := gent.NewCodecRegistry()
 			recorder := &memoryRecorder{codecs: codecs}
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				Codecs: codecs, Recorder: recorder,
-			})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: tt.Runtime(model),
+					Codecs:  codecs, Recorder: recorder,
+				})
 			execCtx, err := runner.NewExecutionContext(context.Background(), "generation metadata")
 			if !assert.Equal(t, test.expected.err, err) {
 				return

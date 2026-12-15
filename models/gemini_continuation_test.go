@@ -8,6 +8,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -62,9 +63,10 @@ func TestGeminiTokenContinuationRespectsTokenCeiling(t *testing.T) {
 					assert.Equal(t, test.expected.value, value)
 					return &gent.OutputValidationResult{Accepted: true}, nil
 				})
-				agent := react.NewWithOutput(fixtureModel(provider, client), out).
+				agent := react.NewLoop(gent.DefaultModelId, out).
 					WithCallOptions(gent.WithMaxTokens(test.input.maxTokens))
-				runner, execCtx := newModelExecution(t, context.Background(), agent, nil)
+				runner, execCtx := newModelExecution(t, context.Background(), agent,
+					&gent.Config{Runtime: tt.Runtime(fixtureModel(provider, client))})
 				value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read.")))
 				if !assert.NoError(t, err) {
 					return

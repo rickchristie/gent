@@ -1,7 +1,5 @@
 package models
 
-import genttest "github.com/rickchristie/gent/internal/tt"
-
 import (
 	"context"
 	"io"
@@ -11,6 +9,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -39,7 +39,7 @@ func TestResponsesAgentMessagePhases(t *testing.T) {
 		Result: []gent.ContentPart{
 			gent.TextContent{Text: "Done."},
 		},
-		Value: genttest.Value(gent.ContentText([]gent.ContentPart{
+		Value: tt.Value(gent.ContentText([]gent.ContentPart{
 			gent.TextContent{Text: "Done."},
 		}))}
 	tools := &gent.AgentLoopResult{Action: gent.LAContinue}
@@ -75,7 +75,7 @@ func TestResponsesAgentMessagePhases(t *testing.T) {
 					})},
 				})
 				calls := 0
-				agent := react.NewAgent(model)
+				agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 				chain := toolchain.New().RegisterTool(gent.DefineTool("lookup",
 					func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
 						calls++
@@ -86,6 +86,7 @@ func TestResponsesAgentMessagePhases(t *testing.T) {
 					context.Background(),
 					agent,
 					&gent.Config{
+						Runtime:   tt.Runtime(model),
 						ToolChain: chain,
 					},
 				)

@@ -8,6 +8,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/format"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -65,9 +66,13 @@ func TestHistoryCompaction_PreservesBothSummariesAndResumes(t *testing.T) {
 				},
 			).MustBuild(),
 		)
-		return react.NewAgent(model), &gent.Config{ToolChain: chain,
+		return react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+			Runtime: gent.NewRuntime(gent.ModelRegistry{
+				gent.DefaultModelId: model, "summary": summary,
+			}),
+			ToolChain:          chain,
 			CompactionTrigger:  compaction.NewStatThresholdTrigger().OnCounter(gent.SCIterations, 1),
-			CompactionStrategy: compaction.NewSummarization(summary, format.NewXML()).WithKeepRecent(0)}
+			CompactionStrategy: compaction.NewSummarization("summary", format.NewXML()).WithKeepRecent(0)}
 	}
 	agent, config := newAgent(model, summaries)
 	config.Codecs, config.Recorder = store.codecs, store

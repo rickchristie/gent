@@ -31,7 +31,7 @@ func (recorder *BatchRecorder) Save(ctx context.Context, batch *gent.SaveBatch,
 	if err != nil {
 		return err
 	}
-	// Commit always stores the complete batch. A RunStateSnapshot can share that transaction.
+	// Commit stores the complete batch with any outcome and RunStateSnapshot.
 	// The store checks the writer, previous position, and exact retry receipt before acceptance.
 	return recorder.Store.Commit(ctx, batch, save)
 }
@@ -50,6 +50,9 @@ type StoredRun struct {
 	Snapshot *gent.StoredSnapshot
 	Head     int
 	Receipts map[string][]byte
+
+	Outcome            *gent.StoredOutcome
+	OutcomeEventNumber int
 }
 
 func NewMemoryStore() *MemoryStore { return &MemoryStore{runs: map[string]*StoredRun{}} }
@@ -84,6 +87,12 @@ func (store *MemoryStore) Commit(ctx context.Context, batch *gent.SaveBatch,
 	if save.Snapshot != nil {
 		run.Snapshot = save.Snapshot
 	}
+	// docs:start recorder-outcome
+	if save.Outcome != nil {
+		run.Outcome = save.Outcome
+		run.OutcomeEventNumber = run.Head
+	}
+	// docs:end recorder-outcome
 	return nil
 }
 
@@ -93,7 +102,8 @@ func (store *MemoryStore) Read(runId string) StoredRun {
 	defer store.mu.Unlock()
 	run := store.runs[runId]
 	return StoredRun{Batches: append([]gent.StoredBatch(nil), run.Batches...),
-		Snapshot: run.Snapshot, Head: run.Head}
+		Snapshot: run.Snapshot, Head: run.Head,
+		Outcome: run.Outcome, OutcomeEventNumber: run.OutcomeEventNumber}
 }
 
 // read implements the same range query as the SQL example on a stable in-memory index.

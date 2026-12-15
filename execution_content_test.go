@@ -179,7 +179,8 @@ func TestExecutionContent_FailuresKeepOnlyPreviews(t *testing.T) {
 				if test.input.tokenLimit {
 					config.Limits = []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCOutputTokens, MaxValue: 3}}
 				}
-				runner, execCtx := newTestExecution(t, owner, react.NewWithOutput(model, out), config)
+				runner, execCtx := newTestExecution(t, owner,
+					react.NewLoop(gent.DefaultModelId, out), tt.BindModel(config, model))
 				value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Get the status.")))
 				assert.Equal(t, contentAnswer{}, value)
 				if test.expected.operationError {
@@ -206,15 +207,17 @@ func TestExecutionContent_FailuresKeepOnlyPreviews(t *testing.T) {
 }
 
 func TestContentIdentity_NewRequestsDoNotReusePreviewIDs(t *testing.T) {
-	first, second := tt.NewContext(t, &gent.Config{}), tt.NewContext(t, &gent.Config{})
+
 	model := &contentModel{replies: []contentReply{
 		{choice: recoveryAnswerChoice("Partial."), deltas: []string{"Partial."}, err: context.Canceled},
 		{choice: recoveryAnswerChoice("Retry."), deltas: []string{"Retry."}},
 		{choice: recoveryAnswerChoice("Other run."), deltas: []string{"Other run."}},
 	}}
+	cfg := &gent.Config{Runtime: tt.Runtime(model)}
+	first, second := tt.NewContext(t, cfg), tt.NewContext(t, cfg)
 	seen := map[string]bool{}
 	for index, owner := range []*gent.ExecutionContext{first, first, second} {
-		stream, err := owner.GenerateContentStream(model, gent.ModelCall{Id: "answer"},
+		stream, err := owner.GenerateModelStream(gent.DefaultModelId, gent.ModelCall{Id: "answer"},
 			gent.NewModelCallRequest(nil))
 		if !assert.NoError(t, err) {
 			return
@@ -255,8 +258,11 @@ func TestExecutionContent_ProviderContinuationIsNotFinal(t *testing.T) {
 		{choice: recoveryAnswerChoice("Done."), deltas: []string{"Done."}},
 	}}
 	observer := &contentObserver{}
-	runner, execCtx := newTestExecution(t, context.Background(), react.NewAgent(model),
-		&gent.Config{Subscribers: []*gent.SubscriberRegistration{{Subscriber: observer}}})
+	runner, execCtx := newTestExecution(t, context.Background(),
+		react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{
+			Runtime:     tt.Runtime(model),
+			Subscribers: []*gent.SubscriberRegistration{{Subscriber: observer}}})
 	_, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Finish the work.")))
 	if !assert.NoError(t, err) {
 		return
@@ -523,8 +529,11 @@ func TestExecutionContent_AcceptSaveAndRestore(t *testing.T) {
 						},
 					).ParameterSchema(nil).MustBuild(),
 				)
-				runner, execCtx := newTestExecution(t, context.Background(), react.NewWithOutput(model, out),
-					&gent.Config{Codecs: store.codecs, Recorder: store, ToolChain: chain,
+				runner, execCtx := newTestExecution(t, context.Background(),
+					react.NewLoop(gent.DefaultModelId, out),
+					&gent.Config{
+						Runtime: tt.Runtime(model),
+						Codecs:  store.codecs, Recorder: store, ToolChain: chain,
 						Subscribers: []*gent.SubscriberRegistration{
 							{Subscriber: observer, Delivery: gent.SubscriberLive}, {Subscriber: seq}}})
 				type outcome struct {
@@ -583,8 +592,10 @@ func TestExecutionContent_AcceptSaveAndRestore(t *testing.T) {
 				}
 				// A lost acknowledgment still has a completed saved turn. A rejected save does not.
 				store.err = nil
-				freshRunner, fresh := restoreTestExecution(t, react.NewWithOutput(freshModel, out),
-					&gent.Config{Codecs: store.codecs, Recorder: store, ToolChain: chain}, store.runStateSnapshot)
+				freshRunner, fresh := restoreTestExecution(t, react.NewLoop(gent.DefaultModelId, out),
+					&gent.Config{
+						Runtime: tt.Runtime(freshModel),
+						Codecs:  store.codecs, Recorder: store, ToolChain: chain}, store.runStateSnapshot)
 				value, result, err := freshRunner.GetLastTurnResult(fresh)
 				if test.expected.resumedCalls > 0 {
 					value, result, err = freshRunner.Continue(fresh)

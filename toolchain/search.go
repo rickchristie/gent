@@ -59,7 +59,10 @@ const (
 //
 // # Usage with Agent
 //
-//	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{ToolChain: tc})
+//	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+//	runner := executor.NewRunner(loop, &gent.Config{
+//		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+//		ToolChain: tc})
 type SearchChain struct {
 	mu sync.RWMutex
 
@@ -190,19 +193,12 @@ func (c *SearchChain) RegisterTool(tool any) gent.ToolChain {
 		))
 	}
 
+	compiled := meta.inputSchema()
 	c.tools = append(c.tools, tool)
 	c.toolMap[meta.Name()] = tool
 	c.indexableTools = append(c.indexableTools, indexable)
-
-	// Compile schema for validation
-	if rawSchema := meta.Schema(); rawSchema != nil {
-		compiled, err := schema.Compile(rawSchema)
-		if err != nil {
-			panic(fmt.Errorf("register tool %q schema: %w", meta.Name(), err))
-		}
-		if compiled != nil {
-			c.schemaMap[meta.Name()] = compiled
-		}
+	if compiled != nil {
+		c.schemaMap[meta.Name()] = compiled
 	}
 
 	return c

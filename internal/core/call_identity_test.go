@@ -30,7 +30,7 @@ func TestRestoredCallSequenceExhaustion(t *testing.T) {
 	cases := []testCase{
 		{name: "managed model", input: input{kind: "model",
 			call: func(execCtx *ExecutionContext, model *requestOwnershipModel) (string, error) {
-				stream, err := execCtx.GenerateContentStream(model, ModelCall{},
+				stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{},
 					NewModelCallRequest([]*ModelMessage{TextParts(ChatMessageTypeHuman, "Work")}))
 				assert.Nil(t, stream)
 				return "", err
@@ -76,7 +76,8 @@ func TestRestoredCallSequenceExhaustion(t *testing.T) {
 				id, operationError = test.input.call(execCtx, model)
 				return nil, operationError
 			}}
-			runner := NewRunner[string](loop, &Config{Codecs: codecs, Recorder: recorder})
+			runner := NewRunner[string](loop, &Config{Runtime: modelRuntime(model),
+				Codecs: codecs, Recorder: recorder})
 			restored, err := runner.Restore(context.Background(), state)
 			if !assert.NoError(t, err) || !assert.Equal(t, RestoreReady, restored.Status) {
 				return

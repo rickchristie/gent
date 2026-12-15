@@ -1,6 +1,7 @@
 package gent_test
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -182,6 +183,92 @@ func TestModelUsageLookup(t *testing.T) {
 	assert.Equal(t, []gent.ModelUsage{row}, gent.TurnModelUsages(reader))
 }
 
+func TestUsageByProviderJSON(t *testing.T) {
+	type input struct{ calls []gent.ModelUsage }
+	type expected struct {
+		usage    gent.ModelUsagesByProvider
+		document string
+		err      error
+	}
+	type testCase struct {
+		name string
+		in   input
+		want expected
+	}
+	for _, tc := range []testCase{
+		{"before first call", input{}, expected{gent.ModelUsagesByProvider{}, "{}", nil}},
+		{"names and counts", input{[]gent.ModelUsage{
+			{Provider: "", Model: "", InputTokens: 2},
+			{Provider: "a", Model: "", InputTokens: 9007199254740993},
+			{Provider: "a", Model: "b/c", InputTokens: 7, CachedInputTokens: 3, OutputTokens: 1},
+			{Provider: "a", Model: "b/c", InputTokens: 5, CachedInputTokens: 2, OutputTokens: 2},
+			{Provider: "a/b", Model: "c", OutputTokens: 4},
+		}}, expected{gent.ModelUsagesByProvider{
+			"": {"": {InputTokens: 2}},
+			"a": {
+				"":    {InputTokens: 9007199254740993},
+				"b/c": {InputTokens: 12, CachedInputTokens: 5, OutputTokens: 3},
+			},
+			"a/b": {"c": {OutputTokens: 4}},
+		}, `{
+  "": {
+    "": {
+      "inputTokens": 2,
+      "cachedInputTokens": 0,
+      "outputTokens": 0
+    }
+  },
+  "a": {
+    "": {
+      "inputTokens": 9007199254740993,
+      "cachedInputTokens": 0,
+      "outputTokens": 0
+    },
+    "b/c": {
+      "inputTokens": 12,
+      "cachedInputTokens": 5,
+      "outputTokens": 3
+    }
+  },
+  "a/b": {
+    "c": {
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 4
+    }
+  }
+}`, nil}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stats := gent.NewExecutionStats()
+			for _, call := range tc.in.calls {
+				p, m := call.Provider, call.Model
+				stats.IncrCounter(gent.InputTokensFor(p, m), call.InputTokens)
+				stats.IncrCounter(gent.CachedInputTokensFor(p, m), call.CachedInputTokens)
+				stats.IncrCounter(gent.OutputTokensFor(p, m), call.OutputTokens)
+			}
+			// Use an application reader so both helpers also exercise the public interface.
+			reader := &usageReader{StatsReader: stats}
+			run, turn := gent.UsageByProvider(reader), gent.TurnUsageByProvider(reader)
+			stats.IncrCounter(gent.InputTokensFor("a", "b/c"), 1)
+			for _, usage := range []gent.ModelUsagesByProvider{run, turn} {
+				assert.Equal(t, tc.want.usage, usage)
+				data, err := json.MarshalIndent(usage, "", "  ")
+				assert.ErrorIs(t, err, tc.want.err)
+				assert.Equal(t, tc.want.document, string(data))
+				var stored gent.ModelUsagesByProvider
+				assert.ErrorIs(t, json.Unmarshal(data, &stored), tc.want.err)
+				assert.Equal(t, tc.want.usage, stored)
+				assert.Equal(t, gent.TokenUsage{}, stored["missing"]["b/c"])
+				assert.Equal(t, gent.TokenUsage{}, stored["a"]["missing"])
+			}
+			clear(run["a"])
+			clear(run)
+			assert.Equal(t, tc.want.usage, turn)
+		})
+	}
+}
+
 // Reading a live measurement can race with a completion. All three fields must come from
 // the same side of that update. Each helper takes its own reading.
 func TestModelUsageDuringCompletion(t *testing.T) {
@@ -189,6 +276,11 @@ func TestModelUsageDuringCompletion(t *testing.T) {
 	row := func(count int) gent.ModelUsage {
 		return gent.ModelUsage{Provider: "local", Model: "policy", InputTokens: 9 * count,
 			CachedInputTokens: 4 * count, OutputTokens: 3 * count}
+	}
+	group := func(count int) gent.ModelUsagesByProvider {
+		return gent.ModelUsagesByProvider{"local": {"policy": {
+			InputTokens: 9 * count, CachedInputTokens: 4 * count, OutputTokens: 3 * count,
+		}}}
 	}
 	loop := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 		publish := func() {
@@ -199,6 +291,8 @@ func TestModelUsageDuringCompletion(t *testing.T) {
 		publish()
 		stats := execCtx.Stats()
 		first := gent.ModelUsages(stats)
+		original := gent.UsageByProvider(stats)
+		firstTurn := gent.TurnUsageByProvider(stats)
 		for i := 1; i < calls; i++ {
 			done := make(chan struct{})
 			go func() {
@@ -208,6 +302,8 @@ func TestModelUsageDuringCompletion(t *testing.T) {
 			run := gent.ModelUsages(stats)
 			turn := gent.TurnModelUsages(stats)
 			one := gent.UsageFor(stats, "local", "policy")
+			byProvider := gent.UsageByProvider(stats)
+			turnByProvider := gent.TurnUsageByProvider(stats)
 			<-done
 			before, after := []gent.ModelUsage{row(i)}, []gent.ModelUsage{row(i + 1)}
 			for _, got := range [][]gent.ModelUsage{run, turn, {one}} {
@@ -216,8 +312,17 @@ func TestModelUsageDuringCompletion(t *testing.T) {
 					before = after
 				}
 			}
+			for _, got := range []gent.ModelUsagesByProvider{byProvider, turnByProvider} {
+				if got["local"]["policy"].InputTokens == 9*i {
+					assert.Equal(t, group(i), got)
+				} else {
+					assert.Equal(t, group(i+1), got)
+				}
+			}
 		}
 		assert.Equal(t, []gent.ModelUsage{row(1)}, first)
+		assert.Equal(t, group(1), original)
+		assert.Equal(t, group(1), firstTurn)
 		return acceptRootOutput(execCtx, "Ready.")
 	})
 	runner, execCtx := newTestExecution(t, t.Context(), loop, &gent.Config{})

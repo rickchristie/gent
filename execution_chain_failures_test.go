@@ -11,6 +11,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -111,9 +112,11 @@ func TestReActPreservesToolChainFailures(t *testing.T) {
 			}
 			model := tt.NewMockModel().AddRawResponse(response).AddResponse("Done", 0, 0)
 			recorder := &chainFailureRecorder{checkpointStore: newCheckpointStore()}
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				ToolChain: chain, Recorder: recorder, Codecs: recorder.codecs,
-			})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime:   tt.Runtime(model),
+					ToolChain: chain, Recorder: recorder, Codecs: recorder.codecs,
+				})
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {
 				return
@@ -134,8 +137,10 @@ func TestReActPreservesToolChainFailures(t *testing.T) {
 			assertChainFailureRecovery(t, recorder, func() *executor.Runner[string] {
 				fixedModel := tt.NewMockModel().AddRawResponse(response).
 					AddResponse("Recovered", 0, 0)
-				return executor.NewRunner(react.NewAgent(fixedModel), &gent.Config{
-					Codecs: recorder.codecs, ToolChain: base})
+				return executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{
+						Runtime: tt.Runtime(fixedModel),
+						Codecs:  recorder.codecs, ToolChain: base})
 			})
 		})
 	}
@@ -232,9 +237,11 @@ tool.call({tool:"read",args:{}});`
 				}},
 			}).AddResponse("Done", 0, 0)
 			recorder := &chainFailureRecorder{checkpointStore: newCheckpointStore()}
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				ToolChain: chain, Recorder: recorder, Codecs: recorder.codecs, Hooks: hooks,
-			})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime:   tt.Runtime(model),
+					ToolChain: chain, Recorder: recorder, Codecs: recorder.codecs, Hooks: hooks,
+				})
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {
 				return
@@ -248,9 +255,12 @@ tool.call({tool:"read",args:{}});`
 			}
 			assert.Equal(t, test.input.successfulCalls, toolCalls)
 			assertChainFailureRecovery(t, recorder, func() *executor.Runner[string] {
-				return executor.NewRunner(react.NewAgent(tt.NewMockModel().
-					AddResponse("Recovered", 0, 0)), &gent.Config{Codecs: recorder.codecs,
-					ToolChain: toolchain.NewJsToolChainWrapper(base)})
+				return executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{
+						Runtime: tt.Runtime(tt.NewMockModel().
+							AddResponse("Recovered", 0, 0)),
+						Codecs:    recorder.codecs,
+						ToolChain: toolchain.NewJsToolChainWrapper(base)})
 			})
 			assert.Equal(t, test.input.successfulCalls, toolCalls,
 				"restoration must not repeat accepted script effects")

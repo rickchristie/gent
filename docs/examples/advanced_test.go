@@ -145,6 +145,7 @@ func TestAdvancedExamples(t *testing.T) {
 	seq.Close()
 	log := &EventLog{}
 	config := boundedConfig()
+	config.Runtime = gent.NewRuntime(gent.ModelRegistry{"reviewer": &FixedModel{Text: "Ready."}})
 	config.Subscribers = []*gent.SubscriberRegistration{{Subscriber: log}}
 	runCheck(t, config, func(execCtx *gent.ExecutionContext) error {
 		assert.Equal(t, "A required application condition is absent. Ask how to proceed.",
@@ -160,7 +161,7 @@ func TestAdvancedExamples(t *testing.T) {
 			names = append(names, definition.Function.Name)
 		}
 		assert.Equal(t, []string{"tool_registry_search", "execute_tool", "lookup_order"}, names)
-		response, err := managedModel(execCtx, &FixedModel{Text: "Ready."},
+		response, err := managedModel(execCtx,
 			[]*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeHuman, "Start.")})
 		if err != nil {
 			return err

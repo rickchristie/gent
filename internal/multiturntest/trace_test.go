@@ -35,9 +35,11 @@ func TestTraceSubscriberRetainsTurnAndContentAssociation(t *testing.T) {
 			defer seq.Close()
 			recorder := &memoryRecorder{codecs: codecs}
 			model := tt.NewMockModel().AddResponse("First.", 10, 2).AddResponse("Second.", 15, 3)
-			runner := executor.NewRunner(react.NewWithOutput(model, &transformedOutput{}), &gent.Config{
-				Codecs: codecs, Recorder: recorder, Subscribers: []*gent.SubscriberRegistration{{
-					Subscriber: seq, Delivery: test.input.delivery}}})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, &transformedOutput{}),
+				&gent.Config{
+					Runtime: tt.Runtime(model),
+					Codecs:  codecs, Recorder: recorder, Subscribers: []*gent.SubscriberRegistration{{
+						Subscriber: seq, Delivery: test.input.delivery}}})
 			execCtx, err := runner.NewExecutionContext(context.Background(), "trace conversation")
 			if !assert.NoError(t, err) {
 				return

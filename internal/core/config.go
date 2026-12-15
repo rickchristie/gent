@@ -12,6 +12,8 @@ import (
 // context, then treat it and its reachable values as read-only. Per-run progress belongs in
 // ExecutionContext and LoopData. Shared callbacks and services own their concurrency contracts.
 type Config struct {
+	// Runtime binds model roles for this execution. It is optional for model-free loops.
+	Runtime            *Runtime
 	ToolChain          ToolChain
 	Recorder           Recorder
 	AttachmentStore    AttachmentStore
@@ -59,6 +61,9 @@ func resolveConfig(input *Config) (*Config, error) {
 	// Resolve zero values in a separate envelope. The caller's configuration remains unchanged;
 	// configured services, slices, and callbacks are shared under the read-only contract.
 	config := *input
+	if observer := config.observer(); observer != nil && config.Recorder != nil {
+		config.Recorder = observer.Recorder(config.Recorder)
+	}
 	if (config.CompactionTrigger == nil) != (config.CompactionStrategy == nil) {
 		return nil, errors.New("gent: configure both CompactionTrigger and CompactionStrategy")
 	}

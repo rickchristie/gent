@@ -66,8 +66,9 @@ func TestNewTurnOutputInstructions(t *testing.T) {
 			model := tt.NewMockModel().AddResponse("First.", 5, 1).AddResponse("Second.", 7, 2)
 			out := &observedOutput{TextOutput: output.NewTextOutput(), text: test.input.text}
 			store := &memoryRecorder{codecs: gent.NewCodecRegistry()}
-			runner := executor.NewRunner(react.NewWithOutput(model, out), &gent.Config{
-				Codecs: store.codecs, Recorder: store, IncludeOutputInstructions: test.input.include,
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, out), &gent.Config{
+				Runtime: tt.Runtime(model),
+				Codecs:  store.codecs, Recorder: store, IncludeOutputInstructions: test.input.include,
 			})
 			execCtx, err := runner.NewExecutionContext(t.Context(), "instructions")
 			require.NoError(t, err)
@@ -123,7 +124,8 @@ func interruptGuidedTurn(t *testing.T, task *gent.Task, include bool) (string, *
 			cancel()
 		}
 	}
-	runner := executor.NewRunner(react.NewWithOutput(model, out), &gent.Config{
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, out), &gent.Config{
+		Runtime:                   tt.Runtime(model),
 		IncludeOutputInstructions: include, Recorder: save, Codecs: save.codecs,
 	})
 	value, result, err := runner.Run(ctx, "restart", task)
@@ -179,7 +181,8 @@ func TestRestoreOutputInstructions(t *testing.T) {
 					tail := &memoryRecorder{codecs: codecs}
 					model := tt.NewMockModel().AddResponse("First.", 5, 1).AddResponse("Next.", 7, 2)
 					out := &observedOutput{TextOutput: output.NewTextOutput(), text: test.input.nextDescription}
-					worker := executor.NewRunner(react.NewWithOutput(model, out), &gent.Config{
+					worker := executor.NewRunner(react.NewLoop(gent.DefaultModelId, out), &gent.Config{
+						Runtime:                   tt.Runtime(model),
 						IncludeOutputInstructions: test.input.after, Codecs: codecs, Recorder: tail,
 					})
 					restored, err := worker.Restore(t.Context(), state)
@@ -232,7 +235,8 @@ func TestInvalidOutputInstructionsPreserveUnfinishedTurn(t *testing.T) {
 	state := fixtureState(t, tail.codecs, save.states[len(save.states)-1])
 	model := tt.NewMockModel().AddResponse("First.", 5, 1)
 	out := &observedOutput{TextOutput: output.NewTextOutput(), text: "\xff"}
-	worker := executor.NewRunner(react.NewWithOutput(model, out), &gent.Config{
+	worker := executor.NewRunner(react.NewLoop(gent.DefaultModelId, out), &gent.Config{
+		Runtime:                   tt.Runtime(model),
 		IncludeOutputInstructions: true, Codecs: tail.codecs, Recorder: tail,
 	})
 	restored, err := worker.Restore(t.Context(), state)
@@ -268,10 +272,11 @@ func TestOutputInstructionsSurviveCompactionAndCorrection(t *testing.T) {
 	summary := tt.NewMockModel().WithName("summary").AddResponse("Score the order.", 5, 1).
 		AddResponse("Try a valid score.", 6, 1)
 	store := &memoryRecorder{codecs: gent.NewCodecRegistry()}
-	runner := executor.NewRunner(react.NewWithOutput(model, out), &gent.Config{
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, out), &gent.Config{
+		Runtime:  gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model, "summary": summary}),
 		Recorder: store, Codecs: store.codecs, IncludeOutputInstructions: true,
 		CompactionTrigger:  eachIterationCompaction{},
-		CompactionStrategy: compaction.NewSummarization(summary, format.NewXML()),
+		CompactionStrategy: compaction.NewSummarization("summary", format.NewXML()),
 		Limits:             gent.DefaultLimits(),
 	})
 	execCtx, err := runner.NewExecutionContext(t.Context(), "correction")

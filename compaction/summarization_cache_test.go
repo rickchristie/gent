@@ -11,6 +11,7 @@ import (
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -61,12 +62,14 @@ After
 			recorder := &nativeSummaryRecorder{codecs: codecs}
 			summary := tt.NewMockModel().AddResponse("Keep ABCDEFG.", 0, 0)
 			model := tt.NewMockModel().AddResponse("Done", 0, 0)
-			strategy := compaction.NewSummarization(summary, format.NewXML()).
+			strategy := compaction.NewSummarization("summary", format.NewXML()).
 				WithUserMessageRetention(&gent.UserMessageRetentionConfig{
 					MaxBytes: 1, TruncationMarker: "!"})
-			runner := executor.NewRunner(react.NewAgent(model), &gent.Config{
-				Codecs: codecs, Recorder: recorder, CompactionTrigger: alwaysCompact{},
-				CompactionStrategy: strategy})
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+				&gent.Config{
+					Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model, "summary": summary}),
+					Codecs:  codecs, Recorder: recorder, CompactionTrigger: alwaysCompact{},
+					CompactionStrategy: strategy})
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {
 				return

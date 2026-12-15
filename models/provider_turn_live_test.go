@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
@@ -135,10 +136,12 @@ func TestLiveProviderMultiTurn(t *testing.T) {
 						}
 						return &gent.OutputValidationResult{Accepted: true}, nil
 					})
-				loop := react.NewWithOutput(newLiveModel(t, test.input.provider, &settings), out).
+				loop := react.NewLoop(gent.DefaultModelId, out).
 					WithCallOptions(gent.WithMaxTokens(2048))
 				// Allow two planned rejections and up to two corrections before the final save.
-				return executor.NewRunner(loop, &gent.Config{Codecs: codecs, Recorder: store,
+				return executor.NewRunner(loop, &gent.Config{
+					Runtime: tt.Runtime(newLiveModel(t, test.input.provider, &settings)),
+					Codecs:  codecs, Recorder: store,
 					Limits: []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations, MaxValue: 6}}})
 			}
 			runner := build()

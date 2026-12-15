@@ -99,8 +99,8 @@ type ContextRuntime struct {
 // SaveBatch must be stored atomically. Adapters enforce PreviousEventSequenceNumber and accept
 // the same BatchId/digest only once. The application also checks its worker lease in that
 // transaction.
-// In Recorder.Save, CodecRegistry.PrepareSave returns the batch bytes, its receipt and any
-// selected RunStateSnapshot. It uses SaveBatch.ShouldCaptureRunStateSnapshot to select batches.
+// In Recorder.Save, CodecRegistry.PrepareSave returns the batch bytes, receipt, current outcome
+// if present, and any RunStateSnapshot selected by SaveBatch.ShouldCaptureRunStateSnapshot.
 // For a custom policy, use CodecRegistry.Marshal to preserve concrete content and metadata types.
 // Store Receipt with the bytes for ApplyStoredBatch. Use MarshalRunState for the captured state.
 type SaveBatch struct {
@@ -200,8 +200,8 @@ type Recorder interface {
 	// A lost acknowledgment can return an error after commit; it does not prove that nothing
 	// was stored. Keep socket delivery separate: its failure cannot undo a committed save.
 	// The batch and all reachable values are fixed and read-only. Persist them without mutation.
-	// Use CodecRegistry.PrepareSave to prepare the batch and an optional RunStateSnapshot
-	// together. The application still owns the atomic commit and duplicate checks.
+	// Use CodecRegistry.PrepareSave to prepare the batch, any outcome and an optional
+	// RunStateSnapshot. The application still owns the atomic commit and duplicate checks.
 	// captureRunStateSnapshot captures the candidate state through this exact batch, including
 	// its custom data and framework continuation. Call it only while Save is active; do not
 	// retain the callback or reenter acceptance. Capture is lazy and does not recapture live data.

@@ -40,16 +40,21 @@ type ContextRuntime = core.ContextRuntime
 // SaveBatch must be stored atomically. Adapters enforce PreviousEventSequenceNumber and accept
 // the same BatchId/digest only once. The application also checks its worker lease in that
 // transaction.
-// In Recorder.Save, CodecRegistry.PrepareSave returns the batch bytes, its receipt and any
-// selected RunStateSnapshot. It uses SaveBatch.ShouldCaptureRunStateSnapshot to select batches.
+// In Recorder.Save, CodecRegistry.PrepareSave returns the batch bytes, receipt, current outcome
+// if present, and any RunStateSnapshot selected by SaveBatch.ShouldCaptureRunStateSnapshot.
 // For a custom policy, use CodecRegistry.Marshal to preserve concrete content and metadata types.
 // Store Receipt with the bytes for ApplyStoredBatch. Use MarshalRunState for the captured state.
 type SaveBatch = core.SaveBatch
 
-// PreparedSave holds the bytes and index values for one storage transaction. A nil Snapshot
-// keeps the previous RunStateSnapshot. The application checks its writer lease, cursor and
-// duplicate receipts before committing the batch and any new snapshot together.
+// PreparedSave holds the bytes and index values for one storage transaction. Outcome is
+// present only when this batch saves a pause or completion. A nil Snapshot keeps the previous
+// RunStateSnapshot. Check the writer lease, cursor and duplicate receipts before committing.
 type PreparedSave = core.PreparedSave
+
+// StoredOutcome holds the current pause or completion and its index fields. Store Document
+// as supplied and use [CodecRegistry.OpenOutcome] to read it without replaying the run.
+// CompletedAt is the saved time of the pause or completion.
+type StoredOutcome = core.StoredOutcome
 
 // BatchReceipt identifies a complete batch and its inclusive event range in one run.
 // Save batch.Receipt() with the bytes to verify indexed columns during ApplyStoredBatch.

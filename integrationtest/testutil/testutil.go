@@ -21,6 +21,7 @@ import (
 	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/rickchristie/gent/internal/livepins"
 	"github.com/rickchristie/gent/models"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/search"
 	"github.com/rickchristie/gent/toolchain"
 )
@@ -282,10 +283,10 @@ func WrapToolChain(
 }
 
 // ConfigureCompaction sets up compaction on the shared configuration
-// based on the config. The model and textFormat are needed for summarization strategy.
+// based on the config. Summarization uses the default model role.
 func ConfigureCompaction(
 	target *gent.Config, config CompactionConfig,
-	model gent.Model, textFormat gent.TextFormat,
+	textFormat gent.TextFormat,
 ) {
 	if config.Type == CompactionNone || config.Type == "" {
 		return
@@ -299,7 +300,8 @@ func ConfigureCompaction(
 	case CompactionSlidingWindow:
 		strategy = compaction.NewSlidingWindow(config.WindowSize)
 	case CompactionSummarization:
-		strategy = compaction.NewSummarization(model, textFormat).WithKeepRecent(config.KeepRecent)
+		strategy = compaction.NewSummarization(gent.DefaultModelId, textFormat).
+			WithKeepRecent(config.KeepRecent)
 	default:
 		return
 	}
@@ -458,19 +460,20 @@ func RunScenario(
 		return err
 	}
 	config := &gent.Config{
+		Runtime:     gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
 		ToolChain:   tc,
 		Subscribers: []*gent.SubscriberRegistration{{Subscriber: seq, Delivery: gent.SubscriberLive}},
 		Limits: []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations,
 			MaxValue: scenario.MaxIterations}},
 	}
-	ConfigureCompaction(config, testCfg.Compaction, model, format.NewXML())
+	ConfigureCompaction(config, testCfg.Compaction, format.NewXML())
 	if scenario.PolicySuggester != nil {
 		hook := &PolicySuggestionHook{
 			suggester: scenario.PolicySuggester, text: scenario.CustomerRequest,
 		}
 		config.Hooks = &gent.Hooks{BeforeModelCall: hook.BeforeModelCall}
 	}
-	runner := executor.NewRunner(react.NewAgent(model), config)
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), config)
 	execCtx, err := runner.NewExecutionContext(ctx, scenario.Name)
 	if err != nil {
 		return err

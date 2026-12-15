@@ -16,6 +16,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -190,8 +192,11 @@ tool.call({tool:"read",args:{id:data.next_id}});`
 						`]},"finishReason":"STOP"}]}`
 					return fixtureHTTP(reply, "application/json"), nil
 				})})
-				runner, execCtx := newModelExecution(t, t.Context(), react.NewAgent(model),
-					&gent.Config{ToolChain: chain, Limits: gent.DefaultLimits()})
+				runner, execCtx := newModelExecution(t, t.Context(),
+					react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					&gent.Config{
+						Runtime:   tt.Runtime(model),
+						ToolChain: chain, Limits: gent.DefaultLimits()})
 				task := gent.NewTask(gent.TextPart("Read the record."))
 				answer, result, err := runner.NewTurn(execCtx, task)
 				require.NoError(t, err)

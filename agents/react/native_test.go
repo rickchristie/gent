@@ -8,6 +8,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	agentutil "github.com/rickchristie/gent/agents"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -72,9 +73,11 @@ func TestNativeAgent_RequestAndToolHistory(t *testing.T) {
 	model := newMockModel(nativeTestResponse(&gent.ContentChoice{
 		Completion: gent.ModelCompletion{Status: gent.ModelStatusToolCalls}, Parts: parts,
 	}), nativeTestResponse(answerChoice("Done.")))
-	agent := NewAgent(model).WithCallOptions(gent.WithTemperature(0.4), gent.WithTopP(0.9))
+	agent := NewLoop(gent.DefaultModelId, output.NewTextOutput()).
+		WithCallOptions(gent.WithTemperature(0.4), gent.WithTopP(0.9))
 	recorder := &testRecorder{}
 	runner, execCtx := newTestExecution(t, agent, &gent.Config{
+		Runtime:   tt.Runtime(model),
 		ToolChain: toolchain.New().RegisterTool(tool), Recorder: recorder,
 	})
 	system := "Support agent. Read only."
@@ -188,7 +191,10 @@ Expected input schema:
 					t.Error("invalid response must not execute tools")
 					return capturedToolResponse("", nil)
 				}).Description("Read").ParameterSchema(nil).MustBuild())
-			runner, execCtx := newTestExecution(t, NewAgent(model), &gent.Config{ToolChain: chain})
+			runner, execCtx := newTestExecution(t,
+				NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+					Runtime:   tt.Runtime(model),
+					ToolChain: chain})
 			value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read.")))
 			if !assert.NoError(t, err) {
 				return
@@ -250,9 +256,11 @@ func TestNativeAgent_JSONValidation(t *testing.T) {
 		return &gent.OutputValidationResult{Steering: []gent.ContentPart{
 			gent.TextContent{Text: "Check the status."}}}, nil
 	})
-	agent := NewWithOutput(model, out)
+	agent := NewLoop(gent.DefaultModelId, out)
 	recorder := &testRecorder{}
-	runner, execCtx := newTestExecution(t, agent, &gent.Config{Recorder: recorder})
+	runner, execCtx := newTestExecution(t, agent, &gent.Config{
+		Runtime:  tt.Runtime(model),
+		Recorder: recorder})
 	value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Check.")))
 	if !assert.NoError(t, err) {
 		return
@@ -303,14 +311,17 @@ func TestNativeAgent_FinalOnlySizeAndRepetition(t *testing.T) {
 			config := agentutil.DefaultRepetitionConfig()
 			config.Enabled = test.input.repetition
 			config.BlockSize = 50
-			agent := NewAgent(&nativeFinalModel{model}).WithMaxResponseChars(test.input.max).
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput()).
+				WithMaxResponseChars(test.input.max).
 				WithRepetitionConfig(config)
 			chain := toolchain.New().RegisterTool(gent.DefineTool("lookup",
 				func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
 					t.Error("truncated response must not execute tools")
 					return capturedToolResponse("", nil)
 				}).Description("Read").ParameterSchema(nil).MustBuild())
-			runner, execCtx := newTestExecution(t, agent, &gent.Config{ToolChain: chain})
+			runner, execCtx := newTestExecution(t, agent, &gent.Config{
+				Runtime:   tt.Runtime(&nativeFinalModel{model}),
+				ToolChain: chain})
 			value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read.")))
 			if !assert.NoError(t, err) {
 				return
@@ -350,7 +361,7 @@ func TestNativeAgent_ToolLimits(t *testing.T) {
 					Status: gent.ModelStatusToolCalls,
 				}, Parts: []gent.ContentPart{
 					nativeTestCall("c", "second", "{}"), nativeTestCall("d", "first", "{}")}}))
-			agent := NewAgent(model)
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			chain := toolchain.New()
 			for _, name := range []string{"first", "second"} {
 				chain.RegisterTool(gent.DefineTool(name, func(context.Context, map[string]any) (
@@ -360,7 +371,9 @@ func TestNativeAgent_ToolLimits(t *testing.T) {
 					return capturedToolResponse("ok", nil)
 				}).Description("Read").ParameterSchema(nil).MustBuild())
 			}
-			runner, execCtx := newTestExecution(t, agent, &gent.Config{ToolChain: chain,
+			runner, execCtx := newTestExecution(t, agent, &gent.Config{
+				Runtime:   tt.Runtime(model),
+				ToolChain: chain,
 				Limits: []gent.Limit{{Type: gent.LimitKeyPrefix,
 					Key: gent.SCToolCallsFor, MaxValue: test.input.max}},
 			})
@@ -397,7 +410,10 @@ func TestNativeAgent_MissingCallID(t *testing.T) {
 				return capturedToolResponse("ok", nil)
 			}).Description("Read").
 			ParameterSchema(nil).MustBuild())
-	runner, execCtx := newTestExecution(t, NewAgent(model), &gent.Config{ToolChain: chain})
+	runner, execCtx := newTestExecution(t,
+		NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+			Runtime:   tt.Runtime(model),
+			ToolChain: chain})
 	value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read.")))
 	if !assert.NoError(t, err) {
 		return

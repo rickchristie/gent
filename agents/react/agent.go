@@ -7,7 +7,7 @@ import (
 	"github.com/rickchristie/gent"
 	agentutil "github.com/rickchristie/gent/agents"
 	"github.com/rickchristie/gent/format"
-	"github.com/rickchristie/gent/output"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/toolchain"
 )
 
@@ -19,23 +19,19 @@ import (
 // Requests contain the caller-authored Task and active history. Tools remain structured
 // definitions; output controls come from Output.Configure, independently of prompt text.
 type Agent[T any] struct {
-	model                  gent.Model
+	modelId                string
 	format                 gent.TextFormat
 	output                 gent.Output[T]
-	callOptions            []gent.CallOption
-	userSampling           gent.CallOptions
+	options                *gent.CallOptions
 	repetitionConfig       agentutil.RepetitionConfig
 	maxResponseChars       int
 	responseTooLongMessage string
 }
 
-// NewAgent creates a text-output agent. The caller supplies the complete starting Task.
-func NewAgent(model gent.Model) *Agent[string] {
-	return NewWithOutput(model, output.NewTextOutput())
-}
-
-func NewWithOutput[T any](model gent.Model, out gent.Output[T]) *Agent[T] {
-	return &Agent[T]{model: model, output: out, format: format.NewXML(),
+// NewLoop uses the specified Runtime binding for new model calls. The same loop can run
+// with different bindings. Accepted responses and their original usage survive a change.
+func NewLoop[T any](modelId string, out gent.Output[T]) *Agent[T] {
+	return &Agent[T]{modelId: modelId, output: out, format: format.NewXML(),
 		repetitionConfig:       agentutil.DefaultRepetitionConfig(),
 		maxResponseChars:       agentutil.DefaultMaxResponseChars,
 		responseTooLongMessage: agentutil.DefaultResponseTooLongMessage}
@@ -94,19 +90,7 @@ func (r *Agent[T]) WithCallOptions(options ...gent.CallOption) *Agent[T] {
 	for _, option := range options {
 		option(&resolved)
 	}
-	r.userSampling = resolved
-	defaults := gent.DefaultSamplingParams(r.model)
-	if resolved.Temperature == nil {
-		if value, send := defaults.Temperature.EffectiveValue(); send {
-			resolved.Temperature = &value
-		}
-	}
-	if resolved.TopP == nil {
-		if value, send := defaults.TopP.EffectiveValue(); send {
-			resolved.TopP = &value
-		}
-	}
-	r.callOptions = []gent.CallOption{gent.WithOptions(&resolved)}
+	r.options = &resolved
 	return r
 }
 
@@ -260,50 +244,34 @@ func (r *Agent[T]) buildIteration(response, observation string) *gent.HistoryEnt
 	}
 }
 
-// callModel calls the model via streaming and returns the complete response.
-// Also returns a non-nil RepetitionResult if a loop was detected.
-func (r *Agent[T]) callModel(
-	execCtx *gent.ExecutionContext, streamId string,
-	streamTopicId string, messages []*gent.ModelMessage,
-) (*gent.ModelCallResponse, *agentutil.RepetitionResult, error) {
-	opts := r.effectiveCallOptions()
-	r.warnRestrictiveSampling(execCtx, opts)
-	return r.callModelStreaming(execCtx, streamId, streamTopicId, messages, opts)
-}
-
-// effectiveCallOptions returns the merged call options: model-appropriate defaults followed
-// by user options. User options are applied last and override defaults.
-func (r *Agent[T]) effectiveCallOptions() []gent.CallOption {
-	params := gent.DefaultSamplingParams(r.model)
-
-	var opts []gent.CallOption
-	if v, ok := params.Temperature.EffectiveValue(); ok {
-		opts = append(opts, gent.WithTemperature(v))
+// Apply explicit options before model defaults. A shared loop can serve different bindings.
+func (r *Agent[T]) configureRequest(
+	execCtx *gent.ExecutionContext, request *gent.ModelCallRequest, params gent.SamplingParams,
+) error {
+	resolved := &request.Options
+	if r.options != nil {
+		*resolved = *r.options
 	}
-	if v, ok := params.TopP.EffectiveValue(); ok {
-		opts = append(opts, gent.WithTopP(v))
+	if resolved.Temperature == nil {
+		if value, send := params.Temperature.EffectiveValue(); send {
+			resolved.Temperature = &value
+		}
 	}
-
-	opts = append(opts, r.callOptions...)
-	return opts
+	if resolved.TopP == nil {
+		if value, send := params.TopP.EffectiveValue(); send {
+			resolved.TopP = &value
+		}
+	}
+	r.warnRestrictiveSampling(execCtx, *resolved, params)
+	return r.output.Configure(request)
 }
 
 // warnRestrictiveSampling publishes a warning event when the effective temperature and
 // top-p are both set to restrictive values. Vendor guidance (Anthropic, OpenAI) recommends
 // adjusting one parameter at a time.
 func (r *Agent[T]) warnRestrictiveSampling(
-	execCtx *gent.ExecutionContext, opts []gent.CallOption,
+	execCtx *gent.ExecutionContext, resolved gent.CallOptions, params gent.SamplingParams,
 ) {
-	if execCtx == nil {
-		return
-	}
-
-	// Resolve effective values by applying all options.
-	var resolved gent.CallOptions
-	for _, opt := range opts {
-		opt(&resolved)
-	}
-
 	// Both restrictive: temperature < 0.3 (but set) and top-p < 0.8 (but set).
 	// Nil pointers mean unset.
 	if resolved.Temperature != nil && *resolved.Temperature < 0.3 &&
@@ -320,49 +288,43 @@ func (r *Agent[T]) warnRestrictiveSampling(
 	}
 
 	// Only user options can set parameters that the model does not support.
-	params := gent.DefaultSamplingParams(r.model)
-	userResolved := r.userSampling
 	if params.Temperature.Directive == gent.ParamForbidden &&
-		userResolved.Temperature != nil {
+		resolved.Temperature != nil {
 		execCtx.PublishCommonEvent(
 			"gent:sampling_param_forbidden",
 			fmt.Sprintf(
 				"temperature (%.2f) is forbidden for this model "+
 					"and may cause an API error",
-				*userResolved.Temperature,
+				*resolved.Temperature,
 			),
 			nil,
 		)
 	}
 	if params.TopP.Directive == gent.ParamForbidden &&
-		userResolved.TopP != nil {
+		resolved.TopP != nil {
 		execCtx.PublishCommonEvent(
 			"gent:sampling_param_forbidden",
 			fmt.Sprintf(
 				"top-p (%.2f) is forbidden for this model "+
 					"and may cause an API error",
-				*userResolved.TopP,
+				*resolved.TopP,
 			),
 			nil,
 		)
 	}
 }
 
-// callModelStreaming calls the model with streaming and applies repetition detection.
-// Returns the response plus an optional RepetitionResult if a loop or max-size was hit.
-func (r *Agent[T]) callModelStreaming(
-	execCtx *gent.ExecutionContext,
-	streamId string, streamTopicId string,
-	messages []*gent.ModelMessage, opts []gent.CallOption,
+// callModel streams the response and detects repetition or a response size limit.
+func (r *Agent[T]) callModel(
+	execCtx *gent.ExecutionContext, streamId, streamTopicId string, messages []*gent.ModelMessage,
 ) (*gent.ModelCallResponse, *agentutil.RepetitionResult, error) {
-	request := gent.NewModelCallRequest(messages, opts...)
-	if err := r.output.Configure(request); err != nil {
-		return nil, nil, err
+	request := gent.NewModelCallRequest(messages)
+	configure := func(params gent.SamplingParams) error {
+		return r.configureRequest(execCtx, request, params)
 	}
-	stream, err := execCtx.GenerateContentStream(
-		r.model,
-		gent.ModelCall{StreamId: streamId, StreamTopicId: streamTopicId},
-		request, r.tools(execCtx),
+	call := gent.ModelCall{StreamId: streamId, StreamTopicId: streamTopicId}
+	stream, err := core.GenerateConfiguredStream(
+		execCtx, r.modelId, call, request, configure, r.tools(execCtx),
 	)
 	if err != nil {
 		return nil, nil, err

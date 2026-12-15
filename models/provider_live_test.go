@@ -147,8 +147,9 @@ func checkLiveTools(t *testing.T, ctx context.Context, model gent.Model) {
 			}
 			return &gent.OutputValidationResult{Accepted: true}, nil
 		})
-	agent := react.NewWithOutput(model, out).WithCallOptions(gent.WithMaxTokens(2048))
+	agent := react.NewLoop(gent.DefaultModelId, out).WithCallOptions(gent.WithMaxTokens(2048))
 	runner, execCtx := newModelExecution(t, ctx, agent, &gent.Config{
+		Runtime:   tt.Runtime(model),
 		ToolChain: toolchain.New().RegisterTool(tool), Limits: liveLimits()})
 	task := liveTask(liveclient.Purpose+"\n\nUse the tools to read records.",
 		`Call read_live_record exactly once with id "test". Return only the record text it supplies,
@@ -249,8 +250,10 @@ func checkLiveOutputs(t *testing.T, model gent.Model, native bool) {
 			if !assert.NoError(t, err) {
 				return
 			}
-			agent := react.NewWithOutput(model, out).WithCallOptions(gent.WithMaxTokens(2048))
-			runner, execCtx := newModelExecution(t, ctx, agent, &gent.Config{Limits: liveLimits()})
+			agent := react.NewLoop(gent.DefaultModelId, out).WithCallOptions(gent.WithMaxTokens(2048))
+			runner, execCtx := newModelExecution(t, ctx, agent, &gent.Config{
+				Runtime: tt.Runtime(model),
+				Limits:  liveLimits()})
 			actual.value, actual.result, err = runner.NewTurn(execCtx,
 				liveTask(out.Instructions(), `Return {"value":1}.`))
 			if !assert.NoError(t, err) {
@@ -313,9 +316,11 @@ func TestLiveImages(t *testing.T) {
 Place two white stones beside the stool. Return only the JPEG image.
 The image_generation tool output is the complete answer. Do not send any assistant text,
 including a caption, a link, a description, or a completion message.`)
-			agent := react.NewWithOutput(newLiveModel(t, provider, &config), out).
+			agent := react.NewLoop(gent.DefaultModelId, out).
 				WithCallOptions(gent.WithMaxTokens(2048))
-			runner, execCtx := newModelExecution(t, ctx, agent, &gent.Config{Limits: liveLimits()})
+			runner, execCtx := newModelExecution(t, ctx, agent, &gent.Config{
+				Runtime: tt.Runtime(newLiveModel(t, provider, &config)),
+				Limits:  liveLimits()})
 			defer logLiveImageFailure(t, execCtx)
 			values, result, err := runner.NewTurn(execCtx, task)
 			if !assert.NoError(t, err) || !assert.Len(t, values, 1) {

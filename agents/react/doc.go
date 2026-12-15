@@ -1,6 +1,6 @@
 // Package react implements a native tool agent loop.
 //
-// NewAgent sends the current ToolChain definitions on each request. A complete model response
+// NewLoop sends the current ToolChain definitions on each request. A complete model response
 // either selects native tools or supplies a final answer to the configured Output contract.
 // Tool calls take priority over text in the same response: their results must be observed before
 // the agent can finish. Incomplete calls and answers produce retry feedback without tool effects.

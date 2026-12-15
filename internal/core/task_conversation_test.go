@@ -100,7 +100,7 @@ func TestNewTurnAcceptsCompleteConversationContext(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				stream, err := execCtx.GenerateContentStream(model, ModelCall{},
+				stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{},
 					NewModelCallRequest(owned.Messages))
 				if err != nil {
 					return nil, err
@@ -111,7 +111,8 @@ func TestNewTurnAcceptsCompleteConversationContext(t *testing.T) {
 				}
 				return acceptTurnText(execCtx, "Done")
 			}}
-			config := &Config{Codecs: codecs, Recorder: store, AttachmentStore: testFiles()}
+			config := &Config{Runtime: modelRuntime(model),
+				Codecs: codecs, Recorder: store, AttachmentStore: testFiles()}
 			runner := NewRunner[string](loop, config)
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
 			if !assert.NoError(t, err) {

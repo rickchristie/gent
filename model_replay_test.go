@@ -6,20 +6,21 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 )
 
 func readModelCall(
 	t *testing.T,
 	execCtx *gent.ExecutionContext,
-	model gent.Model,
 	call gent.ModelCall,
 ) (
 	*gent.ModelCallResponse,
 	[]gent.StreamChunk,
 ) {
 	t.Helper()
-	stream, err := execCtx.GenerateContentStream(model, call, gent.NewModelCallRequest(nil))
+	stream, err := execCtx.GenerateModelStream(
+		gent.DefaultModelId, call, gent.NewModelCallRequest(nil))
 	if !assert.NoError(t, err) {
 		t.FailNow()
 	}
@@ -176,7 +177,7 @@ func TestModelReplayCallOrder(t *testing.T) {
 				}
 				loop := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 					for _, call := range test.input.saved {
-						readModelCall(t, execCtx, model, call)
+						readModelCall(t, execCtx, call)
 					}
 					if test.input.nextIteration {
 						return &gent.AgentLoopResult{Action: gent.LAContinue}, nil
@@ -189,6 +190,7 @@ func TestModelReplayCallOrder(t *testing.T) {
 					owner,
 					loop,
 					&gent.Config{
+						Runtime:  tt.Runtime(model),
 						Codecs:   store.codecs,
 						Recorder: store,
 					},
@@ -205,7 +207,7 @@ func TestModelReplayCallOrder(t *testing.T) {
 				continued := contentLoop(
 					func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 						for _, call := range test.input.calls {
-							response, _ := readModelCall(t, execCtx, fresh, call)
+							response, _ := readModelCall(t, execCtx, call)
 							actual.answers = append(
 								actual.answers,
 								gent.ContentText(
@@ -217,7 +219,8 @@ func TestModelReplayCallOrder(t *testing.T) {
 						return acceptRootOutput(execCtx, "Done.")
 					},
 				)
-				freshRunner, restored := restoreTestExecution(t, continued, nil, store.runStateSnapshot)
+				freshRunner, restored := restoreTestExecution(t, continued,
+					&gent.Config{Runtime: tt.Runtime(fresh)}, store.runStateSnapshot)
 				_, _, err = freshRunner.Continue(restored)
 				assert.NoError(t, err)
 				actual.providerCalls = fresh.calls
@@ -284,21 +287,21 @@ func TestModelReplayRetriesFailedCall(t *testing.T) {
 		t.Run(
 			test.name,
 			func(t *testing.T) {
+				failed := &savedChunkModel{
+					chunks: []gent.StreamChunk{
+						checkpointChunk(
+							"partial",
+						),
+					},
+					err: context.Canceled,
+				}
 				loop := contentLoop(
 					func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 						if test.input.olderResult {
-							readModelCall(t, execCtx, &savedReplyModel{responses: []string{"old"}}, test.input.call)
+							readModelCall(t, execCtx, test.input.call)
 						}
-						failed := &savedChunkModel{
-							chunks: []gent.StreamChunk{
-								checkpointChunk(
-									"partial",
-								),
-							},
-							err: context.Canceled,
-						}
-						stream, err := execCtx.GenerateContentStream(
-							failed,
+						stream, err := execCtx.GenerateModelStream(
+							"failed",
 							test.input.call,
 							gent.NewModelCallRequest(
 								nil,
@@ -320,6 +323,9 @@ func TestModelReplayRetriesFailedCall(t *testing.T) {
 					context.Background(),
 					loop,
 					&gent.Config{
+						Runtime: gent.NewRuntime(gent.ModelRegistry{
+							gent.DefaultModelId: &savedReplyModel{responses: []string{"old"}}, "failed": failed,
+						}),
 						Codecs:   store.codecs,
 						Recorder: store,
 					},
@@ -332,11 +338,12 @@ func TestModelReplayRetriesFailedCall(t *testing.T) {
 				fresh := &savedReplyModel{responses: []string{"retry"}}
 				var answer string
 				continued := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
-					response, _ := readModelCall(t, execCtx, fresh, test.input.call)
+					response, _ := readModelCall(t, execCtx, test.input.call)
 					answer = gent.ContentText(response.Choices[0].CandidateContent())
 					return acceptRootOutput(execCtx, answer)
 				})
-				freshRunner, restored := restoreTestExecution(t, continued, nil, store.runStateSnapshot)
+				freshRunner, restored := restoreTestExecution(t, continued,
+					&gent.Config{Runtime: tt.Runtime(fresh)}, store.runStateSnapshot)
 				_, _, err = freshRunner.Continue(restored)
 				assert.NoError(t, err)
 				assert.Equal(t, test.expected, expected{answer, fresh.calls})
@@ -428,26 +435,26 @@ func TestModelReplayKeepsStreamAndUsage(t *testing.T) {
 				call := gent.ModelCall{Id: "answer", StreamId: "stream", StreamTopicId: "topic"}
 				var originalResponse *gent.ModelCallResponse
 				var originalChunks []gent.StreamChunk
+				failed := &savedChunkModel{
+					response: &gent.ModelCallResponse{
+						Info: &gent.GenerationInfo{
+
+							InputTokens:  1,
+							OutputTokens: 1,
+							TotalTokens:  2,
+						},
+					},
+					chunks: []gent.StreamChunk{
+						checkpointChunk(
+							"partial",
+						),
+					},
+					err: context.Canceled,
+				}
 				loop := contentLoop(
 					func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 						if test.input.retry {
-							failed := &savedChunkModel{
-								response: &gent.ModelCallResponse{
-									Info: &gent.GenerationInfo{
-
-										InputTokens:  1,
-										OutputTokens: 1,
-										TotalTokens:  2,
-									},
-								},
-								chunks: []gent.StreamChunk{
-									checkpointChunk(
-										"partial",
-									),
-								},
-								err: context.Canceled,
-							}
-							stream, err := execCtx.GenerateContentStream(failed, call, gent.NewModelCallRequest(nil))
+							stream, err := execCtx.GenerateModelStream("failed", call, gent.NewModelCallRequest(nil))
 							if err != nil {
 								return nil, err
 							}
@@ -458,10 +465,6 @@ func TestModelReplayKeepsStreamAndUsage(t *testing.T) {
 						originalResponse, originalChunks = readModelCall(
 							t,
 							execCtx,
-							&savedChunkModel{
-								response: response,
-								chunks:   chunks,
-							},
 							call,
 						)
 						execCtx.Stop()
@@ -474,6 +477,9 @@ func TestModelReplayKeepsStreamAndUsage(t *testing.T) {
 					context.Background(),
 					loop,
 					&gent.Config{
+						Runtime: gent.NewRuntime(gent.ModelRegistry{
+							gent.DefaultModelId: &savedChunkModel{response: response, chunks: chunks}, "failed": failed,
+						}),
 						Codecs:   store.codecs,
 						Recorder: store,
 					},
@@ -486,10 +492,11 @@ func TestModelReplayKeepsStreamAndUsage(t *testing.T) {
 				var replayResponse *gent.ModelCallResponse
 				var replayChunks []gent.StreamChunk
 				continued := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
-					replayResponse, replayChunks = readModelCall(t, execCtx, fresh, call)
+					replayResponse, replayChunks = readModelCall(t, execCtx, call)
 					return acceptRootOutput(execCtx, "Done.")
 				})
-				freshRunner, restored := restoreTestExecution(t, continued, nil, store.runStateSnapshot)
+				freshRunner, restored := restoreTestExecution(t, continued,
+					&gent.Config{Runtime: tt.Runtime(fresh)}, store.runStateSnapshot)
 				_, _, err = freshRunner.Continue(restored)
 				assert.NoError(t, err)
 				assert.Equal(t, originalResponse, replayResponse)

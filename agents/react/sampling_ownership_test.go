@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -48,7 +50,7 @@ func TestAgentSamplingHooksOwnOptions(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			loop := NewAgent(&samplingEchoModel{}).
+			loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).
 				WithCallOptions(gent.WithTemperature(0.8), gent.WithTopP(0.9))
 			var actual expected
 			for call := range 2 {
@@ -61,7 +63,7 @@ func TestAgentSamplingHooksOwnOptions(t *testing.T) {
 						return nil
 					}}
 				}
-				runner, execCtx := newTestExecution(t, loop, config)
+				runner, execCtx := newTestExecution(t, loop, tt.BindModel(config, &samplingEchoModel{}))
 				value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Answer.")))
 				actual.calls = append(actual.calls, callResult{value, result, err})
 				test.expected.calls[call].result.TurnId = execCtx.TurnId()
@@ -77,7 +79,7 @@ func TestAgentSamplingHooksConcurrent(t *testing.T) {
 		result *gent.ExecutionResult
 		err    error
 	}
-	loop := NewAgent(&samplingEchoModel{}).
+	loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).
 		WithCallOptions(gent.WithTemperature(0.8), gent.WithTopP(0.9))
 	ready := make(chan struct{}, 2)
 	changed := make(chan struct{}, 2)
@@ -97,7 +99,7 @@ func TestAgentSamplingHooksConcurrent(t *testing.T) {
 			<-finish
 			return nil
 		}}}
-		runner, execCtx := newTestExecution(t, loop, config)
+		runner, execCtx := newTestExecution(t, loop, tt.BindModel(config, &samplingEchoModel{}))
 		contexts[worker] = execCtx
 		results[worker] = make(chan expected, 1)
 		go func() {

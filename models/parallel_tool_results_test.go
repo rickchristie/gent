@@ -8,6 +8,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -56,8 +58,10 @@ func TestGenerateContentParallelToolResults(t *testing.T) {
 					return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
 						Parts: []gent.ContentPart{gent.TextPart(color)}}, nil
 				}).Description("Read a policy.").MustBuild())
-			agent := react.NewAgent(fixtureModel(test.input.provider, client))
-			runner, execCtx := newModelExecution(t, t.Context(), agent, &gent.Config{ToolChain: chain})
+			agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner, execCtx := newModelExecution(t, t.Context(), agent, &gent.Config{
+				Runtime:   tt.Runtime(fixtureModel(test.input.provider, client)),
+				ToolChain: chain})
 			task := gent.NewTask(gent.TextPart("Read both policies."))
 			answer, result, err := runner.NewTurn(execCtx, task)
 			if !assert.NoError(t, err) || !assert.Len(t, contents, 2) {

@@ -9,6 +9,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -67,8 +68,8 @@ func TestProviderNewTurnRetainsNativeAnswerAfterRestore(t *testing.T) {
 			codecs := gent.NewCodecRegistry()
 			recorder := &memoryRecorder{codecs: codecs}
 			config := &gent.Config{Codecs: codecs, Recorder: recorder}
-			runner := executor.NewRunner(react.NewWithOutput(fixtureModel(test.input.provider, client),
-				&transformedOutput{}), config)
+			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, &transformedOutput{}),
+				tt.BindModel(config, fixtureModel(test.input.provider, client)))
 			execCtx, err := runner.NewExecutionContext(context.Background(), "provider conversation")
 			if !assert.NoError(t, err) {
 				return
@@ -105,8 +106,8 @@ func TestProviderNewTurnRetainsNativeAnswerAfterRestore(t *testing.T) {
 				}
 				execCtx.Release()
 				// No provider object, Loop, or context from the earlier process is reused.
-				runner = executor.NewRunner(react.NewWithOutput(fixtureModel(test.input.provider, client),
-					&transformedOutput{}), config)
+				runner = executor.NewRunner(react.NewLoop(gent.DefaultModelId, &transformedOutput{}),
+					tt.BindModel(config, fixtureModel(test.input.provider, client)))
 				restored, err := runner.Restore(context.Background(), state)
 				if !assert.NoError(t, err) || !assert.Equal(t, gent.RestoreReady, restored.Status) {
 					return

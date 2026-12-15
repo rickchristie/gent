@@ -1,12 +1,9 @@
 package gent_test
 
-import genttest "github.com/rickchristie/gent/internal/tt"
-
 import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/rickchristie/gent/output"
 	"runtime"
 	"strings"
 	"sync"
@@ -18,6 +15,8 @@ import (
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/buffer"
+	genttest "github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/search"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/rickchristie/gent/trace"
@@ -65,10 +64,13 @@ func TestReliabilitySharedAgent(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			agent := react.NewAgent(reviewModel{
-				text: tc.input.response,
-			}).WithToolResultFormat(tc.input.format)
-			runner := executor.NewRunner(agent, &gent.Config{})
+			agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput()).
+				WithToolResultFormat(tc.input.format)
+			runner := executor.NewRunner(agent, &gent.Config{
+				Runtime: genttest.Runtime(reviewModel{
+					text: tc.input.response,
+				}),
+			})
 			var contexts []*gent.ExecutionContext
 			for i := 0; i < 8; i++ {
 				execCtx, err := runner.NewExecutionContext(context.Background(), "review")
@@ -119,13 +121,13 @@ func TestReliabilityModelErrorWaitsForCompletion(t *testing.T) {
 	runner, execCtx := newTestExecution(
 		t,
 		context.Background(),
-		react.NewAgent(
-			reviewModel{
+		react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{
+			Runtime: genttest.Runtime(reviewModel{
 				err: failure,
-			},
-		),
-		&gent.Config{Codecs: store.codecs, Recorder: store, Subscribers: []*gent.SubscriberRegistration{
-			{Subscriber: observer, Delivery: gent.SubscriberLive}}},
+			}),
+			Codecs: store.codecs, Recorder: store, Subscribers: []*gent.SubscriberRegistration{
+				{Subscriber: observer, Delivery: gent.SubscriberLive}}},
 	)
 	done := make(chan error, 1)
 	go func() {

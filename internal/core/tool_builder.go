@@ -9,6 +9,9 @@ import (
 	"github.com/rickchristie/gent/schema"
 )
 
+// ToolHandler receives the validated input of one tool call.
+type ToolHandler[I any] = func(context.Context, I) (*ToolExecutionResponse, error)
+
 // ToolBuilder prepares a tool before registration. Setters transfer ownership of retained values.
 // A builder is for setup in one goroutine; built tools can be shared between runs.
 type ToolBuilder[I any] = definitionBuilder[I, Tool[I]]
@@ -22,6 +25,7 @@ type definitionBuilder[I, R any] struct {
 	tool          ToolSpec[I]
 	finish        func(*ToolSpec[I]) R
 	fields        []*schema.FieldBuilder
+	parameters    map[string]any
 	parametersSet bool
 	outputType    reflect.Type
 	outputError   error
@@ -29,9 +33,7 @@ type definitionBuilder[I, R any] struct {
 
 // DefineTool starts a tool definition. The function can be a bound method on a service.
 // Use Build to check the definition, or MustBuild for fixed application configuration.
-func DefineTool[I any](
-	name string, call func(context.Context, I) (*ToolExecutionResponse, error),
-) *ToolBuilder[I] {
+func DefineTool[I any](name string, call ToolHandler[I]) *ToolBuilder[I] {
 	b := &ToolBuilder[I]{tool: ToolSpec[I]{name: name}}
 	if call != nil {
 		b.finish = func(spec *ToolSpec[I]) Tool[I] { return spec.Bind(call) }
@@ -62,7 +64,7 @@ func (b *definitionBuilder[I, R]) Parameters(
 // ParameterSchema replaces inference with a complete JSON Schema. Nil omits schema constraints.
 // Prefer an inferred struct{} input for a tool that must receive no arguments.
 func (b *definitionBuilder[I, R]) ParameterSchema(value map[string]any) *definitionBuilder[I, R] {
-	b.tool.parameters, b.parametersSet = value, true
+	b.parameters, b.parametersSet = value, true
 	return b
 }
 
@@ -146,6 +148,7 @@ func (b *definitionBuilder[I, R]) buildSpec() (*ToolSpec[I], error) {
 		return nil, fmt.Errorf("tool %q input: %w", tool.name, err)
 	}
 	var err error
+	parameters := b.parameters
 	if !b.parametersSet {
 		input := reflect.TypeFor[I]()
 		for input.Kind() == reflect.Pointer {
@@ -154,11 +157,11 @@ func (b *definitionBuilder[I, R]) buildSpec() (*ToolSpec[I], error) {
 		if input.Kind() != reflect.Struct {
 			return nil, fmt.Errorf("tool %q: non-struct input needs ParameterSchema", tool.name)
 		}
-		tool.parameters, err = schema.FromType(input)
+		parameters, err = schema.FromType(input)
 		if err != nil {
 			return nil, fmt.Errorf("tool %q parameters: %w", tool.name, err)
 		}
-		if err := schema.ApplyFields(tool.parameters, b.fields); err != nil {
+		if err := schema.ApplyFields(parameters, b.fields); err != nil {
 			return nil, fmt.Errorf("tool %q parameters: %w", tool.name, err)
 		}
 	}
@@ -171,28 +174,21 @@ func (b *definitionBuilder[I, R]) buildSpec() (*ToolSpec[I], error) {
 			return nil, fmt.Errorf("tool %q output: %w", tool.name, err)
 		}
 	}
-	tool.parameters, err = checkedSchema(tool.parameters)
+	tool.parameters, err = schema.Compile(parameters)
 	if err != nil {
 		return nil, fmt.Errorf("tool %q parameters: %w", tool.name, err)
 	}
-	if tool.parameters != nil && tool.parameters["type"] != "object" {
+	if tool.parameters != nil && tool.parameters.Raw()["type"] != "object" {
 		return nil, fmt.Errorf("tool %q: parameter schema must have type object", tool.name)
 	}
-	tool.output, err = checkedSchema(tool.output)
+	output, err := schema.Compile(tool.output)
 	if err != nil {
 		return nil, fmt.Errorf("tool %q output: %w", tool.name, err)
 	}
+	// Output is guidance only. Keep the normalized tree with its exact numbers. Only the
+	// input needs a compiled validator when a worker binds the tool.
+	tool.output = output.Raw()
 	return &tool, nil
-}
-
-func checkedSchema(raw map[string]any) (map[string]any, error) {
-	compiled, err := schema.Compile(raw)
-	if err != nil {
-		return nil, err
-	}
-	// Reuse the compiler's normalized JSON tree. This preserves exact numeric constraints
-	// without a second normalization or a defensive copy of the schema.
-	return compiled.Raw(), nil
 }
 
 // MustBuild is for definitions fixed in application code. Use Build for user configuration.
@@ -209,7 +205,8 @@ func (b *definitionBuilder[I, R]) MustBuild() R {
 type ToolSpec[I any] struct {
 	name, description, policy, domain string
 	categories, keywords, queries     []string
-	parameters, output                map[string]any
+	parameters                        *schema.Schema
+	output                            map[string]any
 	strict                            bool
 	input                             toolInputCodec
 	errorInstructions                 string
@@ -225,14 +222,14 @@ func (t *ToolSpec[I]) Categories() []string       { return t.categories }
 func (t *ToolSpec[I]) Keywords() []string         { return t.keywords }
 func (t *ToolSpec[I]) SyntheticQueries() []string { return t.queries }
 
-func (t *ToolSpec[I]) ParameterSchema() map[string]any { return t.parameters }
+func (t *ToolSpec[I]) ParameterSchema() map[string]any { return t.parameters.Raw() }
 func (t *ToolSpec[I]) OutputSchema() map[string]any    { return t.output }
 
 func (t *ToolSpec[I]) UnrecoverableErrorInstructions() string { return t.errorInstructions }
 
 // Bind connects a required handler to the checked specification. It does not change the
 // definition, so each worker can supply a handler with its own configuration.
-func (t *ToolSpec[I]) Bind(call func(context.Context, I) (*ToolExecutionResponse, error)) Tool[I] {
+func (t *ToolSpec[I]) Bind(call ToolHandler[I]) Tool[I] {
 	if call == nil {
 		panic(fmt.Errorf("tool %q: call handler is required", t.name))
 	}
@@ -241,7 +238,20 @@ func (t *ToolSpec[I]) Bind(call func(context.Context, I) (*ToolExecutionResponse
 
 type definedTool[I any] struct {
 	*ToolSpec[I]
-	call func(context.Context, I) (*ToolExecutionResponse, error)
+	call ToolHandler[I]
+}
+
+// CompileToolSchema reuses the validator only for Gent's own bound tools. A custom tool can
+// wrap a built tool and replace ParameterSchema. Its declared schema must still be checked.
+func CompileToolSchema(tool any, raw map[string]any) (*schema.Schema, error) {
+	if bound, ok := tool.(interface{ compiledParameters() *schema.Schema }); ok {
+		return bound.compiledParameters(), nil
+	}
+	return schema.Compile(raw)
+}
+
+func (t *definedTool[I]) compiledParameters() *schema.Schema {
+	return t.parameters
 }
 
 func (t *definedTool[I]) Call(ctx context.Context, input I) (*ToolExecutionResponse, error) {

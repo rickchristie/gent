@@ -14,7 +14,9 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/models"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -73,14 +75,16 @@ func TestNativeHTTP_ToolRoundTrip(t *testing.T) {
 				return
 			}
 			var got []map[string]any
-			agent := react.NewAgent(client).
+			agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput()).
 				WithCallOptions(gent.WithTemperature(0.5), gent.WithTopP(1), gent.WithMaxTokens(100))
 			chain := toolchain.New().RegisterTool(gent.DefineTool("lookup",
 				func(_ context.Context, args map[string]any) (*gent.ToolExecutionResponse, error) {
 					got = append(got, args)
 					return capturedToolResponse("record", nil)
 				}).Description("Read a record").ParameterSchema(nil).MustBuild())
-			runner := executor.NewRunner(agent, &gent.Config{ToolChain: chain})
+			runner := executor.NewRunner(agent, &gent.Config{
+				Runtime:   tt.Runtime(client),
+				ToolChain: chain})
 			execCtx, err := runner.NewExecutionContext(context.Background(), t.Name())
 			if !assert.NoError(t, err) {
 				return

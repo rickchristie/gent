@@ -1,5 +1,5 @@
-The loop owns its model. Create the adapter once, configure the loop, then give the loop to a
-Runner. The following examples assume `apiKey` and `modelName` come from your application settings.
+The application supplies adapters. The loop selects a role for each call. The following
+examples assume `apiKey` and `modelName` come from your application settings.
 Constructing an adapter does not run an agent task.
 
 ## OpenAI
@@ -79,8 +79,14 @@ Use the `model` from any constructor above:
 
 {{example:model-runner}}
 
-Use this Runner to create a context and submit a task, as shown in
-[Hello World](/start/hello-world/). The same setup applies to each adapter.
+`gent.NewRuntime` copies the registry. Bind each role to a concurrency-safe adapter.
+For example, bind `"reviewer"` and `"summary"` to different models. The loop and compactor
+select these names independently. A missing role fails at dispatch. Gent never selects a
+fallback provider. A loop that uses no model can omit `Config.Runtime`.
+
+Use the Runner as shown in [Hello World](/start/hello-world/). To change bindings at recovery,
+supply the new Runtime to the replacement Runner. An accepted operation keeps the response and
+token usage of the original provider. Only new work uses the new binding.
 
 See [ReAct loop settings](/agent/react/) for call options and [Provider
 support](/reference/providers/) for adapter differences. A shared interface does not imply identical

@@ -1,6 +1,7 @@
 package gent
 
 import (
+	"bytes"
 	"fmt"
 )
 
@@ -39,7 +40,7 @@ func recordedEventType(event Event) string {
 	}
 }
 
-func (execCtx *ExecutionContext) recordEvent(event Event) error {
+func (execCtx *ExecutionContext) recordEvent(event Event, progress *ModelProgress) error {
 	if err := execCtx.RecordingError(); err != nil {
 		return err
 	}
@@ -81,12 +82,29 @@ func (execCtx *ExecutionContext) recordEvent(event Event) error {
 		if err == nil {
 			execCtx.terminalEvent = recorded
 		}
+	} else if progress != nil && progress.Name != "" &&
+		!bytes.Equal(execCtx.state[progress.Name].Data, progress.Previous.Data) {
+		// Two simultaneous dispatches read the same position. Concurrent operations need
+		// independent scripts. Do not accept two uses of the same scripted response.
+		err = fmt.Errorf("gent: concurrent calls need distinct operation keys for %q", progress.Name)
 	} else {
 		err = execCtx.run.queueEvent(recorded)
+		if err == nil && progress != nil && progress.Name != "" {
+			// A concurrent save must see either the response, usage and position together,
+			// or none of them.
+			execCtx.state[progress.Name] = progress.Value
+		}
 	}
 	execCtx.run.mu.Unlock()
 	if err != nil {
 		return execCtx.stopRecording(err)
+	}
+	if observer := execCtx.config.observer(); observer != nil {
+		if event, ok := value.(*AfterToolCallEvent); ok {
+			if record, ok := event.Output.(*ToolCallRecord); ok {
+				observer.Tool(record)
+			}
+		}
 	}
 	if _, ok := event.(*AfterModelCallEvent); ok {
 		// Check once for the complete measurement. Reporting a limit queues its own event

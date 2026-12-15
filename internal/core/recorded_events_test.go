@@ -128,7 +128,7 @@ func TestLiveDeliveryWaitsForMutableHook(t *testing.T) {
 	recorder := &runStateRecorder{codecs: codecs}
 	model := &requestOwnershipModel{}
 	loop := &turnTestLoop{next: func(execCtx *ExecutionContext) (*AgentLoopResult, error) {
-		stream, err := execCtx.GenerateContentStream(model, ModelCall{},
+		stream, err := execCtx.GenerateModelStream(DefaultModelId, ModelCall{},
 			NewModelCallRequest([]*ModelMessage{TextParts(ChatMessageTypeHuman, "original")}))
 		if err != nil {
 			return nil, err
@@ -141,7 +141,8 @@ func TestLiveDeliveryWaitsForMutableHook(t *testing.T) {
 		}
 		return acceptTurnText(execCtx, "Done")
 	}}
-	runner := NewRunner[string](loop, &Config{Recorder: recorder, Codecs: codecs,
+	runner := NewRunner[string](loop, &Config{Runtime: modelRuntime(model),
+		Recorder: recorder, Codecs: codecs,
 		Subscribers: []*SubscriberRegistration{{Subscriber: subscriber, Delivery: SubscriberLive}},
 		Hooks: &Hooks{BeforeModelCall: func(_ context.Context, event *BeforeModelCallEvent) error {
 			event.Request.Messages[0].Parts[0] = TextPart("changed")

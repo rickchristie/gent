@@ -149,9 +149,11 @@ func TestAcceptedAnswerWaitsForSaveAndPreservesOriginal(t *testing.T) {
 	}
 	observer := &contentObserver{preview: make(chan struct{})}
 	model := tt.NewMockModel().AddResponse("Original.", 10, 3)
-	runner := executor.NewRunner(react.NewWithOutput(model, &transformedOutput{}), &gent.Config{
-		Recorder: recorder, Codecs: codecs, Subscribers: []*gent.SubscriberRegistration{{
-			Subscriber: observer, Delivery: gent.SubscriberLive}}})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, &transformedOutput{}),
+		&gent.Config{
+			Runtime:  tt.Runtime(model),
+			Recorder: recorder, Codecs: codecs, Subscribers: []*gent.SubscriberRegistration{{
+				Subscriber: observer, Delivery: gent.SubscriberLive}}})
 	execCtx, err := runner.NewExecutionContext(context.Background(), "accepted content")
 	if !assert.NoError(t, err) {
 		return

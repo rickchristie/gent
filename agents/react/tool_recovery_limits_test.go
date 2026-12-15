@@ -9,6 +9,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -90,7 +92,8 @@ func TestRecoveryErrorLimitsAfterWorkerReplacement(t *testing.T) {
 				recorder := &testRecorder{codecs: codecs}
 				config := &gent.Config{ToolChain: build(), Codecs: codecs,
 					Recorder: recorder, Limits: []gent.Limit{limit}}
-				runner := executor.NewRunner(NewAgent(first), config)
+				runner := executor.NewRunner(NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					tt.BindModel(config, first))
 				execCtx, err := runner.NewExecutionContext(worker, "limits")
 				if !assert.NoError(t, err) {
 					return
@@ -112,7 +115,8 @@ func TestRecoveryErrorLimitsAfterWorkerReplacement(t *testing.T) {
 					return
 				}
 				config.ToolChain = build()
-				replacement := executor.NewRunner(NewAgent(newMockModel()), config)
+				replacement := executor.NewRunner(NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+					tt.BindModel(config, newMockModel()))
 				restoredResult, err := replacement.Restore(context.Background(), loaded.State)
 				if !assert.NoError(t, err) || !assert.Equal(t, gent.RestoreReady, restoredResult.Status) {
 					return

@@ -9,16 +9,17 @@ import (
 	"github.com/rickchristie/gent"
 )
 
-// Script contains the steps of one turn. A new turn starts at the first step.
+// Script supplies an ordered sequence for a model or one synthetic Record fixture.
 // Configure steps and their nested values before sharing the script with workers.
 type Script []Step
 
-// Step is one scripted loop iteration. Use Answer, Refusal, ToolCall, HistoryMessage,
-// CommonEvent, Stop, or Failure. The Runner supplies the actual events and save boundaries.
+// Step is one response or fixture operation. Runtime accepts Answer, Refusal, ToolCall and
+// ModelError. Record also supplies synthetic history, events, stops and loop failures.
 type Step interface{ scriptStep() Step }
 
-// Answer supplies a local text candidate. With RunnerWithOutput, use the format expected by
-// the processor, such as a JSON document. A rejected candidate needs a later correction step.
+// Answer supplies a local text candidate. Use the format expected by
+// the processor, such as a JSON document. Add a correction after a rejected candidate.
+// Call supplies provider and model metadata. The application loop owns operation IDs.
 type Answer struct {
 	Text  string
 	Call  gent.ModelCall
@@ -34,14 +35,18 @@ type Refusal struct {
 }
 
 // ToolCall requests one native tool. Arguments is a JSON object; empty selects {}.
-// The local tool returns Result or Err. A configured application ToolChain supplies its own
-// handlers instead. A handled tool failure allows the script to continue.
+// Only Record accepts Result and Err. A Runtime always uses the application ToolChain.
 type ToolCall struct {
 	Name      string
 	Arguments string
 	Result    []gent.ContentPart
 	Err       error
 }
+
+// ModelError returns a provider failure. The application loop controls fallback or retry.
+type ModelError struct{ Err error }
+
+func (s ModelError) scriptStep() Step { return s }
 
 // HistoryMessage appends a selected history entry. Metadata is stored on the entry.
 type HistoryMessage struct {

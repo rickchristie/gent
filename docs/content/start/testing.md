@@ -36,11 +36,35 @@ cost totals. Use `Refusal` for a provider refusal, `Stop` for a recoverable paus
 For streaming catch-up, insert `run.Prefix(32).Rows()` and publish
 `run.Suffix(31).AcceptedEvents(t)`. This redelivers the last stored batch. The client can check
 duplicates by run ID and event sequence number. For provisional Live events, use a real subscriber
-on a harness Runner.
+in your application configuration.
+
+## Use your application loop
+
+Keep your production loop, recorder, tools, attachment store, Hooks and limits. Supply test
+responses through the Runtime. A harness has no connection to real model providers. The
+application tools still run, so supply test clients for their external dependencies.
+
+{{example:harness-roles}}
+
+Use the same [recorded worker](/agent/outputs/#run-a-job-with-an-optional-schema) or typed
+Runner as in production. After running a task, inspect the requests that reached the adapter.
+
+{{example:harness-requests}}
+
+Configure all responses before calling `Runtime()`. Use `h.ForModel("reviewer").ForCall("order")`
+and `.Respond(...)` to match a logical operation. For concurrent calls, use a distinct stable
+`ModelCall.Id` for each operation. Use either keyed scripts or a single sequential script per
+role. A missing role, missing operation or exhausted script fails the call. To test provider
+failure, supply `genttest.ModelError{Err: cause}` and let the application choose the next step.
+
+Use `h.AssertModelCallOrder(t, "planner", "writer")` for sequential calls. Use
+`h.AssertToolCalls(t, "lookup")`, `h.ToolCalls()` and `h.ToolReplies()` to inspect completed
+tools. A scripted `ToolCall` supplies only the request. Only `Record` can supply a synthetic
+tool result, history entry, stop or loop failure.
 
 ## Test worker recovery
 
-Run your own recorder with a scripted loop. A failure after commit reproduces a lost
+Run your own loop and recorder. A failure after commit reproduces a lost
 acknowledgement. A failure at `BeforeSave(1)` leaves the database empty.
 `BeforeNewTurn(1)` fails before admission. Use `Hold()` and `gate.Wait(ctx)` with a timeout
 to inspect the database or send Stop while the worker is at a known operation.
@@ -56,14 +80,18 @@ Then resume on a fresh worker.
 A new harness starts with no worker progress in memory. `Run` records one `NewTurnCall`.
 `Resume` records `RestoreCall` and, after a successful restore, `ContinueCall`. Check
 `replacement.Calls()` for the accepted cursor and original task. Your store can independently
-check which rows the application read. For an application-owned loop,
-`h.Model(index)` supplies a local model for a scripted model step and `h.WrapRecorder(recorder)`
-supplies the save controls.
+check which rows the application read.
+
+Give a replacement harness the full script. Gent saves each script position with its response.
+An accepted replay consumes no response and adds no usage. A rejected save leaves the same step
+available on recovery. Each new run starts at the first response. Later turns in one run continue
+from the last position. Use `h.ForModel("reviewer").At(genttest.BeforeModelCall(2))` to hold
+or fail the second request for one role.
 
 ## Test structured output
 
-Pass your application's output processor to `genttest.RunnerWithOutput`. The returned
-`*executor.Runner[T]` uses the same controls and observations as the text worker.
+Pass your application's output processor to `react.NewLoop`. Use `executor.NewRunner` with
+the same controls and observations as the text worker.
 This example rejects a string where the schema requires a boolean. Gent saves the correction
 and uses the next scripted answer. A replacement worker can resume from that saved step.
 

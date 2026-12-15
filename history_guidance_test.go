@@ -9,6 +9,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -196,7 +198,9 @@ func TestNativeRecoveryGuidance(t *testing.T) {
 				if test.input.program {
 					selected = toolchain.NewJsToolChainWrapper(chain)
 				}
-				return react.NewAgent(model), &gent.Config{ToolChain: selected}
+				return react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+					Runtime:   tt.Runtime(model),
+					ToolChain: selected}
 			}
 			worker, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -324,7 +328,9 @@ func TestInterruptedProgramKeepsSearchDiscovery(t *testing.T) {
 		if !assert.NoError(t, chain.Initialize()) {
 			t.FailNow()
 		}
-		return react.NewAgent(model), &gent.Config{ToolChain: toolchain.NewJsToolChainWrapper(chain)}
+		return react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+			Runtime:   tt.Runtime(model),
+			ToolChain: toolchain.NewJsToolChainWrapper(chain)}
 	}
 	worker, cancel := context.WithCancel(context.Background())
 	defer cancel()

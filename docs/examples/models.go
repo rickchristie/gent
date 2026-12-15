@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/models"
+	"github.com/rickchristie/gent/output"
 )
 
 func openAI(apiKey, modelName string) gent.Model {
@@ -112,9 +113,9 @@ func customEndpoint(baseURL, apiKey, modelName string) gent.Model {
 	return model
 }
 
-func reactOptions(model gent.Model) *react.Agent[string] {
+func reactOptions() *react.Agent[string] {
 	// docs:start react-options
-	loop := react.NewAgent(model).WithCallOptions(
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithCallOptions(
 		gent.WithMaxTokens(2048),
 		gent.WithStreamThinking(true),
 	)

@@ -53,8 +53,8 @@ expect duplicate delivery. For a byte-only store, pass nil for its optional rece
 
 ## Read accepted outcomes
 
-If you only need the latest outcome, stop after successful replay. You need neither a RunView
-nor a Runner.
+If your recorder saved a [separate outcome document](#open-a-saved-outcome), you can skip replay
+to read that result. After a replay, use RunState directly to compare two outcomes.
 
 {{example:saved-turn-outcomes}}
 
@@ -82,7 +82,38 @@ These reads open no attachments. If the value requires file bytes, `SavedOutputV
 an error. Restore the context with an attachment store and call `runner.GetLastTurnResult(execCtx)`
 to read the last completed turn with its bytes.
 
+## Open a saved outcome
+
+A service can return a read-only `*gent.Outcome` to other Go packages. Only the service needs
+the codec registry. [Save the outcome](/storage/save-batches/#save-an-outcome-for-direct-reads)
+with the batch. Keep the run ID and cursor with the document so you can select the correct turn.
+
+After you check that `saved.Outcome` is present for the requested position, open it directly.
+
+{{example:open-outcome}}
+
+Check `err` before returning `opened`. Gent checks the document and the saved result. The caller
+can inspect `opened.Result` and `opened.CompletedAt` before it decodes the answer. A refusal,
+cancellation, stop or limit has no answer. Keep the refusal or limit details in `opened.Result`.
+
+For `ExecutionFinished` with `TerminationSuccess`, read a text answer directly.
+
+{{example:outcome-text}}
+
+Check the error from each read. `Text` requires a saved string. For structured output, use
+[`output.DecodeAnswer`](/agent/outputs/#read-a-saved-json-answer). A missing answer codec can
+fail at this step. Each read decodes a fresh value and opens no attachments.
+
+Keep the original document for storage. The opened outcome holds the reader's registry in
+memory. It cannot replace the batches or a RunStateSnapshot for recovery.
+
 ## Resume on a worker
+
+If the caller reads the answer from storage, use `worker := runner.Recorded()`. Its `Run`
+and `Resume` methods return only the execution result and error. Both require a recorder.
+A missing recorder fails before admission or transfer of state. Typed and recorded calls
+share the same validation, save and release rules. See [jobs with an optional
+schema](/agent/outputs/#run-a-job-with-an-optional-schema).
 
 For a new job, call `runner.Run(ctx, jobId, task)` once. Save the run ID from the first
 accepted batch. The job name alone cannot identify an accepted run.

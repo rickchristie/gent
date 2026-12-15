@@ -1,5 +1,6 @@
-The ReAct loop calls a model, handles requested tools, and validates answer candidates. Models and
-loop policy belong on the loop. Shared execution services belong in `gent.Config`.
+Use `react.NewLoop(modelId, processor)` to choose a model role and an output processor. ReAct
+calls the model, handles tools and validates answers. Bind the role in `gent.Config.Runtime`.
+Keep loop policy and call options on the loop.
 
 ## Set call options
 

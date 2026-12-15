@@ -1,5 +1,10 @@
-For just the latest pause or completion, use `state.CurrentTurnOutcome()` after replaying the
-RunStateSnapshot and its tail. [Read accepted outcomes](/storage/restore/#read-accepted-outcomes)
+To read a pause or completion without replay, call `codecs.PrepareSave` and
+[store the outcome](/storage/save-batches/#save-an-outcome-for-direct-reads) with its batch.
+A service can [open the document](/storage/restore/#open-a-saved-outcome) and return a
+`*gent.Outcome`. Callers can read the answer without a codec registry.
+
+If you store only the batches and optional RunStateSnapshot, use `state.CurrentTurnOutcome()`
+after replay. [Read accepted outcomes](/storage/restore/#read-accepted-outcomes)
 explains how to read the last finished turn while another is in progress. Use
 `gent.SavedOutputValue[string](codecs, outcome)` for a saved text reply or
 [decode a saved JSON answer](/agent/outputs/#read-a-saved-json-answer).
@@ -13,8 +18,8 @@ If you already have a saved RunView, load it with `codecs.Unmarshal`.
 
 In [Recorder.Save](/storage/save-batches/#implement-the-recorder), call
 `save, err := codecs.PrepareSave(batch, capture, 0)`. On success, store `save.Batch.Document`
-and `save.Batch.Receipt` together with any `save.Snapshot`. The receipt contains the batch ID and
-its first and last event numbers.
+and `save.Batch.Receipt` together with any `save.Snapshot` and outcomes you index. The receipt
+contains the batch ID and its first and last event numbers.
 Read the accepted head and the rows for one run from the same database snapshot.
 Here `saved.Head` is the last accepted event number. `saved.read` is a `gent.BatchReader`.
 
@@ -23,6 +28,7 @@ Here `saved.Head` is the last accepted event number. `saved.read` is a `gent.Bat
 Read `gent.ModelUsages(view.Runtime.Stats())` for the conversation or
 `gent.TurnModelUsages(view.Runtime.Stats())` for the latest turn.
 [Read usage by provider and model](/run/configuration/#usage-by-provider-and-model).
+You can also [save a usage map as JSON](/storage/save-batches/#read-usage-from-json).
 
 Gent checks each document, its receipt, and the final event number. A failure on any page
 leaves the view unchanged. Call `Replay` again with a later head to extend a loaded view.

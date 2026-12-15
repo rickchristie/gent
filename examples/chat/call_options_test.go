@@ -45,7 +45,9 @@ func TestChatThinkingUsesAllowedAnthropicSampling(t *testing.T) {
 			defer server.Close()
 			model := models.NewAnthropic(&models.Config{BaseURL: server.URL,
 				Model: test.input.model, APIKey: "fixture"})
-			runner := executor.NewRunner(newAgent(model, "anthropic"), &gent.Config{})
+			runner := executor.NewRunner(newAgent(model, "anthropic"), &gent.Config{
+				Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
+			})
 			execCtx, err := runner.NewExecutionContext(context.Background(), "thinking options")
 			if !assert.NoError(t, err) {
 				return

@@ -9,6 +9,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -113,7 +114,7 @@ func TestProvidersIncompleteRetriesWithoutValidationOrTools(t *testing.T) {
 					validations++
 					return &gent.OutputValidationResult{Accepted: true}, nil
 				})
-				agent := react.NewWithOutput(fixtureModel(test.input.provider, client), out)
+				agent := react.NewLoop(gent.DefaultModelId, out)
 				chain := toolchain.New().RegisterTool(
 					gent.DefineTool("lookup", func(context.Context, providerLookupInput) (
 						*gent.ToolExecutionResponse, error,
@@ -127,6 +128,7 @@ func TestProvidersIncompleteRetriesWithoutValidationOrTools(t *testing.T) {
 					context.Background(),
 					agent,
 					&gent.Config{
+						Runtime:   tt.Runtime(fixtureModel(test.input.provider, client)),
 						ToolChain: chain,
 					},
 				)
@@ -208,8 +210,9 @@ func TestProvidersNativeRefusal(t *testing.T) {
 				validations++
 				return &gent.OutputValidationResult{Accepted: true}, nil
 			})
-			agent := react.NewWithOutput(fixtureModel(test.input.provider, client), out)
-			runner, execCtx := newModelExecution(t, context.Background(), agent, nil)
+			agent := react.NewLoop(gent.DefaultModelId, out)
+			runner, execCtx := newModelExecution(t, context.Background(), agent,
+				&gent.Config{Runtime: tt.Runtime(fixtureModel(test.input.provider, client))})
 			value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read.")))
 			assert.NoError(t, err)
 			assert.Equal(t, "", value)

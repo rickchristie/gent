@@ -9,6 +9,7 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/internal/modelcontext"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -192,7 +193,7 @@ func TestProviderImageFailureUsesSafeGuidance(t *testing.T) {
 			loop := modelFixtureLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 				request := gent.NewModelCallRequest([]*gent.ModelMessage{{Role: gent.ChatMessageTypeHuman,
 					Parts: []gent.ContentPart{gent.ImageURLPart("https://media.example.test/expired")}}})
-				stream, err := execCtx.GenerateContentStream(model, gent.ModelCall{}, request)
+				stream, err := execCtx.GenerateModelStream(gent.DefaultModelId, gent.ModelCall{}, request)
 				if err != nil {
 					return nil, err
 				}
@@ -204,7 +205,8 @@ func TestProviderImageFailureUsesSafeGuidance(t *testing.T) {
 				}
 				return modelFixtureDone(execCtx)
 			})
-			runner, execCtx := newModelExecution(t, context.Background(), loop, nil)
+			runner, execCtx := newModelExecution(t, context.Background(), loop,
+				&gent.Config{Runtime: tt.Runtime(model)})
 			_, _, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Read the image.")))
 			assert.Equal(t, test.expected.failure, err != nil)
 			assert.Equal(t, test.expected.requests, requests)

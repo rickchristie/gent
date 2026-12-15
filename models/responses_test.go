@@ -12,6 +12,8 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -116,7 +118,9 @@ tool.call({tool:"read",args:{id:first.parts.find(part => part.kind === "data").d
 							return capturedToolResponse("record", nil)
 						}).Description("Read the next record").ParameterSchema(responseInputSchema()).MustBuild())
 				chain := toolchain.NewJsToolChainWrapper(registry).WithDirectCallDisabled()
-				return react.NewAgent(model), &gent.Config{ToolChain: chain}
+				return react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), &gent.Config{
+					Runtime:   tt.Runtime(model),
+					ToolChain: chain}
 			}
 			agent, config := build()
 			worker, cancel := context.WithCancel(context.Background())
