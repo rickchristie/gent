@@ -165,6 +165,7 @@ func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
 	// Only the IDs actually read from the prefix belong to the receipt. A local definition
 	// stays local even if the same text also exists in the target's history.
 	basis.prefix = nil
+	basis.aliases = decoder.aliases
 	switch v := result.(type) {
 	case SaveBatch:
 		v.texts = basis

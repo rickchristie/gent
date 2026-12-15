@@ -24,6 +24,11 @@ type Config struct {
 	CompactionTrigger  CompactionTrigger
 	CompactionStrategy CompactionStrategy
 	NewLoopData        func() LoopData
+
+	// IncludeOutputInstructions appends nonempty Output.Instructions as the last system
+	// message on each NewTurn. Only caller messages carry over to the next task. Restore
+	// and Continue reuse the saved prefix. The default leaves the entire prefix to the caller.
+	IncludeOutputInstructions bool
 }
 
 // RecordingConfig bounds unsaved event evidence. These are hard allowances, not save triggers.

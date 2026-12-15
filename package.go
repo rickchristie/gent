@@ -40,14 +40,15 @@
 //
 // # Prompts and output
 //
-// Task.Instructions supplies the effective system prefix. Nil inherits it, a non-nil slice replaces
-// it, and an empty slice clears it. Task.Messages contains conversation messages with at least one
+// Task.Instructions supplies the caller's system messages. Nil inherits them, a non-nil slice
+// replaces them, and an empty slice clears them. Task.Messages contains at least one
 // user message and no system message. NewTask builds one user message from ordered ContentPart
 // values.
 // Task admission freezes its evidence. Generated corrections do not become user-authored input.
 //
-// The caller decides whether to include Output.Instructions. Configure applies native controls;
-// local validation still runs. Output.Process receives selected answer-candidate content. Expected
+// Config.IncludeOutputInstructions adds nonempty Output.Instructions after the caller's system
+// messages on each NewTurn. Continue uses the saved prefix. Configure applies native controls
+// and local validation still runs. Output.Process receives answer-candidate content. Expected
 // rejection returns steering; an error stops the attempt. ReAct retains the native candidate and
 // correction until the next main request. Corrections use the ordinary configured limits.
 //

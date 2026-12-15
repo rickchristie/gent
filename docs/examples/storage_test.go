@@ -19,20 +19,20 @@ type pauseLoop struct{}
 
 type firstCaptureStore struct {
 	*MemoryStore
-	first  []byte
+	first  *gent.StoredSnapshot
 	phases []gent.ExecutionPhase
 }
 
 func (store *firstCaptureStore) Commit(ctx context.Context, batch *gent.SaveBatch,
-	data, state []byte,
+	save *gent.PreparedSave,
 ) error {
-	if err := store.MemoryStore.Commit(ctx, batch, data, state); err != nil {
+	if err := store.MemoryStore.Commit(ctx, batch, save); err != nil {
 		return err
 	}
-	if state != nil {
+	if save.Snapshot != nil {
 		store.phases = append(store.phases, batch.Checkpoint.Phase)
 		if store.first == nil {
-			store.first = state
+			store.first = save.Snapshot
 		}
 	}
 	return nil
@@ -88,15 +88,15 @@ func TestRecorderCapturesCompaction(t *testing.T) {
 			require.Equal(t, test.expected.captures, store.phases)
 
 			saved := store.Read(execCtx.RunId())
-			full, err := replayBatches(execCtx.RunId(), saved.Batches, codecs)
+			full, err := replayBatches(t.Context(), execCtx.RunId(), saved, codecs)
 			require.NoError(t, err)
-			loaded, err := codecs.UnmarshalRunState(saved.State)
+			loaded, err := codecs.UnmarshalRunState(saved.Snapshot.Document)
 			require.NoError(t, err)
 			require.Equal(t, gent.RunStateReady, loaded.Status)
 			var replayedCaptures []gent.ExecutionPhase
 			for _, row := range saved.Batches {
 				var batch gent.SaveBatch
-				require.NoError(t, codecs.Unmarshal(row.Data, &batch))
+				require.NoError(t, codecs.Unmarshal(row.Document, &batch))
 				if batch.ShouldCaptureRunStateSnapshot(0) {
 					replayedCaptures = append(replayedCaptures, batch.Checkpoint.Phase)
 				}
@@ -176,11 +176,11 @@ func TestReplayExamples(t *testing.T) {
 			assert.Equal(t, test.expected.pause, result.Status)
 			originalTurn := execCtx.TurnId()
 			saved := store.Read(execCtx.RunId())
-			full, err := replayBatches(execCtx.RunId(), saved.Batches, config.Codecs)
+			full, err := replayBatches(t.Context(), execCtx.RunId(), saved, config.Codecs)
 			if !assert.NoError(t, err) {
 				return
 			}
-			view, err := replayArchive(execCtx.RunId(), saved, config.Codecs)
+			view, err := replayArchive(t.Context(), execCtx.RunId(), saved, config.Codecs)
 			assert.NoError(t, err)
 			assert.Equal(t, saved.Head, view.LastAppliedEventSequenceNumber)
 			assert.Equal(t, view.Activity, accepted.Events)
@@ -188,9 +188,11 @@ func TestReplayExamples(t *testing.T) {
 			short := saved
 			last := saved.Batches[len(saved.Batches)-1]
 			short.Batches = saved.Batches[:len(saved.Batches)-1]
-			partial, err := replayArchive(execCtx.RunId(), short, config.Codecs)
-			assert.EqualError(t, err, fmt.Sprintf("archive ends at %d, expected %d",
-				last.Receipt.FirstEventSequenceNumber-1, saved.Head))
+			partial, err := replayArchive(t.Context(), execCtx.RunId(), short, config.Codecs)
+			assert.ErrorIs(t, err, gent.ErrArchiveIncomplete)
+			assert.EqualError(t, err, fmt.Sprintf("%s: run %q reached event %d, expected %d",
+				gent.ErrArchiveIncomplete, execCtx.RunId(), last.Receipt.FirstEventSequenceNumber-1,
+				saved.Head))
 			assert.Nil(t, partial)
 			response := httptest.NewRecorder()
 			require.NoError(t, writeRunDisplay(response, config.Codecs, view))
@@ -202,20 +204,10 @@ func TestReplayExamples(t *testing.T) {
 			assert.NoError(t, err)
 			state := full
 			if test.input.capture {
-				if !assert.NotEmpty(t, captures.first) {
-					return
-				}
-				loaded, err := config.Codecs.UnmarshalRunState(captures.first)
-				assert.NoError(t, err)
-				var tail [][]byte
-				for _, row := range saved.Batches {
-					if row.Receipt.FirstEventSequenceNumber >
-						loaded.State.LastAppliedEventSequenceNumber() {
-						tail = append(tail, row.Data)
-					}
-				}
-				assert.NotEmpty(t, tail)
-				state, err = replayTail(captures.first, tail, config.Codecs)
+				require.NotNil(t, captures.first)
+				require.Less(t, captures.first.EventNumber, saved.Head)
+				saved.Snapshot = captures.first
+				state, err = loadRunState(t.Context(), execCtx.RunId(), saved, config.Codecs)
 				assert.NoError(t, err)
 				after, err := config.Codecs.MarshalRunState(state)
 				assert.NoError(t, err)
@@ -247,7 +239,7 @@ func TestReplayExamples(t *testing.T) {
 			assert.NotEqual(t, originalTurn, restored.TurnId())
 			// The exact retry is a no-op, including when its savepoint is old.
 			var batch gent.SaveBatch
-			assert.NoError(t, config.Codecs.Unmarshal(saved.Batches[0].Data, &batch))
+			assert.NoError(t, config.Codecs.Unmarshal(saved.Batches[0].Document, &batch))
 			storedBefore := store.Read(execCtx.RunId())
 			assert.NoError(t, base.Save(context.Background(), &batch, nil))
 			assert.Equal(t, storedBefore, store.Read(execCtx.RunId()))
@@ -273,8 +265,7 @@ func TestCodecsAndInvalidReplay(t *testing.T) {
 	decoded, err := custom.Decode(encoded)
 	assert.NoError(t, err)
 	assert.Equal(t, Progress{3, 1}, decoded)
-	state, err := replayBatches("", nil, codecs)
-	assert.NoError(t, err)
+	state := gent.NewRunState("")
 	runner := executor.NewRunner(&LocalLoop{}, &gent.Config{Codecs: codecs})
 	result, err := runner.Restore(context.Background(), state)
 	assert.NoError(t, err)

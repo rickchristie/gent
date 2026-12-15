@@ -30,14 +30,17 @@ const (
 )
 
 type symbol struct {
-	Name    string     `json:"name"`
-	Package string     `json:"package"`
-	Kind    symbolKind `json:"kind"`
-	Code    string     `json:"code"`
-	Doc     string     `json:"doc"`
-	Source  string     `json:"source"`
-	Line    int        `json:"line"`
-	Alias   string     `json:"-"`
+	Name     string     `json:"name"`
+	Package  string     `json:"package"`
+	Kind     symbolKind `json:"kind"`
+	Code     string     `json:"code"`
+	Doc      string     `json:"doc"`
+	Source   string     `json:"source"`
+	Line     int        `json:"line"`
+	Alias    string     `json:"-"`
+	instance *ast.IndexListExpr
+	receiver ast.Expr
+	method   *ast.FuncDecl
 }
 
 func main() {
@@ -80,12 +83,20 @@ func run() error {
 			if item.Doc == "" {
 				item.Doc = original.Doc
 			}
+			owner := item.Alias
+			if original.instance != nil {
+				owner = original.Alias
+			}
 			for name, method := range core {
-				if strings.HasPrefix(name, item.Alias+".") {
-					method.Name = item.Name + strings.TrimPrefix(name, item.Alias)
-					method.Package = item.Package
-					public = append(public, method)
+				if !strings.HasPrefix(name, owner+".") {
+					continue
 				}
+				if original.instance != nil {
+					method.Code = original.signature(method.method)
+				}
+				method.Name = item.Name + strings.TrimPrefix(name, owner)
+				method.Package = item.Package
+				public = append(public, method)
 			}
 		}
 		public = append(public, item)
@@ -107,6 +118,41 @@ func run() error {
 	return json.NewEncoder(os.Stdout).Encode(unique)
 }
 
+// A public alias can fix a result type on a shared private builder. Show each method with
+// its public receiver and concrete result. Leave the shared syntax tree intact for the next
+// alias. For example, ToolBuilder.Build returns Tool[I] and ToolSpecBuilder.Build returns
+// *ToolSpec[I].
+func (alias symbol) signature(source *ast.FuncDecl) string {
+	receiver := source.Recv.List[0].Type
+	if ptr, ok := receiver.(*ast.StarExpr); ok {
+		receiver = ptr.X
+	}
+	types := map[string]ast.Expr{code(receiver): alias.receiver}
+	for i, param := range receiver.(*ast.IndexListExpr).Indices {
+		types[code(param)] = alias.instance.Indices[i]
+	}
+	bind := func(fields *ast.FieldList) *ast.FieldList {
+		if fields == nil {
+			return nil
+		}
+		result := &ast.FieldList{}
+		for _, field := range fields.List {
+			item := *field
+			if ptr, ok := field.Type.(*ast.StarExpr); ok {
+				if t := types[code(ptr.X)]; t != nil {
+					item.Type = &ast.StarExpr{X: t}
+				}
+			} else if t := types[code(field.Type)]; t != nil {
+				item.Type = t
+			}
+			result.List = append(result.List, &item)
+		}
+		return result
+	}
+	return code(&ast.FuncDecl{Recv: bind(source.Recv), Name: source.Name,
+		Type: &ast.FuncType{Params: bind(source.Type.Params), Results: bind(source.Type.Results)}})
+}
+
 func extract(root, path string) ([]symbol, error) {
 	files, err := filepath.Glob(filepath.Join(root, path, "*.go"))
 	if err != nil {
@@ -123,7 +169,7 @@ func extract(root, path string) ([]symbol, error) {
 			return nil, err
 		}
 		for _, decl := range file.Decls {
-			items := declarations(decl)
+			items := declarations(decl, path == "internal/core", set)
 			for _, item := range items {
 				item.Package = path
 				if path == "." {
@@ -141,7 +187,7 @@ func extract(root, path string) ([]symbol, error) {
 	return result, nil
 }
 
-func declarations(decl ast.Decl) []symbol {
+func declarations(decl ast.Decl, core bool, set *token.FileSet) []symbol {
 	switch decl := decl.(type) {
 	case *ast.FuncDecl:
 		if !decl.Name.IsExported() {
@@ -150,14 +196,14 @@ func declarations(decl ast.Decl) []symbol {
 		name := decl.Name.Name
 		if decl.Recv != nil {
 			receiver := typeName(decl.Recv.List[0].Type)
-			if !ast.IsExported(receiver) {
+			if !core && !ast.IsExported(receiver) {
 				return nil
 			}
 			name = receiver + "." + name
 		}
 		doc := decl.Doc.Text()
 		decl.Body, decl.Doc = nil, nil
-		return []symbol{{Name: name, Kind: symbolFunction, Code: code(decl), Doc: doc}}
+		return []symbol{{Name: name, Kind: symbolFunction, Code: code(decl), Doc: doc, method: decl}}
 	case *ast.GenDecl:
 		var result []symbol
 		for _, spec := range decl.Specs {
@@ -170,6 +216,20 @@ func declarations(decl ast.Decl) []symbol {
 					Doc: textOr(spec.Doc.Text(), decl.Doc.Text())}
 				if spec.Assign.IsValid() {
 					item.Alias = typeName(spec.Type)
+					if args, ok := spec.Type.(*ast.IndexListExpr); ok && core &&
+						!ast.IsExported(item.Alias) && spec.TypeParams != nil {
+						item.instance = args
+						var params []ast.Expr
+						for _, group := range spec.TypeParams.List {
+							for _, name := range group.Names {
+								params = append(params, name)
+							}
+						}
+						item.receiver = &ast.IndexListExpr{X: spec.Name, Indices: params}
+						// All fields of the shared builder are private.
+						spec.Assign = token.NoPos
+						spec.Type = &ast.StructType{Fields: &ast.FieldList{}}
+					}
 				}
 				if structure, ok := spec.Type.(*ast.StructType); ok {
 					var fields []*ast.Field
@@ -180,7 +240,9 @@ func declarations(decl ast.Decl) []symbol {
 					}
 					structure.Fields.List = fields
 				}
-				item.Code = code(&ast.GenDecl{Tok: token.TYPE, Specs: []ast.Spec{spec}})
+				// Field comments need the original line positions. An empty file set puts
+				// them after the closing brace and can drop the instructions for a field.
+				item.Code = sourceCode(set, &ast.GenDecl{Tok: token.TYPE, Specs: []ast.Spec{spec}})
 				result = append(result, item)
 			case *ast.ValueSpec:
 				for index, name := range spec.Names {
@@ -234,8 +296,12 @@ func textOr(first, second string) string {
 }
 
 func code(node ast.Node) string {
+	return sourceCode(token.NewFileSet(), node)
+}
+
+func sourceCode(set *token.FileSet, node ast.Node) string {
 	var output bytes.Buffer
-	if err := format.Node(&output, token.NewFileSet(), node); err != nil {
+	if err := format.Node(&output, set, node); err != nil {
 		panic(err)
 	}
 	return output.String()

@@ -1,0 +1,114 @@
+{
+  "release": "v0.17.0",
+  "checkedOn": "2026-12-15",
+  "providers": {
+    "OpenAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "gpt-6-luna",
+      "imageModel": "gpt-6-luna",
+      "comparison": [
+        "v0.16.0 sent 63 Luna requests. The traces count requests without billed token totals.",
+        "Standard USD per million input, cached input and output tokens follow.",
+        "The test default, GPT-5.4 mini, costs $0.75/$0.075/$4.50.",
+        "GPT-6 Luna costs $0.10/$0.01/$0.50. GPT-5.6 Luna costs $0.20/$0.02/$1.20.",
+        "GPT-5.4 nano costs $0.20/$0.02/$1.25. GPT-4o mini costs $0.15/$0.075/$0.60.",
+        "Above 272,000 input tokens, Luna doubles input and cache rates and charges 1.5x output.",
+        "The cheaper GPT-5 nano retired on December 11 and is absent from the account catalog.",
+        "Image tools cost extra. GPT Image 2.6 costs $8/$2/$30 per million image tokens.",
+        "The native tool selects the image model. The traces omit the final image token count."
+      ],
+      "coverage": [
+        "The account lists GPT-6 Luna. It passed every OpenAI case in v0.16.0.",
+        "These cover parallel calls, cancellation, image input, native tools and JSON schemas.",
+        "Keep the Responses image tool for JPEG correction and the same recovery and browser tests."
+      ],
+      "sources": [
+        "https://developers.openai.com/api/docs/models",
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+        "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+        "https://developers.openai.com/api/docs/models/gpt-5.4-nano",
+        "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+        "https://developers.openai.com/api/docs/guides/tools-image-generation",
+        "https://developers.openai.com/api/docs/deprecations"
+      ]
+    },
+    "Anthropic": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "claude-haiku-5-5",
+      "cases": {
+        "chat-airline": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Keep adaptive thinking across the policy hook's changes to the system prefix."
+        },
+        "chat-ecommerce": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Haiku rejected the saved thinking signature after the system prefix changed."
+        }
+      },
+      "comparison": [
+        "v0.16.0 sent 40 Haiku 5.5 and 16 Sonnet 4.6 requests. The account lists both models.",
+        "Standard USD per million input, cache-read and output tokens follow.",
+        "Haiku 5.5 costs $0.10/$0.01/$0.50 at up to 100,000 input tokens, then $0.50/$0.05/$2.50.",
+        "Haiku 4.5 costs $1/$0.10/$5. Sonnet 4.6 costs $3/$0.30/$15.",
+        "Sonnet 5 costs $2/$0.20/$10. Sonnet 5.5 costs $2/$0.10/$10."
+      ],
+      "coverage": [
+        "Haiku 5.5 covers tools, vision, JSON, cancellation, concurrent calls and recovery.",
+        "It uses provider sampling defaults. There is no native image-generation case.",
+        "Keep the Sonnet 4.6 test default for both chats with adaptive thinking and temperature 1.",
+        "The policy hook changes the system prefix. Haiku 4.5 lacks adaptive thinking.",
+        "Haiku 5.5 rejected the saved signature. Sonnet 5.5 also checks the prefix.",
+        "Sonnet 5 also restricts sampling. The 4.6 regression checks the explicit temperature."
+      ],
+      "sources": [
+        "https://platform.claude.com/docs/en/models/overview",
+        "https://platform.claude.com/docs/en/about-claude/pricing",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide",
+        "https://platform.claude.com/docs/en/build-with-claude/thinking",
+        "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks",
+        "https://platform.claude.com/docs/en/models/sonnet-5/overview"
+      ]
+    },
+    "xAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "grok-4.3",
+      "imageModel": "grok-4.7",
+      "pins": {
+        "grok-4.3": "Six streaming scenarios exercise the baseline model and its stream behavior.",
+        "grok-4.20-0309-reasoning": "Check the reasoning stream from the dated 4.20 model.",
+        "grok-4.7": "Keep the airline and billing regression runs on their original tool planner."
+      },
+      "comparison": [
+        "v0.16.0 sent 69 calls to 4.3, 24 to 4.7 and one to the dated reasoning model.",
+        "Standard USD per million input, cached input and output tokens follow.",
+        "Grok 4.3 and the dated 4.20 cost $1.25/$0.20/$2.50. Grok 4.5 costs $2/$0.30/$6.",
+        "Grok 4.6 and 4.7 cost $2/$0.50/$6. The retired fast aliases now resolve to 4.3.",
+        "At 200,000 tokens and above, 4.3 costs $2.50/$0.40/$5 and 4.7 costs $4/$1/$12.",
+        "The native image tool uses Grok Imagine Image 2.0. Each input image costs $0.01.",
+        "Output costs $0.04 to $0.08 per image depending on resolution and quality."
+      ],
+      "coverage": [
+        "Keep the 4.3 test default for text, vision, tools, concurrency and recovery.",
+        "Keep 4.7 for native image generation and the edit tag observed during JPEG correction.",
+        "Keep the dated reasoning stream and the pinned airline and ecommerce tool planner.",
+        "The account lists all three required IDs. All three passed in v0.16.0.",
+        "The $0.02 standalone image endpoint cannot exercise the native image tool."
+      ],
+      "sources": [
+        "https://docs.grok.com/developers/models",
+        "https://docs.grok.com/developers/models/grok-4.3",
+        "https://docs.grok.com/developers/models/grok-4.20-0309-reasoning",
+        "https://docs.grok.com/developers/models/grok-4.7",
+        "https://docs.grok.com/developers/migration/may-15-retirement",
+        "https://docs.grok.com/developers/tools/image-generation",
+        "https://docs.grok.com/developers/pricing"
+      ]
+    }
+  }
+}

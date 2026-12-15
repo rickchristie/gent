@@ -275,7 +275,7 @@ type PolicySuggestion struct {
 // SuggestPolicies searches for policies relevant to the given conversation text.
 // It chunks the text with [search.MarkdownChunker], searches for each chunk, merges
 // results by policy ID (keeping the highest score), and returns the top-K suggestions
-// sorted by relevance. Returns nil if no policies match.
+// by decreasing score, then by increasing policy ID. Returns nil if no policies match.
 //
 // This is used for pre-populating the system prompt with likely-relevant policy IDs
 // before the agent loop starts, so the agent knows which policies to fetch via
@@ -315,13 +315,16 @@ func (t *PolicySearchTool) SuggestPolicies(
 		}
 	}
 
-	// Sort by score descending and take top-K.
+	// Merging chunks through a map loses the fuser's tie order. Restore it before the limit.
 	sorted := make([]scored, 0, len(best))
 	for id, score := range best {
 		sorted = append(sorted, scored{id, score})
 	}
 	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].score > sorted[j].score
+		if sorted[i].score != sorted[j].score {
+			return sorted[i].score > sorted[j].score
+		}
+		return sorted[i].id < sorted[j].id
 	})
 	if topK > 0 && len(sorted) > topK {
 		sorted = sorted[:topK]

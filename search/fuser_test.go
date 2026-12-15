@@ -7,6 +7,62 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestWeightedLinearFuserRanksTiesBeforeTopK(t *testing.T) {
+	fuser := &WeightedLinearFuser{
+		Weights:          map[string]float64{"bm25": 0.5, "semantic": 0.5},
+		NormalizeSources: map[string]bool{"bm25": true},
+	}
+	results := map[string][]SearchResult{
+		"bm25": {
+			{Id: "z", Score: 4, Snippet: "best", Metadata: map[string]any{TheoreticalMaxKey: 4.0}},
+			{Id: "policy-2", Score: 2, Snippet: "keyword"},
+		},
+		"semantic": {
+			{Id: "policy-10", Score: 0.5, Snippet: "vector", SnippetLocation: &SnippetLocation{Start: 7}},
+			{Id: "a", Score: 0.25, Snippet: "last"},
+		},
+	}
+	// The raw scores differ. After normalization, both policies score 0.25.
+	ranked := []SearchResult{
+		{Id: "z", Score: 0.5, Snippet: "best", Metadata: map[string]any{
+			"bm25_raw": 4.0, "bm25_normalized": 1.0, "bm25_weighted": 0.5,
+		}},
+		{Id: "policy-10", Score: 0.25, Snippet: "vector", SnippetLocation: &SnippetLocation{Start: 7},
+			Metadata: map[string]any{
+				"semantic_raw": 0.5, "semantic_normalized": 0.5, "semantic_weighted": 0.25,
+			}},
+		{Id: "policy-2", Score: 0.25, Snippet: "keyword", Metadata: map[string]any{
+			"bm25_raw": 2.0, "bm25_normalized": 0.5, "bm25_weighted": 0.25,
+		}},
+		{Id: "a", Score: 0.125, Snippet: "last", Metadata: map[string]any{
+			"semantic_raw": 0.25, "semantic_normalized": 0.25, "semantic_weighted": 0.125,
+		}},
+	}
+	type input struct{ topK int }
+	type expected struct {
+		results []SearchResult
+		err     error
+	}
+	type testCase struct {
+		name string
+		in   input
+		want expected
+	}
+	for _, tc := range []testCase{
+		{"all results", input{0}, expected{ranked, nil}},
+		{"limit inside tie", input{2}, expected{ranked[:2], nil}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Each merge builds a fresh map. Its iteration order must not decide the winner.
+			for range 32 {
+				got, err := fuser.Fuse(results, tc.in.topK)
+				require.ErrorIs(t, err, tc.want.err)
+				require.Equal(t, tc.want.results, got)
+			}
+		})
+	}
+}
+
 func TestWeightedLinearFuser(t *testing.T) {
 	type input struct {
 		weights          map[string]float64

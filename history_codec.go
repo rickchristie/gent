@@ -1,6 +1,8 @@
 package gent
 
 import (
+	"fmt"
+
 	core "github.com/rickchristie/gent/internal/core"
 )
 
@@ -21,4 +23,23 @@ type CodecRegistry = core.CodecRegistry
 
 func NewCodecRegistry(options ...CodecOption) *CodecRegistry {
 	return core.NewCodecRegistry(options...)
+}
+
+// CodecProvider supplies bindings needed to read and write saved runs. A loop, a tool chain
+// and a ToolSpec can contribute to the same registry without starting an execution.
+type CodecProvider interface {
+	RegisterCodecs(*CodecRegistry) error
+}
+
+// NewConfiguredCodecRegistry registers providers in order. Include specifications for retired
+// tools whose calls remain in storage. The first failure returns no partial registry.
+// For custom limits or compression, call RegisterCodecs on a registry made with NewCodecRegistry.
+func NewConfiguredCodecRegistry(providers ...CodecProvider) (*CodecRegistry, error) {
+	codecs := NewCodecRegistry()
+	for i, provider := range providers {
+		if err := provider.RegisterCodecs(codecs); err != nil {
+			return nil, fmt.Errorf("gent: register codec provider %d (%T): %w", i, provider, err)
+		}
+	}
+	return codecs, nil
 }

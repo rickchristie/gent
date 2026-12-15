@@ -164,6 +164,10 @@ func TestSavedFrameworkErrorClassifications(t *testing.T) {
 	}
 	cases := []testCase{
 		{input{ErrEventGap}, expected{"event_gap"}},
+		{input{ErrIncompatibleCodec}, expected{"incompatible_codec"}},
+		{input{ErrReceiptMismatch}, expected{"receipt_mismatch"}},
+		{input{ErrArchiveIncomplete}, expected{"archive_incomplete"}},
+		{input{ErrInvalidArchive}, expected{"invalid_archive"}},
 		{input{ErrWrongRun}, expected{"wrong_run"}},
 		{input{ErrHistoryConflict}, expected{"history_conflict"}},
 		{input{ErrPersistenceStopped}, expected{"persistence_stopped"}},

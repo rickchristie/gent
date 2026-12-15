@@ -1,6 +1,7 @@
 package examples
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -49,6 +50,31 @@ func schemaOutput() (*output.SchemaOutput[Answer], error) {
 	// docs:end output-schema
 	return out, nil
 }
+
+// docs:start output-save-schema
+func answerSchema() (json.RawMessage, error) {
+	out, err := output.NewJsonOutput[Answer](schema.Field("count").Min(0))
+	if err != nil {
+		return nil, err
+	}
+	return out.MarshalSchema()
+}
+
+// docs:end output-save-schema
+
+// docs:start output-load-schema
+func answerWorker(model gent.Model, document json.RawMessage, config *gent.Config) (
+	*executor.Runner[json.RawMessage], error,
+) {
+	out, err := output.NewSchemaOutputFromJSON[json.RawMessage](document)
+	if err != nil {
+		return nil, err
+	}
+	loop := react.NewWithOutput(model, out)
+	return executor.NewRunner(loop, config), nil
+}
+
+// docs:end output-load-schema
 
 func textOutput() *output.TextOutput {
 	// docs:start output-validator
@@ -100,6 +126,14 @@ func (*TrimmedOutput) Process(execCtx *gent.ExecutionContext, parts []gent.Conte
 }
 
 // docs:end output-custom
+
+func guidedRunner(model gent.Model, out gent.Output[Answer]) *executor.Runner[Answer] {
+	// docs:start output-guidance
+	loop := react.NewWithOutput(model, out)
+	runner := executor.NewRunner(loop, &gent.Config{IncludeOutputInstructions: true})
+	// docs:end output-guidance
+	return runner
+}
 
 func outputInstructions(out gent.Output[string]) *gent.Task {
 	// docs:start output-instructions

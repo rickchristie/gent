@@ -1,6 +1,9 @@
 Configure the loop and `gent.Config` before creating or restoring a context. Treat configuration and
 reachable values as read-only while in use. Progress belongs to the execution context.
 
+Set [`IncludeOutputInstructions`](/agent/tasks/#include-output-guidance) to append the output
+processor's guidance on each new turn. A resumed turn keeps its accepted instructions.
+
 ## Select limits
 
 {{example:config-limits}}
@@ -38,10 +41,18 @@ All four implement `gent.StatsReader`. An empty replay target has zero usage.
 
 ## Usage by provider and model
 
-Pass any of those readers to this function. It returns one row per provider and model, sorted
-by provider and name. Use `GetTurnCounter` instead of `GetCounter` for the current reply.
+Use any `gent.StatsReader`. This example reads the accepted usage from a replayed RunView.
 
 {{example:model-usage}}
+
+Both lists contain one `gent.ModelUsage` per recorded pair, sorted by `Provider` and `Model`.
+Both return nil before the first recorded pair. `conversation` covers the full run. `reply`
+starts at the latest `NewTurn` and includes work before a pause. Models used only on earlier
+turns have zero counts in `reply`.
+
+`UsageFor` reads the run totals for one pair. For a missing pair it returns the requested names
+and zero counts. Check the list if you must distinguish a missing model from one with no
+reported usage. You can change the returned rows without changing the statistics.
 
 Gent uses the provider and model on `AfterModelCallEvent`. A missing identifier stays empty.
 The response can name a different model version. For example, if two providers each serve
@@ -49,10 +60,11 @@ The response can name a different model version. For example, if two providers e
 `gent.SCInputTokensFor + "policy"` still covers both. Use `gent.TotalTokensFor(provider, name)`
 in a `LimitExactKey` rule to limit input plus output for one pair.
 
-Input includes cache reads. For 51 input tokens, 11 cached tokens and 7 output tokens, the total
-is 58. `gent.SCCachedInputTokens` counts cache reads across the run. Zero can mean the provider
-did not report cache usage. Provider charges can include cache writes or work lost before a save.
-Keep the response metadata if your price calculation needs those details.
+If `policy.InputTokens` is 51, `policy.CachedInputTokens` is 11 and `policy.OutputTokens` is 7,
+the total is 58. The 51 input tokens already include the 11 cache reads.
+`gent.SCCachedInputTokens` counts cache reads across the run. Zero can mean the provider did
+not report cache usage. Your application applies prices and converts currencies. Keep response
+metadata for other charges such as cache writes. Unsaved work can also incur charges.
 
 Earlier saves retain their original counters. Provider breakdowns and cache counters start with
 calls recorded by a writer that tracks them. A compact snapshot cannot recover missing details.

@@ -94,6 +94,24 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 	assert.False(t, bytes.Equal(rows[0].Document, run.Rows()[0].Document))
 }
 
+func TestRowBatchOwnsDecodedValues(t *testing.T) {
+	codecs := gent.NewCodecRegistry()
+	run := genttest.Record(t, genttest.Scenario{Codecs: codecs})
+	require.NoError(t, run.Err)
+	for _, row := range run.Rows() {
+		var want gent.SaveBatch
+		require.NoError(t, codecs.Unmarshal(row.Document, &want))
+		first, second := row.Batch(t, codecs), row.Batch(t, codecs)
+		require.Equal(t, &want, first)
+		first.BatchId = "changed"
+		first.Events[0].RunId = "changed"
+		first.Checkpoint.EventSequenceNumber = 0
+		assert.Equal(t, &want, second)
+		assert.Equal(t, &want, row.Batch(t, codecs))
+		assert.Equal(t, want.Receipt(), row.Receipt)
+	}
+}
+
 func TestScriptedOutcomes(t *testing.T) {
 	failure := errors.New("worker interrupted")
 	type input struct {

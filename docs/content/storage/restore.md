@@ -9,30 +9,52 @@ See [Storage compatibility](/storage/codecs/#upgrade-gent-with-saved-runs).
 
 ## Replay all batches
 
-`saved` contains complete encoded batches and their stored receipts in accepted order.
-`runId` is the known non-empty run ID.
+Use the non-empty `runId` and read one fixed accepted head. Here `saved.Head` is the last
+accepted event number. The [batch reader](/start/inspect-run/#read-a-page-from-sql) returns
+complete documents with their stored receipts. Gent checks the rows and the final cursor.
 
 {{example:restore-batches}}
 
-Pass the stored row receipt to check the ID and inclusive event range. A duplicate or rejected
-row leaves the state unchanged. A byte-only store passes nil for the receipt. Gent still checks
-the document, digest, run identity, and event sequence. After the last page, check the state cursor
-against the accepted head from the same storage read.
+You can also call `Replay` on a previously loaded state. It starts after the current cursor.
+`PageSize` counts batches and defaults to 16. An empty run has head zero. An empty state has
+no accepted work for a Runner to restore.
 
 ## Load a RunStateSnapshot
 
-`data` is the encoded capture:
+For a worker, use one call with or without a RunStateSnapshot. Read the head, snapshot and
+batches from the same consistent storage read. Save the snapshot bytes in
+`gent.StoredSnapshot.Document` and its accepted event number in `EventNumber`.
 
 {{example:restore-state}}
 
-Apply the `tail` returned by storage:
+With a nil `Snapshot`, Gent starts at event zero. With a snapshot, Gent checks its integrity,
+run ID and indexed event number, then reads only the accepted tail. A snapshot at the head
+needs no batch reads. An invalid snapshot returns an error and a nil state. Gent never silently
+discards it to start a full replay.
 
-{{example:restore-tail}}
+## Replay errors
+
+Use `errors.Is(err, gent.ErrIncompatibleCodec)` to check whether a reader lacks support for
+saved data. The same errors apply to `LoadRunState`, `RunState.Replay` and `RunView.Replay`.
+
+| Error | What to check |
+| --- | --- |
+| `ErrIncompatibleCodec` | Codec registration, storage format, run schema or checkpoint version |
+| `ErrWrongRun` | The run ID on the target, batch or snapshot |
+| `ErrReceiptMismatch` | Batch ID, first or last event, or the snapshot's indexed event number |
+| `ErrEventGap` | Missing intermediate rows, overlaps, duplicates or wrong order |
+| `ErrArchiveIncomplete` | Missing tail, head inside a batch, or cursor past the selected head |
+| `ErrInvalidArchive` | Document, digest, data limits or invalid state transition |
+
+A reader or application codec failure retains its cause. Cancellation stops replay. A failed
+`Replay` leaves the whole target unchanged. Fix the cause and retry from that same target.
+Use `ApplyStoredBatch` for an individual row when you need the exact `ApplyStateResult` or
+expect duplicate delivery. For a byte-only store, pass nil for its optional receipt.
 
 ## Read accepted outcomes
 
-If you only need the latest outcome, stop after replay. Check the run ID and final event number
-against the accepted head from the same storage read. You need neither a RunView nor a Runner.
+If you only need the latest outcome, stop after successful replay. You need neither a RunView
+nor a Runner.
 
 {{example:saved-turn-outcomes}}
 
@@ -48,14 +70,42 @@ Both methods return a read-only `*gent.SavedOutcome`. Check for nil before readi
 A stop or a limit pauses the turn. A refusal or cancellation finishes it. A saved pause remains
 visible until a later checkpoint is accepted. Use the worker's status to check if it has resumed.
 
-The getters leave `Value` encoded and open no attachments. To obtain the typed value of the last
-completed turn, restore the context and call `runner.GetLastTurnResult(execCtx)`.
+For a successful text turn, decode the saved answer directly with the same codec registrations.
+
+{{example:saved-text-answer}}
+
+The type must match the stored value. An absent outcome or value returns an error. A saved nil
+pointer can return nil without an error. For a worker that saved `json.RawMessage`, see
+[Read a saved JSON answer](/agent/outputs/#read-a-saved-json-answer).
+
+These reads open no attachments. If the value requires file bytes, `SavedOutputValue` returns
+an error. Restore the context with an attachment store and call `runner.GetLastTurnResult(execCtx)`
+to read the last completed turn with its bytes.
+
+## Resume on a worker
+
+For a new job, call `runner.Run(ctx, jobId, task)` once. Save the run ID from the first
+accepted batch. The job name alone cannot identify an accepted run.
+
+If storage shows an accepted task, load its state and call `runner.Resume(ctx, state)`.
+Gent restores the saved task, calls `Continue` once and releases the context before returning.
+No task argument is needed. Both worker methods return the typed value, result and error.
+The [worker recovery example](/start/testing/#test-worker-recovery) covers a lost save
+acknowledgement.
+
+- A pause keeps the same turn open. Reload the latest accepted state before resuming.
+- A completed turn gives `ExecutionNoActiveTurn` and zero output. To read the answer, use
+  [the accepted outcome](/storage/restore/#read-accepted-outcomes) before transferring the state.
+- If restore rejects the state, `Resume` returns zero output and a nil result. Use `errors.Is`
+  with `gent.ErrInvalidArchive` or `gent.ErrIncompatibleCheckpoint`. The state remains yours.
+- Once restore succeeds, the worker owns the state even if execution fails. Fix the cause
+  and load the latest accepted state for the next attempt. Reconcile uncertain saves first.
 
 ## Prepare the context
 
-Use a Runner with the current model, tools, recorder, subscribers, Hooks, and limits. Create it with
-`executor.NewRunner(loop, config)`, using the same registration pattern as
-[Save batches](/storage/save-batches/#give-the-recorder-to-the-runner):
+Use `Restore` directly when you need the typed restore status or want to keep the handle for
+later turns. Create the Runner with the current model, tools, recorder, subscribers, Hooks and
+limits. See [Save batches](/storage/save-batches/#give-the-recorder-to-the-runner).
 
 {{example:restore-context}}
 

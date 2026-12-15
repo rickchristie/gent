@@ -75,6 +75,15 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 		load, err := codecs.UnmarshalRunState(state)
 		require.NoError(t, err)
 		require.Equal(t, gent.RunStateReady, load.Status)
+		const needsFiles = "gent: saved output requires an attachment store. " +
+			"Use Runner.GetLastTurnResult on the restored turn"
+		saved, err := gent.SavedOutputValue[[]gent.BinaryContent](codecs,
+			load.State.CurrentTurnOutcome())
+		assert.Nil(t, saved)
+		assert.EqualError(t, err, needsFiles)
+		opaque, err := gent.SavedOutputValue[any](codecs, view.Checkpoint.Outcome)
+		assert.Nil(t, opaque)
+		assert.EqualError(t, err, needsFiles)
 		restored, err := runner.Restore(ctx, load.State)
 		require.NoError(t, err)
 		require.Equal(t, gent.RestoreReady, restored.Status, restored.Detail)

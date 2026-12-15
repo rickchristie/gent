@@ -1,6 +1,7 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,9 +23,9 @@ type JsonOutput[T any] struct{ jsonOutput[T] }
 type SchemaOutput[T any] struct{ jsonOutput[T] }
 
 type jsonOutput[T any] struct {
-	schema       *schema.Schema
-	instructions string
-	validator    customValidator[T]
+	schema    *schema.Schema
+	document  string
+	validator customValidator[T]
 }
 
 func NewJsonOutput[T any](fields ...*schema.FieldBuilder) (*JsonOutput[T], error) {
@@ -39,41 +40,61 @@ func NewJsonOutput[T any](fields ...*schema.FieldBuilder) (*JsonOutput[T], error
 	if err := schema.ApplyFields(raw, fields); err != nil {
 		return nil, fmt.Errorf("output: configure JSON schema: %w", err)
 	}
-	processor, err := newJSONOutput[T](raw)
+	processor, err := NewSchemaOutput[T](raw)
 	if err != nil {
 		return nil, err
 	}
-	return &JsonOutput[T]{jsonOutput: processor}, nil
+	return &JsonOutput[T]{jsonOutput: processor.jsonOutput}, nil
 }
 
 func NewSchemaOutput[T any](raw map[string]any) (*SchemaOutput[T], error) {
-	processor, err := newJSONOutput[T](raw)
-	if err != nil {
-		return nil, err
-	}
-	return &SchemaOutput[T]{jsonOutput: processor}, nil
+	return newSchemaOutput[T](schema.Compile(raw))
 }
 
-func newJSONOutput[T any](raw map[string]any) (jsonOutput[T], error) {
-	if raw == nil {
-		return jsonOutput[T]{}, errors.New("output: JSON schema is required")
-	}
-	compiled, err := schema.Compile(raw)
+// NewSchemaOutputFromJSON compiles one self-contained JSON Schema object and checks that T
+// can receive its results. Use json.RawMessage for T to receive the validated JSON on a worker
+// that does not know the caller's Go type. Register any custom validator on the worker.
+func NewSchemaOutputFromJSON[T any](document json.RawMessage) (*SchemaOutput[T], error) {
+	return newSchemaOutput[T](schema.CompileJSON(document))
+}
+
+func newSchemaOutput[T any](compiled *schema.Schema, err error) (*SchemaOutput[T], error) {
 	if err != nil {
-		return jsonOutput[T]{}, fmt.Errorf("output: compile JSON schema: %w", err)
+		return nil, fmt.Errorf("output: compile JSON schema: %w", err)
+	}
+	if compiled == nil {
+		return nil, errors.New("output: JSON schema is required")
 	}
 	if err := compiled.CheckOutputType(reflect.TypeFor[T]()); err != nil {
-		return jsonOutput[T]{}, fmt.Errorf("output: %w", err)
+		return nil, fmt.Errorf("output: %w", err)
 	}
 	encoded, err := json.Marshal(compiled.Raw())
 	if err != nil {
-		return jsonOutput[T]{}, fmt.Errorf("output: describe JSON schema: %w", err)
+		return nil, fmt.Errorf("output: describe JSON schema: %w", err)
 	}
-	// Some endpoints cannot combine native JSON controls and tools. The caller can include
-	// these instructions for that path; code fences still fail local validation.
-	return jsonOutput[T]{schema: compiled,
-		instructions: "Return one JSON value. Do not use Markdown code fences or other text. " +
-			"Match this schema: " + string(encoded)}, nil
+	return &SchemaOutput[T]{jsonOutput[T]{schema: compiled, document: string(encoded)}}, nil
+}
+
+// MarshalSchema returns an owned JSON Schema object with the inferred fields and constraints.
+// It excludes the Go type and custom validator. Load it with NewSchemaOutputFromJSON.
+func (o *JsonOutput[T]) MarshalSchema() (json.RawMessage, error) {
+	return o.marshalSchema()
+}
+
+// MarshalSchema returns an owned copy of the explicit JSON Schema without the custom validator.
+// It returns an error if compilation required a file outside the document.
+func (o *SchemaOutput[T]) MarshalSchema() (json.RawMessage, error) {
+	return o.marshalSchema()
+}
+
+func (o *jsonOutput[T]) marshalSchema() (json.RawMessage, error) {
+	if o.schema == nil {
+		return nil, errors.New("output: JSON schema is required")
+	}
+	if err := o.schema.CheckSelfContained(); err != nil {
+		return nil, fmt.Errorf("output: marshal JSON schema: %w", err)
+	}
+	return json.RawMessage(o.document), nil
 }
 
 func (o *JsonOutput[T]) SetCustomValidator(
@@ -90,7 +111,12 @@ func (o *SchemaOutput[T]) SetCustomValidator(
 	return o
 }
 
-func (o *jsonOutput[T]) Instructions() string { return o.instructions }
+func (o *jsonOutput[T]) Instructions() string {
+	// Some endpoints cannot combine native JSON controls and tools. The caller can include
+	// these instructions for that path; code fences still fail local validation.
+	return "Return one JSON value. Do not use Markdown code fences or other text. " +
+		"Match this schema: " + o.document
+}
 
 func (o *jsonOutput[T]) Configure(request *gent.ModelCallRequest) error {
 	if err := o.validator.check(); err != nil {
@@ -98,8 +124,8 @@ func (o *jsonOutput[T]) Configure(request *gent.ModelCallRequest) error {
 	}
 	// Configure supplies an editable request. Its schema must be independent of the compiled
 	// contract shared by other calls, including callers that use an adapter directly.
-	owned, err := schema.Copy(o.schema.Raw())
-	if err != nil {
+	var owned map[string]any
+	if err := decodeJSON(strings.NewReader(o.document), &owned); err != nil {
 		return err
 	}
 	request.Options.ResponseSchema = owned
@@ -128,7 +154,7 @@ func (o *jsonOutput[T]) Process(
 		return reject[T]("The answer must contain JSON text only. Return one JSON value."), nil
 	}
 	var document any
-	if err := decodeJSON(text, &document); err != nil {
+	if err := decodeJSON(strings.NewReader(text), &document); err != nil {
 		return reject[T](fmt.Sprintf("Invalid JSON: %v. "+
 			"Return one complete JSON value without Markdown code fences or other text.", err)), nil
 	}
@@ -136,15 +162,8 @@ func (o *jsonOutput[T]) Process(
 		return reject[T](fmt.Sprintf("The JSON does not match the schema: %v. Return corrected JSON.",
 			err)), nil
 	}
-	if err := schema.CheckOutputShape(document, reflect.TypeFor[T]()); err != nil {
-		return reject[T](fmt.Sprintf("The JSON cannot be stored as %s: %v. Return corrected JSON.",
-			reflect.TypeFor[T](), err)), nil
-	}
-	// Schema validation uses an exact-number JSON tree to check presence and constraints. Go
-	// decoding has a separate job: apply standard field/custom JSON mappings and range checks.
-	// Both results are used; there is no answer-section parse or discarded validation pass.
-	var value T
-	if err := decodeJSON(text, &value); err != nil {
+	value, err := decodeJSONValue[T](strings.NewReader(text), document)
+	if err != nil {
 		return reject[T](fmt.Sprintf("The JSON cannot be stored as %s: %v. Return corrected JSON.",
 			reflect.TypeFor[T](), err)), nil
 	}
@@ -155,7 +174,7 @@ func (o *jsonOutput[T]) Process(
 		return nil, fmt.Errorf("output: encode JSON result: %w", err)
 	}
 	var delivered any
-	if err := decodeJSON(string(delivery), &delivered); err != nil {
+	if err := decodeJSON(bytes.NewReader(delivery), &delivered); err != nil {
 		return nil, err
 	}
 	if err := o.schema.Validate(delivered); err != nil {
@@ -171,8 +190,21 @@ func (o *jsonOutput[T]) Process(
 		Content: []gent.ContentPart{gent.TextContent{Text: string(delivery)}}}, nil
 }
 
-func decodeJSON(text string, target any) error {
-	decoder := json.NewDecoder(strings.NewReader(text))
+// The exact-number tree catches null scalars and fixed array length changes that Go silently
+// accepts. Go decoding applies field mappings, custom JSON methods and numeric range checks.
+func decodeJSONValue[T any](input io.Reader, document any) (T, error) {
+	var zero, value T
+	if err := schema.CheckOutputShape(document, reflect.TypeFor[T]()); err != nil {
+		return zero, err
+	}
+	if err := decodeJSON(input, &value); err != nil {
+		return zero, err
+	}
+	return value, nil
+}
+
+func decodeJSON(input io.Reader, target any) error {
+	decoder := json.NewDecoder(input)
 	decoder.UseNumber()
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {

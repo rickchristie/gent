@@ -33,7 +33,7 @@ func (r *Agent[T]) nextNative(
 		return nil, err
 	}
 	if choice.Completion.Status == gent.ModelStatusRefused {
-		if err := execCtx.AppendRecord(r.answerEntry(choice, nil), true); err != nil {
+		if err := execCtx.AppendRecord(core.AnswerEntry(choice, nil), true); err != nil {
 			return nil, err
 		}
 		return &gent.AgentLoopResult{Action: gent.LATerminate,
@@ -60,7 +60,7 @@ func (r *Agent[T]) nextNative(
 			return nil, fmt.Errorf(
 				"model continuation %q requires a lossless adapter", choice.Completion.ProviderReason)
 		}
-		if err := execCtx.AppendRecord(r.answerEntry(choice, nil), true); err != nil {
+		if err := execCtx.AppendRecord(core.AnswerEntry(choice, nil), true); err != nil {
 			return nil, err
 		}
 		return &gent.AgentLoopResult{Action: gent.LAContinue}, nil
@@ -69,7 +69,7 @@ func (r *Agent[T]) nextNative(
 		return r.nextNativeTools(execCtx, frame, choice)
 	}
 
-	return r.nextNativeAnswer(execCtx, choice)
+	return core.ProcessCandidate(execCtx, r.output, choice)
 }
 
 func (r *Agent[T]) nextNativeTools(
@@ -176,70 +176,13 @@ func nativeToolEntry(
 	return entry
 }
 
-func (r *Agent[T]) nextNativeAnswer(
-	execCtx *gent.ExecutionContext, choice *gent.ContentChoice,
-) (*gent.AgentLoopResult, error) {
-	content, err := core.OutputParts(execCtx, choice.CandidateContent())
-	if err != nil {
-		return nil, err
-	}
-	result, err := r.output.Process(execCtx, content)
-	if err == nil {
-		err = result.Validate()
-	}
-	if err != nil {
-		execCtx.PublishOutputValidation(gent.OutputValidationProcess, "", false, nil, err)
-		return nil, err
-	}
-	if !result.Accepted {
-		// Save the candidate and steering even if a stage limit has just canceled this run.
-		next, err := r.nativeFeedback(execCtx, choice, result.Steering)
-		if err != nil {
-			return nil, err
-		}
-		execCtx.PublishOutputValidation(gent.OutputValidationProcess, "", false, result.Steering, nil)
-		return next, nil
-	}
-	execCtx.Stats().ResetGauge(gent.SGRepetitionLoopConsecutive)
-	if err := execCtx.AppendRecord(r.answerEntry(choice, nil), true); err != nil {
-		return nil, err
-	}
-	accepted, err := gent.AcceptOutput(execCtx, result, choice.CandidateSource)
-	execCtx.PublishOutputValidation(gent.OutputValidationProcess, "", err == nil, nil, err)
-	return accepted, err
-}
-
-func (r *Agent[T]) nativeFeedback(
-	execCtx *gent.ExecutionContext, choice *gent.ContentChoice, feedback []gent.ContentPart,
-) (*gent.AgentLoopResult, error) {
-	if err := execCtx.AppendRequiredRecord(r.answerEntry(choice, feedback)); err != nil {
-		return nil, err
-	}
-	return &gent.AgentLoopResult{Action: gent.LAContinue}, nil
-}
-
-// Answer feedback can cause another request. Keep the provider items for that turn too.
-func (r *Agent[T]) answerEntry(
-	choice *gent.ContentChoice, feedback []gent.ContentPart,
-) *gent.HistoryEntry {
-	message := &gent.MessageContent{Role: gent.ChatMessageTypeAI,
-		Parts: choice.Parts, Continuation: choice.Continuation}
-	entry := &gent.HistoryEntry{Messages: []*gent.MessageContent{message}}
-	if len(feedback) > 0 {
-		steering := &gent.MessageContent{Role: gent.ChatMessageTypeHuman, Parts: feedback}
-		steering.SetMetadata("gent:output_steering", true)
-		entry.Messages = append(entry.Messages, steering)
-	}
-	return entry
-}
-
 func (r *Agent[T]) nativeRetry(
 	execCtx *gent.ExecutionContext, choice *gent.ContentChoice, feedback string,
 ) (*gent.AgentLoopResult, error) {
 	// Keep the rejected response for inspection. Do not send incomplete call groups to the model.
 	entry := &gent.HistoryEntry{}
 	if choice != nil {
-		entry = r.answerEntry(choice, nil)
+		entry = core.AnswerEntry(choice, nil)
 	}
 	entry.ExpireAfterIteration = max(execCtx.Iteration(), 1)
 	if err := execCtx.AppendRecord(entry, true); err != nil {

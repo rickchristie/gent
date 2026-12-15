@@ -29,7 +29,10 @@
 //	results, err := fusedIdx.Search(ctx, "my query", 5)
 package search
 
-import "context"
+import (
+	"cmp"
+	"context"
+)
 
 // SnippetLocation identifies the start of a search match in UTF-8 bytes.
 // For Bleve, Field names the indexed field. ArrayPositions gives its zero-based indexes from
@@ -81,6 +84,15 @@ type SearchResult struct {
 	//
 	// These enable debugging and analysis of search quality.
 	Metadata map[string]any
+}
+
+// Apply the same order before the source and fusion limits. Once a source drops a tied
+// document, the fuser cannot recover it. Compare scores exactly, with no rounding.
+func ranksBefore(scoreA float64, idA string, scoreB float64, idB string) bool {
+	if order := cmp.Compare(scoreA, scoreB); order != 0 {
+		return order > 0
+	}
+	return idA < idB
 }
 
 // SearchIndex stores documents of type Doc and retrieves them by relevance.

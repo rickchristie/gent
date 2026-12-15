@@ -44,8 +44,12 @@ The application owns the shared embedder. Close it after all indexes and queries
 Add documents to `index`, then call `index.Search(ctx, query, topK)` as in the earlier examples.
 The fused index applies writes to its source indexes and combines their search results.
 
-Set weights and normalization to match the score semantics of the sources. Top-K controls result
-count. The search API also provides knee truncation and source-specific confidence settings.
+Set weights and normalization to match the score semantics of the sources. `WeightedLinearFuser`
+sorts by decreasing score. Equal scores use ascending document IDs in Go string order before
+the `topK` limit. If `policy-10` and `policy-2` tie for the last place, `policy-10` wins.
+`FlatIndex` uses the same order when it selects candidates for fusion.
+
+The search API also provides knee truncation and source-specific confidence settings.
 
 ## Supply another index
 

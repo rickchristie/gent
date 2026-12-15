@@ -29,6 +29,7 @@ type outputTypeCheck struct {
 }
 
 // CheckOutputType rejects unsupported encoding/json types and incompatible declared shapes.
+// A zero Schema checks only the Go type when reading an already accepted JSON document.
 // Use the compiled schema graph so references and draft-specific array rules have the same
 // meaning as validation. This is a setup check, not a proof that every constraint is satisfiable.
 // Value ranges, custom JSON methods, and other value-dependent checks still run on each answer.

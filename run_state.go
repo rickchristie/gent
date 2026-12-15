@@ -82,7 +82,8 @@ type ApplyStateResult = core.ApplyStateResult
 //
 // CurrentTurnOutcome reads the latest checkpoint's pause or completion. LastCompletedTurnOutcome
 // reads the most recent finished turn. Each returns nil if absent. Both return read-only values
-// without building a RunView, decoding the typed output, or opening attachments.
+// without building a RunView, decoding the typed output, or opening attachments. Use
+// SavedOutputValue to read a successful value that needs no attachment bytes.
 //
 // Full batch replay == RunStateSnapshot + accepted tail == accepted logical state at the same
 // position. Both paths preserve custom data, managed recovery, counters, and accepted output.

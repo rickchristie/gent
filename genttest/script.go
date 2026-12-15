@@ -17,7 +17,8 @@ type Script []Step
 // CommonEvent, Stop, or Failure. The Runner supplies the actual events and save boundaries.
 type Step interface{ scriptStep() Step }
 
-// Answer returns a local model candidate and finishes through Gent's text output processor.
+// Answer supplies a local text candidate. With RunnerWithOutput, use the format expected by
+// the processor, such as a JSON document. A rejected candidate needs a later correction step.
 type Answer struct {
 	Text  string
 	Call  gent.ModelCall

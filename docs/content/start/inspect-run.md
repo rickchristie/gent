@@ -1,26 +1,49 @@
 For just the latest pause or completion, use `state.CurrentTurnOutcome()` after replaying the
 RunStateSnapshot and its tail. [Read accepted outcomes](/storage/restore/#read-accepted-outcomes)
-explains how to read the last finished turn while another is in progress.
+explains how to read the last finished turn while another is in progress. Use
+`gent.SavedOutputValue[string](codecs, outcome)` for a saved text reply or
+[decode a saved JSON answer](/agent/outputs/#read-a-saved-json-answer).
 
 For the full archive, use the known run ID and the same codec registrations used to save it.
+Use [tool specifications](/storage/codecs/#keep-tool-inputs-readable-after-a-move) to read
+historical inputs even when this process has no tool handlers.
 If you already have a saved RunView, load it with `codecs.Unmarshal`.
 
 ## Replay stored batches
 
-In `Recorder.Save`, store `batch.Receipt()` with the bytes from `codecs.Marshal(batch)` in one
-transaction. The receipt contains the batch ID and its first and last event numbers. Read the
-accepted head and its rows from the same database snapshot, with rows in ascending event order.
+In [Recorder.Save](/storage/save-batches/#implement-the-recorder), call
+`save, err := codecs.PrepareSave(batch, capture, 0)`. On success, store `save.Batch.Document`
+and `save.Batch.Receipt` together with any `save.Snapshot`. The receipt contains the batch ID and
+its first and last event numbers.
+Read the accepted head and the rows for one run from the same database snapshot.
+Here `saved.Head` is the last accepted event number. `saved.read` is a `gent.BatchReader`.
 
 {{example:archive-replay}}
 
-This archive scan expects each row exactly once. `ApplyStoredBatch` checks the row against the
-document before it changes the view. A damaged document gives `ApplyInvalid`. A mismatch with
-the row gives `ApplyInvalid` with `ApplyReasonReceiptMismatch`. A missing codec gives
-`ApplyIncompatible` with `ApplyReasonCodecUnavailable`. Use `result.Reason` when the application
-needs a different action for each cause. An error from application codec code is returned in `err`.
+Read `gent.ModelUsages(view.Runtime.Stats())` for the conversation or
+`gent.TurnModelUsages(view.Runtime.Stats())` for the latest turn.
+[Read usage by provider and model](/run/configuration/#usage-by-provider-and-model).
 
-For a store that keeps only bytes, call `view.ApplyStoredBatch(data, nil, codecs)`. To recover
-execution, use the same call on a RunState. [Restore and Continue](/storage/restore/).
+Gent checks each document, its receipt, and the final event number. A failure on any page
+leaves the view unchanged. Call `Replay` again with a later head to extend a loaded view.
+Use [replay errors](/storage/restore/#replay-errors) to distinguish an unavailable codec from
+a gap or a damaged row.
+
+## Read a page from SQL
+
+Pass `batchReader(tx, runId)` in place of `saved.read`. Use the same transaction and consistent
+read as the head query. Give the table a unique key on `(run_id, first)`.
+
+{{example:replay-sql}}
+
+Both inclusive bounds select the **first event** of a batch. Keep the first `limit` matches.
+A short page ends the scan. If a page ends with events 10 through 15, Gent can ask for rows
+starting at 11. A row starting at 13 would overlap. Filtering it out or starting at 16 would
+hide that error. Return the original receipt columns even when they disagree with the document.
+
+Use `view.ApplyStoredBatch(data, &receipt, codecs)` for one delivery that can be a retry. It
+returns a typed status and reason. A store with only the bytes can pass nil for the receipt.
+For [worker recovery](/storage/restore/), use the same page reader with `gent.LoadRunState`.
 
 ## Send the display JSON
 

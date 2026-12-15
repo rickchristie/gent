@@ -79,6 +79,16 @@ func checkTypedOutput[T any](t *testing.T, expectedValue T) {
 	expectedResult := &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),
 		TerminationReason: gent.TerminationSuccess, Output: []gent.ContentPart{gent.TextPart(delivery)}}
 	assert.Equal(t, expectedResult, result)
+	saved, err := gent.SavedOutputValue[T](store.codecs, store.view.Checkpoint.Outcome)
+	assert.NoError(t, err)
+	assert.Equal(t, expectedValue, saved)
+	reader, err := output.NewJsonOutput[T]()
+	if !assert.NoError(t, err) {
+		return
+	}
+	decoded, err := reader.DecodeSaved(store.codecs, store.view.Checkpoint.Outcome)
+	assert.NoError(t, err)
+	assert.Equal(t, expectedValue, decoded)
 	assert.Equal(t, int64(1), processed.Load())
 	assert.Equal(t, int64(1), validated.Load())
 	assert.Equal(t, append(task.Instructions, task.Messages...), model.requests[0].Messages)

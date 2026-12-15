@@ -49,28 +49,6 @@ func counters(execCtx *gent.ExecutionContext) (int, int) {
 	return total, thisTurn
 }
 
-// docs:start model-usage
-type ModelUsage struct {
-	Provider, Name        string
-	Input, Cached, Output int
-}
-
-func modelUsage(stats gent.StatsReader) []ModelUsage {
-	var rows []ModelUsage
-	for _, model := range stats.Models() {
-		provider, name := model.Provider, model.Name
-		rows = append(rows, ModelUsage{
-			Provider: provider, Name: name,
-			Input:  stats.GetCounter(gent.InputTokensFor(provider, name)),
-			Cached: stats.GetCounter(gent.CachedInputTokensFor(provider, name)),
-			Output: stats.GetCounter(gent.OutputTokensFor(provider, name)),
-		})
-	}
-	return rows
-}
-
-// docs:end model-usage
-
 func requestHooks() *gent.Hooks {
 	// docs:start hooks-model
 	hooks := &gent.Hooks{

@@ -31,11 +31,12 @@ type ValueCodec interface {
 }
 
 type registeredValue struct {
-	id      string
-	version int
-	typ     reflect.Type
-	codec   ValueCodec
-	shape   *codecShape
+	id         string
+	version    int
+	typ        reflect.Type
+	codec      ValueCodec
+	shape      *codecShape
+	hasAliases bool
 }
 
 // CodecRegistry binds wire names to concrete types. Register custom types before starting a run;
@@ -52,6 +53,9 @@ type CodecRegistry struct {
 	builtin     *CodecRegistry
 	bindings    []registeredValue
 	compression CodecCompression
+	// Concurrent runs share a registry. Each fixed *SaveBatch lends its batchEncoding
+	// to the first Marshal during Recorder.Save, never to a copy or later retry.
+	pendingBatches sync.Map
 }
 
 func NewCodecRegistry(options ...CodecOption) *CodecRegistry {
@@ -109,6 +113,8 @@ func newBuiltinCodecRegistry() *CodecRegistry {
 // Errors use *SavedError unless an explicit ValueCodec is bound to their concrete type. A field
 // or container that cannot receive that representation fails before writing.
 // Explicit application codecs and scalar marshal methods retain their own representation contract.
+// During Recorder.Save, the first Marshal of the original batch pointer with the Runner's
+// registry can reuse the typed values from the digest. The batch must stay read-only.
 func (r *CodecRegistry) Marshal(value any) ([]byte, error) {
 	encoder := newValueEncoder(r)
 	return encoder.marshal(value)
@@ -198,7 +204,7 @@ func (r *CodecRegistry) Register(sample any, codec ValueCodec) error {
 	return r.register(codec.Type(), codec.Version(), reflect.TypeOf(sample), codec)
 }
 
-func (r *CodecRegistry) register(id string, version int, typ reflect.Type, codec ValueCodec) error {
+func checkCodecIdentity(id string, version int, typ reflect.Type) error {
 	if id == "" || version < 1 || typ == nil {
 		return errors.New("gent: invalid codec registration")
 	}
@@ -209,6 +215,13 @@ func (r *CodecRegistry) register(id string, version int, typ reflect.Type, codec
 	}
 	if reservedCodecName(id) {
 		return fmt.Errorf("gent: codec name %q is reserved", id)
+	}
+	return nil
+}
+
+func (r *CodecRegistry) register(id string, version int, typ reflect.Type, codec ValueCodec) error {
+	if err := checkCodecIdentity(id, version, typ); err != nil {
+		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -357,7 +370,7 @@ func (r *valueEncoder) encodeExpected(
 		wireType == reflect.TypeFor[map[string]int]() {
 		wireType = expected
 	}
-	registration, registered := r.lookupType(wireType)
+	registration, registered := r.writeBinding(wireType)
 	if r.cloning && v.Type() == reflect.TypeFor[*runTextRef]() {
 		// A detached batch still owns this reference. Clone does not need its accepted prefix.
 		ref := v.Interface().(*runTextRef)
@@ -612,7 +625,7 @@ func (r *valueEncoder) typeNameAtDepth(t reflect.Type, depth int) (string, error
 			return "error-interface", nil
 		}
 	}
-	if value, ok := r.lookupType(t); ok {
+	if value, ok := r.writeBinding(t); ok {
 		return value.id, nil
 	}
 	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map ||

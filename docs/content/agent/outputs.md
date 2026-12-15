@@ -2,6 +2,10 @@
 `react.NewWithOutput` to select another contract. Local validation always runs, even when the
 provider applies native output constraints.
 
+To include the processor's instructions in the system prefix, set
+[`IncludeOutputInstructions`](/agent/tasks/#include-output-guidance) on `gent.Config`.
+JSON instructions include the schema and use input tokens. The option is off by default.
+
 ## Return a Go value
 
 Define the answer shape:
@@ -35,6 +39,49 @@ Gent keeps the schema you supply. Go decoding also checks that the result fits y
 
 Schema construction can fail before execution. Check the returned error. Do not use an invalid
 schema and rely on the model to repair application configuration.
+
+## Save a schema for a worker
+
+The caller can save the answer contract with a job. Both `NewJsonOutput` and `NewSchemaOutput`
+provide `MarshalSchema`. It returns one JSON Schema object with the original constraints, before
+any changes for a provider.
+
+{{example:output-save-schema}}
+
+Store the returned `json.RawMessage` directly. Decoding numbers into `float64` can round an
+integer limit. Keep referenced definitions in the document, for example in `$defs`.
+`MarshalSchema` returns an error if the compiler used a separate file. The worker rejects
+external references before it reads any file. Supply the worker's usual `config` with its
+[Recorder](/storage/save-batches/) to save the answer.
+
+{{example:output-load-schema}}
+
+For `{"summary":"Ready","count":2}`, `NewTurn` returns the validated JSON as `json.RawMessage`.
+A negative count still fails local validation. Use `NewSchemaOutputFromJSON[Answer]` if the
+worker also needs the original Go decoding rules and an `Answer` result.
+
+The document contains no Go code. If a custom validator is required, call `SetCustomValidator`
+on the worker before you create the loop.
+
+## Read a saved JSON answer
+
+After [replay](/storage/restore/#read-accepted-outcomes), the caller can decode the worker's
+`json.RawMessage` as `Answer`. You can also use `view.Checkpoint.Outcome` from a RunView.
+
+{{example:output-read-json}}
+
+If you kept the caller's `JsonOutput[Answer]` or `SchemaOutput[Answer]`, it already knows the
+return type. This method also works when the worker saved an `Answer` directly.
+
+{{example:output-read-typed}}
+
+Check `err` first. A missing value returns an error. For a nullable answer, use
+`output.DecodeSavedJSON[*Answer]`. A saved JSON `null` returns a nil pointer with no error.
+
+JSON decoding rejects unknown struct fields, numeric overflow, and `null` in an integer field.
+Numbers in `any` remain exact `json.Number` values. Gent uses the Go type's decoding methods.
+Reading an accepted answer makes no model calls and does not apply the current schema or custom
+validator again.
 
 ## Add validation
 
@@ -75,6 +122,6 @@ Use this Runner with the context and task calls from [Hello World](/start/hello-
 Its accepted string and display content both have surrounding space removed.
 
 `Configure` sets native controls. `Process` checks the candidate. `Instructions` supplies optional
-caller-authored guidance. Gent saves accepted output before publishing `accepted_answer`. Original
-candidates remain in the archive, with source links to the processed answer. Restoration reads
-accepted output without running the processor or validator again.
+guidance. Keep it free of side effects. Gent saves accepted output before publishing
+`accepted_answer`. Original candidates remain in the archive, with source links to the processed
+answer. Restoration reads accepted output without running the processor or validator again.

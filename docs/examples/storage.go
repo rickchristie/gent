@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 	"sync"
 
 	"github.com/rickchristie/gent"
@@ -13,7 +14,7 @@ import (
 
 // Commit is an application storage operation. It accepts bytes, position, and receipt atomically.
 type ByteStore interface {
-	Commit(ctx context.Context, batch *gent.SaveBatch, data, state []byte) error
+	Commit(ctx context.Context, batch *gent.SaveBatch, save *gent.PreparedSave) error
 }
 
 // docs:start recorder-save
@@ -24,26 +25,15 @@ type BatchRecorder struct {
 }
 
 func (recorder *BatchRecorder) Save(ctx context.Context, batch *gent.SaveBatch,
-	captureRunStateSnapshot func() (*gent.RunState, error),
+	capture func() (*gent.RunState, error),
 ) error {
-	data, err := recorder.Codecs.Marshal(batch)
+	save, err := recorder.Codecs.PrepareSave(batch, capture, recorder.Every)
 	if err != nil {
 		return err
 	}
-	var stateBytes []byte
-	if batch.ShouldCaptureRunStateSnapshot(recorder.Every) {
-		state, err := captureRunStateSnapshot()
-		if err != nil {
-			return err
-		}
-		stateBytes, err = recorder.Codecs.MarshalRunState(state)
-		if err != nil {
-			return err
-		}
-	}
 	// Commit always stores the complete batch. A RunStateSnapshot can share that transaction.
 	// The store checks the writer, previous position, and exact retry receipt before acceptance.
-	return recorder.Store.Commit(ctx, batch, data, stateBytes)
+	return recorder.Store.Commit(ctx, batch, save)
 }
 
 // docs:end recorder-save
@@ -56,21 +46,16 @@ type MemoryStore struct {
 }
 
 type StoredRun struct {
-	Batches  []StoredBatch
-	State    []byte
+	Batches  []gent.StoredBatch
+	Snapshot *gent.StoredSnapshot
 	Head     int
 	Receipts map[string][]byte
-}
-
-type StoredBatch struct {
-	Receipt gent.BatchReceipt
-	Data    []byte
 }
 
 func NewMemoryStore() *MemoryStore { return &MemoryStore{runs: map[string]*StoredRun{}} }
 
 func (store *MemoryStore) Commit(ctx context.Context, batch *gent.SaveBatch,
-	data, state []byte,
+	save *gent.PreparedSave,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -82,9 +67,10 @@ func (store *MemoryStore) Commit(ctx context.Context, batch *gent.SaveBatch,
 		run = &StoredRun{Receipts: map[string][]byte{}}
 		store.runs[batch.RunId] = run
 	}
-	if previous, found := run.Receipts[batch.BatchId]; found {
-		if !bytes.Equal(previous, data) {
-			return fmt.Errorf("receipt %s has different bytes", batch.BatchId)
+	row := save.Batch
+	if previous, found := run.Receipts[row.Receipt.BatchId]; found {
+		if !bytes.Equal(previous, row.Document) {
+			return fmt.Errorf("receipt %s has different bytes", row.Receipt.BatchId)
 		}
 		return nil
 	}
@@ -92,12 +78,11 @@ func (store *MemoryStore) Commit(ctx context.Context, batch *gent.SaveBatch,
 		return fmt.Errorf("stored head %d does not match %d", run.Head,
 			batch.PreviousEventSequenceNumber)
 	}
-	row := StoredBatch{Receipt: batch.Receipt(), Data: data}
 	run.Batches = append(run.Batches, row)
-	run.Receipts[batch.BatchId] = data
+	run.Receipts[row.Receipt.BatchId] = row.Document
 	run.Head = row.Receipt.LastEventSequenceNumber
-	if state != nil {
-		run.State = state
+	if save.Snapshot != nil {
+		run.Snapshot = save.Snapshot
 	}
 	return nil
 }
@@ -107,51 +92,54 @@ func (store *MemoryStore) Read(runId string) StoredRun {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	run := store.runs[runId]
-	return StoredRun{Batches: append([]StoredBatch(nil), run.Batches...),
-		State: run.State, Head: run.Head}
+	return StoredRun{Batches: append([]gent.StoredBatch(nil), run.Batches...),
+		Snapshot: run.Snapshot, Head: run.Head}
 }
 
-func replayBatches(runId string, saved []StoredBatch, codecs *gent.CodecRegistry) (
+// read implements the same range query as the SQL example on a stable in-memory index.
+func (saved StoredRun) read(
+	ctx context.Context, first, last, limit int,
+) ([]gent.StoredBatch, error) {
+	rows := saved.Batches
+	start := sort.Search(len(rows), func(i int) bool {
+		return rows[i].Receipt.FirstEventSequenceNumber >= first
+	})
+	end := start
+	for end < len(rows) && end-start < limit && rows[end].Receipt.FirstEventSequenceNumber <= last {
+		end++
+	}
+	return rows[start:end], ctx.Err()
+}
+
+func replayBatches(ctx context.Context, runId string, saved StoredRun, codecs *gent.CodecRegistry) (
 	*gent.RunState, error,
 ) {
 	// docs:start restore-batches
 	state := gent.NewRunState(runId)
-	for _, row := range saved {
-		result, err := state.ApplyStoredBatch(row.Data, &row.Receipt, codecs)
-		if err != nil {
-			return nil, err
-		}
-		if result.Status != gent.ApplyApplied && result.Status != gent.ApplyDuplicate {
-			return nil, fmt.Errorf("replay needs attention: %s: %s", result.Status, result.Detail)
-		}
+	err := state.Replay(ctx, codecs, saved.read, gent.ReplayOptions{
+		LastEventNumber: saved.Head,
+	})
+	if err != nil {
+		return nil, err
 	}
 	// docs:end restore-batches
 	return state, nil
 }
 
-func replayTail(data []byte, tail [][]byte, codecs *gent.CodecRegistry) (*gent.RunState, error) {
+func loadRunState(ctx context.Context, runId string, saved StoredRun, codecs *gent.CodecRegistry) (
+	*gent.RunState, error,
+) {
 	// docs:start restore-state
-	loaded, err := codecs.UnmarshalRunState(data)
+	state, err := gent.LoadRunState(ctx, codecs, saved.read, gent.LoadRunOptions{
+		RunId:           runId,
+		LastEventNumber: saved.Head,
+		Snapshot:        saved.Snapshot,
+		PageSize:        16,
+	})
 	if err != nil {
 		return nil, err
 	}
-	if loaded.Status != gent.RunStateReady {
-		return nil, fmt.Errorf("state needs attention: %s: %s", loaded.Status, loaded.Detail)
-	}
-	state := loaded.State
-	// Query storage for batches after state.LastAppliedEventSequenceNumber().
 	// docs:end restore-state
-	// docs:start restore-tail
-	for _, data := range tail {
-		result, err := state.ApplyStoredBatch(data, nil, codecs)
-		if err != nil {
-			return nil, err
-		}
-		if result.Status != gent.ApplyApplied && result.Status != gent.ApplyDuplicate {
-			return nil, fmt.Errorf("tail needs attention: %s: %s", result.Status, result.Detail)
-		}
-	}
-	// docs:end restore-tail
 	return state, nil
 }
 
@@ -185,24 +173,17 @@ func continueTask(runner *executor.Runner[string], execCtx *gent.ExecutionContex
 	// docs:end restore-continue
 }
 
-func replayArchive(runId string, saved StoredRun, codecs *gent.CodecRegistry) (
+func replayArchive(ctx context.Context, runId string, saved StoredRun, codecs *gent.CodecRegistry) (
 	*gent.RunView, error,
 ) {
 	// docs:start archive-replay
 	view := gent.NewRunView(runId)
-	for _, row := range saved.Batches {
-		result, err := view.ApplyStoredBatch(row.Data, &row.Receipt, codecs)
-		if err != nil {
-			return nil, err
-		}
-		if result.Status != gent.ApplyApplied {
-			return nil, fmt.Errorf("archive replay %s: %s", result.Status, result.Detail)
-		}
-	}
-	// A missing final row is visible only when we compare with the head from the same read.
-	if view.LastAppliedEventSequenceNumber != saved.Head {
-		return nil, fmt.Errorf("archive ends at %d, expected %d",
-			view.LastAppliedEventSequenceNumber, saved.Head)
+	err := view.Replay(ctx, codecs, saved.read, gent.ReplayOptions{
+		LastEventNumber: saved.Head,
+		PageSize:        16,
+	})
+	if err != nil {
+		return nil, err
 	}
 	// docs:end archive-replay
 	return view, nil

@@ -14,10 +14,12 @@
 package schema
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -26,8 +28,17 @@ import (
 // It provides both the raw map representation (for serialization/prompts)
 // and a compiled validator (for runtime validation).
 type Schema struct {
-	raw      map[string]any
-	compiled *jsonschema.Schema
+	raw         map[string]any
+	compiled    *jsonschema.Schema
+	externalURL string
+}
+
+// CheckSelfContained reports a dependency that a worker cannot resolve from the document.
+func (s *Schema) CheckSelfContained() error {
+	if s.externalURL != "" {
+		return fmt.Errorf("schema needs external resource %q", s.externalURL)
+	}
+	return nil
 }
 
 // Raw returns a read-only JSON representation. Use Copy before editing a schema independently.
@@ -369,22 +380,52 @@ func Compile(raw map[string]any) (*Schema, error) {
 		return nil, nil
 	}
 
-	// Marshal the schema to JSON for the compiler
 	schemaJSON, err := json.Marshal(raw)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal schema: %w", err)
 	}
+	return compileDocument(schemaJSON, &documentLoader{allowFiles: true})
+}
 
-	// Unmarshal into the format expected by jsonschema
-	schemaData, err := jsonschema.UnmarshalJSON(strings.NewReader(string(schemaJSON)))
+// CompileJSON compiles one self-contained JSON Schema object. A saved document must have the
+// same meaning on each worker, so references cannot load files from the worker's filesystem.
+func CompileJSON(document json.RawMessage) (*Schema, error) {
+	if !utf8.Valid(document) {
+		return nil, fmt.Errorf("schema must be valid UTF-8")
+	}
+	return compileDocument(document, &documentLoader{})
+}
+
+// Track actual loads for map-based schemas. An absolute reference can point to an embedded
+// definition, so inspecting reference strings would reject some self-contained schemas.
+type documentLoader struct {
+	allowFiles  bool
+	externalURL string
+}
+
+func (loader *documentLoader) Load(url string) (any, error) {
+	if !loader.allowFiles {
+		return nil, fmt.Errorf("external resources are disabled for saved schemas")
+	}
+	loader.externalURL = url
+	return jsonschema.FileLoader{}.Load(url)
+}
+
+func compileDocument(document []byte, loader *documentLoader) (*Schema, error) {
+	// The compiler's decoder keeps numeric constraints and enum values as json.Number.
+	data, err := jsonschema.UnmarshalJSON(bytes.NewReader(document))
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse schema: %w", err)
 	}
+	raw, ok := data.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("schema must be a JSON object")
+	}
 
-	// Compile the schema
 	c := jsonschema.NewCompiler()
+	c.UseLoader(loader)
 	c.AssertFormat()
-	if err := c.AddResource("schema.json", schemaData); err != nil {
+	if err := c.AddResource("schema.json", raw); err != nil {
 		return nil, fmt.Errorf("failed to add schema resource: %w", err)
 	}
 
@@ -393,10 +434,7 @@ func Compile(raw map[string]any) (*Schema, error) {
 		return nil, fmt.Errorf("failed to compile schema: %w", err)
 	}
 
-	return &Schema{
-		raw:      schemaData.(map[string]any),
-		compiled: compiled,
-	}, nil
+	return &Schema{raw: raw, compiled: compiled, externalURL: loader.externalURL}, nil
 }
 
 // MustCompile is like Compile but panics on error.

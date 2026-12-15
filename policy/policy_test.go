@@ -128,6 +128,30 @@ func (m *mockPolicyIndex) Swap(_ context.Context, _ map[string]*Policy) error {
 	return nil
 }
 
+func TestSuggestPoliciesKeepsFusedTieOrder(t *testing.T) {
+	// The chunk merge must keep the fuser's order even for one chunk.
+	tool := &PolicySearchTool{
+		index: &mockPolicyIndex{results: []search.SearchResult{
+			{Id: "refund", Score: 1}, {Id: "cancel", Score: 0.5}, {Id: "change", Score: 0.5},
+		}},
+		policies: map[string]*Policy{
+			"refund": {Id: "refund", Description: "Refunds"},
+			"cancel": {Id: "cancel", Description: "Cancellations"},
+			"change": {Id: "change", Description: "Changes"},
+		},
+	}
+	want := []PolicySuggestion{
+		{Id: "refund", Description: "Refunds"},
+		{Id: "cancel", Description: "Cancellations"},
+		{Id: "change", Description: "Changes"},
+	}
+	for range 32 {
+		got, err := tool.SuggestPolicies(t.Context(), "Refund options", 3)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+}
+
 func TestPolicySearchTool_Call_NoResults(t *testing.T) {
 	tool := &PolicySearchTool{
 		name:     "search_policy",

@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	core "github.com/rickchristie/gent/internal/core"
+	"github.com/rickchristie/gent/output"
 )
 
 // Harness shares a read-only script, lifecycle observations and one-shot controls between workers.
@@ -80,7 +83,6 @@ func (h *Harness) observe(call Call) int {
 // Runner exposes the real string Runner lifecycle with observations and test controls.
 type Runner struct {
 	*executor.Runner[string]
-	h *Harness
 }
 
 // Runner builds a new worker. The caller's recorder, codecs, hooks, limits, and subscribers run
@@ -90,6 +92,22 @@ func (h *Harness) Runner(config *gent.Config) *Runner { return h.runner(config, 
 func (h *Harness) runner(config *gent.Config,
 	pad func(*gent.ExecutionContext, Step) error,
 ) *Runner {
+	return &Runner{scriptRunner(h, config, output.NewTextOutput(), pad)}
+}
+
+// RunnerWithOutput runs the script with the application's output processor. Each Answer
+// supplies a candidate. A validation rejection saves the correction and advances to the next
+// step. The runner uses the same controls, observations and saved positions as Harness.Runner.
+func RunnerWithOutput[T any](
+	h *Harness, config *gent.Config, processor gent.Output[T],
+) *executor.Runner[T] {
+	return scriptRunner(h, config, processor, nil)
+}
+
+func scriptRunner[T any](
+	h *Harness, config *gent.Config, processor gent.Output[T],
+	pad func(*gent.ExecutionContext, Step) error,
+) *executor.Runner[T] {
 	cfg := *config
 	if cfg.AttachmentStore == nil {
 		cfg.AttachmentStore = h.Files
@@ -100,7 +118,18 @@ func (h *Harness) runner(config *gent.Config,
 	if cfg.ToolChain == nil {
 		cfg.ToolChain = h.toolChain()
 	}
-	return &Runner{executor.NewRunner[string](newLoop(h, pad), &cfg), h}
+	// Use ReAct's output and recovery bindings. Each model step supplies its own local model.
+	loop := &scriptLoop[T]{Agent: react.NewWithOutput(nil, processor), h: h, pad: pad}
+	return executor.NewRunner[T](loop, &cfg)
+}
+
+type observedWorker[T any] struct {
+	*core.Runner[T]
+	loop *scriptLoop[T]
+}
+
+func (l *scriptLoop[T]) ObserveRunner(worker *core.Runner[T]) core.Worker[T] {
+	return &observedWorker[T]{Runner: worker, loop: l}
 }
 
 func captureCall(call *Call, codecs *gent.CodecRegistry, task *gent.Task,
@@ -123,27 +152,36 @@ func captureCall(call *Call, codecs *gent.CodecRegistry, task *gent.Task,
 }
 
 // NewTurn records the caller's submitted task and effective prefix before delegating to Gent.
-func (r *Runner) NewTurn(execCtx *gent.ExecutionContext, task *gent.Task) (
-	string, *gent.ExecutionResult, error,
+func (r *observedWorker[T]) NewTurn(execCtx *gent.ExecutionContext, task *gent.Task) (
+	T, *gent.ExecutionResult, error,
 ) {
 	call := Call{Operation: NewTurnCall, RunId: execCtx.RunId()}
-	instructions := execCtx.Instructions()
-	if task != nil && task.Instructions != nil {
-		instructions = task.Instructions
+	var caller []*gent.ModelMessage
+	if task != nil {
+		caller = task.Instructions
 	}
-	captureCall(&call, execCtx.Codecs(), task, instructions)
-	r.h.observe(call)
-	if err := r.h.visit(execCtx.Context(), BeforeNewTurn(1), call.RunId); err != nil {
-		return "", nil, err
+	prefix, err := core.PrepareTurnPrefix(execCtx, r.loop, caller)
+	if err != nil {
+		call.CaptureError = err
+	} else {
+		captureCall(&call, execCtx.Codecs(), task, prefix.Messages)
+	}
+	r.loop.h.observe(call)
+	if err := r.loop.h.visit(execCtx.Context(), BeforeNewTurn(1), call.RunId); err != nil {
+		var zero T
+		return zero, nil, err
 	}
 	return r.Runner.NewTurn(execCtx, task)
 }
 
 // Restore observes the cursor supplied by storage and delegates ownership to Gent.
-func (r *Runner) Restore(ctx context.Context, state *gent.RunState) (*gent.RestoreResult, error) {
+func (r *observedWorker[T]) Restore(
+	ctx context.Context, state *gent.RunState,
+) (*gent.RestoreResult, error) {
+	h := r.loop.h
 	call := Call{Operation: RestoreCall, RunId: state.RunId(),
 		Cursor: state.LastAppliedEventSequenceNumber()}
-	i := r.h.observe(call)
+	i := h.observe(call)
 	result, err := r.Runner.Restore(ctx, state)
 	if err == nil && result.Status == gent.RestoreReady {
 		execCtx := result.Context
@@ -153,16 +191,18 @@ func (r *Runner) Restore(ctx context.Context, state *gent.RunState) (*gent.Resto
 		} else {
 			call.CaptureError = readErr
 		}
-		r.h.mu.Lock()
-		r.h.calls[i] = call
-		r.h.mu.Unlock()
+		h.mu.Lock()
+		h.calls[i] = call
+		h.mu.Unlock()
 	}
 	return result, err
 }
 
 // Continue retains Gent's busy, pause, no-active-turn and unexpected-error behavior.
-func (r *Runner) Continue(execCtx *gent.ExecutionContext) (string, *gent.ExecutionResult, error) {
-	r.h.observe(Call{Operation: ContinueCall, RunId: execCtx.RunId()})
+func (r *observedWorker[T]) Continue(
+	execCtx *gent.ExecutionContext,
+) (T, *gent.ExecutionResult, error) {
+	r.loop.h.observe(Call{Operation: ContinueCall, RunId: execCtx.RunId()})
 	return r.Runner.Continue(execCtx)
 }
 

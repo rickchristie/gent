@@ -23,11 +23,9 @@ type Scenario struct {
 	Limits     []gent.Limit
 }
 
-// Row contains a complete stored document and the inclusive receipt used for its database index.
-type Row struct {
-	Document []byte
-	Receipt  gent.BatchReceipt
-}
+// Row is the stored batch returned by a gent.BatchReader. Use row.Batch(t, codecs) to
+// decode a fresh copy of the document without trusting the indexed receipt.
+type Row = gent.StoredBatch
 
 type archive struct {
 	codecs *gent.CodecRegistry

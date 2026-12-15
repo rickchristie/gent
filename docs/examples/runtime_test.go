@@ -14,6 +14,30 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestOrderWorker(t *testing.T) {
+	model := &scriptModel{Calls: []*gent.ModelToolCallRequest{
+		toolCall("lookup_order", `{"id":"ORD-7"}`),
+	}, Answer: "Found ORD-7."}
+	runner, err := orderWorker(model, &orderService{})
+	if !assert.NoError(t, err) {
+		return
+	}
+	answer, _ := runText(t, runner)
+	assert.Equal(t, "Found ORD-7.", answer)
+	if !assert.Len(t, model.Requests, 2) {
+		return
+	}
+	var replies []string
+	for _, message := range model.Requests[1].Messages {
+		for _, part := range message.Parts {
+			if response, ok := part.(*gent.ModelToolCallResponse); ok {
+				replies = append(replies, gent.ContentTextData(response.Parts()))
+			}
+		}
+	}
+	assert.Equal(t, []string{"ORD-7"}, replies)
+}
+
 func TestHooksAndStatistics(t *testing.T) {
 	model := &scriptModel{Answer: "Ready."}
 	config := &gent.Config{Hooks: requestHooks()}

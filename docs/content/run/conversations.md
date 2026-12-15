@@ -1,6 +1,10 @@
 One execution context represents one conversation. Keep its handle between completed turns. Each
 accepted task has a TurnId. Each execution attempt has an AttemptId. The RunId stays the same.
 
+For a worker that releases the handle after one operation, use `Run` to start a conversation and
+[Resume](/storage/restore/#resume-on-a-worker) to continue an accepted task. To add new input
+to an existing conversation, use `NewTurn` on a retained or restored handle.
+
 | Identity | Example |
 | --- | --- |
 | RunId | One conversation with two user tasks |

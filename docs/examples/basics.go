@@ -30,15 +30,8 @@ func HelloWorld() error {
 		Limits: gent.DefaultLimits(),
 	})
 
-	// Context creation does not call the model.
-	execCtx, err := runner.NewExecutionContext(ctx, "hello")
-	if err != nil {
-		return err
-	}
-	defer execCtx.Release()
-
 	task := gent.NewTask(gent.TextPart("Hello! Who are you?"))
-	answer, result, err := runner.NewTurn(execCtx, task)
+	answer, result, err := runner.Run(ctx, "hello", task)
 	if err != nil {
 		return err
 	}
@@ -99,6 +92,7 @@ func submitTask(runner *executor.Runner[string], execCtx *gent.ExecutionContext,
 
 func conversation(ctx context.Context, model gent.Model) ([]string, error) {
 	runner := executor.NewRunner(react.NewAgent(model), &gent.Config{})
+	// Context creation does not call the model.
 	execCtx, err := runner.NewExecutionContext(ctx, "conversation")
 	if err != nil {
 		return nil, err

@@ -40,14 +40,37 @@ store before submitting file bytes. [Supply media bytes](/agent/content/#supply-
 
 {{example:task-prefix}}
 
-A non-nil populated `Instructions` slice replaces the saved prefix. This can reduce provider cache
-reuse. A cache hit is not guaranteed. Later model calls use the saved prefix and selected history;
-they do not append the whole Task again on each iteration.
+A non-nil populated `Instructions` slice replaces your system messages. This can reduce provider
+cache reuse. A cache hit is not guaranteed. Later model calls use the saved prefix and selected
+history. They do not append the whole task again on each iteration.
 
 ## Include output guidance
 
-An output contract can supply optional instructions. The caller decides whether to include them.
-Here `out` is an existing `gent.Output[string]`.
+By default, you supply the entire system prefix. To let Gent append the output processor's
+instructions, set `IncludeOutputInstructions` in `gent.Config`. Here `out` is the
+[JSON output processor](/agent/outputs/#return-a-go-value).
+
+{{example:output-guidance}}
+
+For a task with the system message “Be brief.”, the model receives that message, the JSON
+instructions with the schema, then the user message. Empty output instructions add no message.
+Native output controls and local validation work with either setting.
+
+| `task.Instructions` on a new turn | System messages with the option enabled |
+| --- | --- |
+| `nil` | Your previous messages, then the current output guidance |
+| A populated slice | Your new messages in order, then the current output guidance |
+| An empty slice | Only the current output guidance |
+
+`execCtx.Task()` returns your original submission. `execCtx.Instructions()` returns the saved
+system prefix. A restored worker uses that exact prefix for `Continue`, even if the output
+processor has changed. The next `NewTurn` uses the worker's current settings.
+
+## Place guidance yourself
+
+Leave the option off if you already include `out.Instructions()` in your prompt. Gent preserves
+all caller messages, including identical text. With both approaches the model can receive the
+same words twice. Here `out` is a `gent.Output[string]`.
 
 {{example:output-instructions}}
 

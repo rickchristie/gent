@@ -35,6 +35,9 @@ type runTextBasis struct {
 	local    map[string]string
 	external map[string]bool
 	missing  bool
+	// A v4 receipt covers the original type names as well as the text dictionary.
+	// Cloning a batch keeps this immutable table. New batches start without it.
+	aliases map[reflect.Type]codecIdentity
 }
 
 func batchTextBasis(value any) *runTextBasis {

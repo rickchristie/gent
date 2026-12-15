@@ -167,8 +167,8 @@ func TestRecorderSetupExamples(t *testing.T) {
 			assert.NoError(t, checkOutputResult(result))
 			saved := store.Read(execCtx.RunId())
 			assert.NotEmpty(t, saved.Batches)
-			assert.Equal(t, test.expected.capture, len(saved.State) > 0)
-			state, err := replayBatches(execCtx.RunId(), saved.Batches, codecs)
+			assert.Equal(t, test.expected.capture, saved.Snapshot != nil)
+			state, err := loadRunState(t.Context(), execCtx.RunId(), saved, codecs)
 			if !assert.NoError(t, err) {
 				return
 			}
@@ -181,8 +181,13 @@ func TestRecorderSetupExamples(t *testing.T) {
 			}
 			assert.Equal(t, result, current.Result)
 			assert.Equal(t, current, completed)
+			// docs:start saved-text-answer
+			reply, err := gent.SavedOutputValue[string](codecs, completed)
+			// docs:end saved-text-answer
+			assert.NoError(t, err)
+			assert.Equal(t, test.expected.answer, reply)
 			if test.expected.capture {
-				loaded, err := codecs.UnmarshalRunState(saved.State)
+				loaded, err := codecs.UnmarshalRunState(saved.Snapshot.Document)
 				assert.NoError(t, err)
 				assert.Equal(t, gent.RunStateReady, loaded.Status)
 				fromBatches, err := codecs.MarshalRunState(state)

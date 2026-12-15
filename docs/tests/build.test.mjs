@@ -108,11 +108,14 @@ test('navigation, public declarations, and search use the same source', () => {
   ].sort());
   for (const name of ['ExecutionContext', 'RunState', 'RunView', 'Config', 'Recorder',
     'ExecutionContext.RunId', 'RunState.Apply', 'CodecRegistry.MarshalRunViewDisplay',
-    'Subscriber', 'Output']) {
+    'PreparedSave', 'CodecRegistry.PrepareSave', 'StoredBatch.Batch',
+    'Subscriber', 'Output', 'ModelUsage', 'ModelUsages', 'TurnModelUsages', 'UsageFor',
+    'CodecProvider', 'NewConfiguredCodecRegistry',
+    'DefineToolSpec', 'ToolSpec.Bind', 'ToolSpec.RegisterCodecs']) {
     assert.equal(keys.includes(`gent/${name}`), true, name);
   }
   assert.equal(keys.includes('executor/Runner.NewTurn'), true);
-  for (const name of ['Record', 'NewHarness', 'ReplayCase']) {
+  for (const name of ['Record', 'NewHarness', 'ReplayCase', 'RunnerWithOutput']) {
     assert.equal(keys.includes(`genttest/${name}`), true, name);
   }
   const scope = {};
@@ -130,6 +133,32 @@ test('navigation, public declarations, and search use the same source', () => {
       if (!sections.has(file)) sections.set(file, inspect(read(file)).ids);
       assert.equal(sections.get(file).includes(destination.hash.slice(1)), true, entry.url);
     }
+  }
+});
+
+test('the Config reference keeps the output instruction comment with its field', () => {
+  const api = JSON.parse(read(path.join(output, 'api.json')));
+  const config = api.find(entry => entry.package === 'gent' && entry.name === 'Config');
+  const source = read(path.join(root, 'internal/core/config.go'));
+  const declaration = source.match(/^type Config struct \{.*?^\}/ms)[0];
+  assert.equal(config.code, declaration);
+});
+
+test('both tool builders show the public method signatures for their result type', () => {
+  const api = JSON.parse(read(path.join(output, 'api.json')));
+  const signatures = new Map(api.filter(entry => entry.package === 'gent')
+    .map(entry => [entry.name, entry.code]));
+  for (const [name, result] of [['ToolBuilder', 'Tool[I]'], ['ToolSpecBuilder', '*ToolSpec[I]']]) {
+    const receiver = '*' + name + '[I]';
+    const start = 'func (b ' + receiver + ') ';
+    assert.equal(signatures.get(name + '.Description'),
+      start + 'Description(value string) ' + receiver);
+    for (const method of ['InputCodec', 'InputCodecAlias']) {
+      assert.equal(signatures.get(name + '.' + method),
+        start + method + '(id string, version int) ' + receiver);
+    }
+    assert.equal(signatures.get(name + '.Build'), start + 'Build() (' + result + ', error)');
+    assert.equal(signatures.get(name + '.MustBuild'), start + 'MustBuild() ' + result);
   }
 });
 

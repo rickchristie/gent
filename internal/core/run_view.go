@@ -27,17 +27,9 @@ func (view *RunView) Apply(batch *SaveBatch, codecs *CodecRegistry) (*ApplyState
 func (view *RunView) apply(
 	batch *SaveBatch, expected *BatchReceipt, codecs *CodecRegistry,
 ) (*ApplyStateResult, error) {
-	state := view.replay
-	if state == nil {
-		var result *ApplyStateResult
-		state, result = view.replayState()
-		if result != nil {
-			return result, nil
-		}
-	}
-	if state.RunId() != view.RunId ||
-		state.LastAppliedEventSequenceNumber() != view.LastAppliedEventSequenceNumber {
-		return invalidBatch("gent: archive identity or cursor changed outside Apply"), nil
+	state, result := view.checkedReplayState()
+	if result != nil {
+		return result, nil
 	}
 	batch, result, err := state.readBatch(batch, expected, codecs)
 	if err != nil {
@@ -55,6 +47,18 @@ func (view *RunView) apply(
 	}
 	view.accept(candidate, batch)
 	return &ApplyStateResult{Status: ApplyApplied}, nil
+}
+
+func (view *RunView) checkedReplayState() (*RunState, *ApplyStateResult) {
+	state := view.replay
+	if state == nil {
+		return view.replayState()
+	}
+	if state.RunId() != view.RunId ||
+		state.LastAppliedEventSequenceNumber() != view.LastAppliedEventSequenceNumber {
+		return nil, invalidBatch("gent: archive identity or cursor changed outside Apply")
+	}
+	return state, nil
 }
 
 func (view *RunView) accept(candidate runStateData, batch *SaveBatch) {

@@ -58,13 +58,25 @@ type ReplayExpectation struct {
 
 // StoredCase contains everything the application needs to seed a DB and read the candidate.
 // Use Reader to replay the stored prefix and candidate through the application.
+// OriginalReceipt identifies the candidate before the fault. AcceptedCursor is the run's
+// accepted head before the fault. Redelivering an older batch does not move that head back.
 type StoredCase struct {
-	RunId     string
-	Prefix    RunPrefix
-	Row       Row
-	Reader    *gent.CodecRegistry
-	WantView  ReplayExpectation
-	WantState ReplayExpectation
+	RunId           string
+	Prefix          RunPrefix
+	Row             Row
+	OriginalReceipt gent.BatchReceipt
+	AcceptedCursor  int
+	Reader          *gent.CodecRegistry
+	WantView        ReplayExpectation
+	WantState       ReplayExpectation
+}
+
+func storedCase(prefix RunPrefix, row Row) StoredCase {
+	return StoredCase{
+		RunId: prefix.a.id, Prefix: prefix, Row: row, Reader: prefix.a.codecs,
+		OriginalReceipt: row.Receipt,
+		AcceptedCursor:  max(prefix.Cursor(), row.Receipt.LastEventSequenceNumber),
+	}
 }
 
 // ReplayCase builds an independent case with real accepted rows. Only the selected boundary
@@ -78,38 +90,46 @@ func ReplayCase(t testing.TB, fault ReplayFault) StoredCase {
 	run := Record(t, Scenario{})
 	check(t, run.Err)
 	rows := run.Rows()
-	c := StoredCase{RunId: run.RunId, Prefix: run.Prefix(1), Row: rows[1], Reader: run.a.codecs}
+	c := storedCase(run.Prefix(1), rows[1])
 	want := ReplayExpectation{Status: gent.ApplyInvalid, Reason: gent.ApplyReasonInvalidData}
 	mismatch := ReplayExpectation{Status: gent.ApplyInvalid, Reason: gent.ApplyReasonReceiptMismatch}
 	switch fault {
 	case ReceiptIDMismatch:
 		c.Row.Receipt.BatchId = "different-receipt"
 		want = mismatch
-	case ReceiptStartMismatch:
-		c.Row.Receipt.FirstEventSequenceNumber++
-		want = mismatch
-	case ReceiptEndMismatch:
-		c.Row.Receipt.LastEventSequenceNumber++
+	case ReceiptStartMismatch, ReceiptEndMismatch:
+		// Shorten a multi-event row so the indexed range stays inside the accepted run
+		// and its start stays distinct from every earlier row's start.
+		last := len(rows) - 1
+		c = storedCase(run.Prefix(last), rows[last])
+		if c.Row.Receipt.FirstEventSequenceNumber >= c.Row.Receipt.LastEventSequenceNumber {
+			t.Fatal("genttest: a receipt range mismatch needs a multi-event final batch")
+		}
+		if fault == ReceiptStartMismatch {
+			c.Row.Receipt.FirstEventSequenceNumber++
+		} else {
+			c.Row.Receipt.LastEventSequenceNumber--
+		}
 		want = mismatch
 	case WrongRun:
 		other := Record(t, Scenario{})
 		check(t, other.Err)
-		c.Row = other.Rows()[1]
+		c = storedCase(run.Prefix(1), other.Rows()[1])
 	case Gap:
-		c.Row = rows[2]
+		c = storedCase(run.Prefix(1), rows[2])
 		want = ReplayExpectation{Status: gent.ApplyCursorConflict}
 	case Duplicate:
-		c.Row = rows[0]
+		c = storedCase(run.Prefix(1), rows[0])
 		want = ReplayExpectation{Status: gent.ApplyDuplicate}
 	case OlderDuplicate:
-		c.Prefix, c.Row = run.Prefix(2), rows[0]
+		c = storedCase(run.Prefix(2), rows[0])
 		c.WantView = ReplayExpectation{Status: gent.ApplyDuplicate}
 		c.WantState = ReplayExpectation{Status: gent.ApplyReceiptRequired}
 		return c
 	case DamagedJSON:
 		c.Row.Document = c.Row.Document[:len(c.Row.Document)/2]
 	case CodecLimit:
-		c.Prefix, c.Row = run.Prefix(0), rows[0]
+		c = storedCase(run.Prefix(0), rows[0])
 		c.Reader = gent.NewCodecRegistry(gent.WithCodecLimits(
 			gent.CodecLimits{MaxEncodedBytes: len(c.Row.Document) - 1}))
 	case UnsupportedFormat:
@@ -125,8 +145,7 @@ func ReplayCase(t testing.TB, fault ReplayFault) StoredCase {
 		want = ReplayExpectation{Status: gent.ApplyIncompatible,
 			Reason: gent.ApplyReasonUnsupportedFormat}
 	case DamagedDigest, NewerRunSchema, UnsupportedCheckpoint, Overlap:
-		var b gent.SaveBatch
-		check(t, c.Reader.Unmarshal(c.Row.Document, &b))
+		b := c.Row.Batch(t, c.Reader)
 		switch fault {
 		case DamagedDigest:
 			b.BatchId = "damaged"
@@ -139,18 +158,17 @@ func ReplayCase(t testing.TB, fault ReplayFault) StoredCase {
 			want = ReplayExpectation{Status: gent.ApplyIncompatible,
 				Reason: gent.ApplyReasonUnsupportedCheckpoint}
 		case Overlap:
-			var first gent.SaveBatch
-			check(t, c.Reader.Unmarshal(rows[0].Document, &first))
+			first := rows[0].Batch(t, c.Reader)
 			b.PreviousEventSequenceNumber = first.PreviousEventSequenceNumber
 			b.Events = append(first.Events, b.Events...)
 			want = ReplayExpectation{Status: gent.ApplyCursorConflict}
 		}
 		var err error
 		if fault != DamagedDigest {
-			b.BatchId, err = gent.BatchDigest(&b, c.Reader)
+			b.BatchId, err = gent.BatchDigest(b, c.Reader)
 			check(t, err)
 		}
-		c.Row.Document, err = c.Reader.Marshal(&b)
+		c.Row.Document, err = c.Reader.Marshal(b)
 		check(t, err)
 		c.Row.Receipt = b.Receipt()
 	default:
@@ -209,8 +227,8 @@ func codecCase(t testing.TB, fault ReplayFault) StoredCase {
 	if index < 0 {
 		t.Fatal("genttest: the registered application value did not reach a stored batch")
 	}
-	c := StoredCase{RunId: run.RunId, Prefix: run.Prefix(index), Row: run.Rows()[index],
-		Reader: gent.NewCodecRegistry()}
+	c := storedCase(run.Prefix(index), run.Rows()[index])
+	c.Reader = gent.NewCodecRegistry()
 	want := ReplayExpectation{Status: gent.ApplyIncompatible, Reason: gent.ApplyReasonCodecUnavailable}
 	if fault != UnknownCodec {
 		err := errors.New("genttest: scripted application codec failure")

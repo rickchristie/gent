@@ -6,12 +6,12 @@ import (
 	"reflect"
 
 	"github.com/rickchristie/gent"
+	core "github.com/rickchristie/gent/internal/core"
 )
 
 func registerToolCodecs(registry *gent.CodecRegistry, tools []any) error {
 	for _, tool := range tools {
-		input := reflect.ValueOf(tool).MethodByName("Call").Type().In(1)
-		if err := registry.RegisterValueType(input); err != nil {
+		if err := core.RegisterToolInput(registry, tool); err != nil {
 			return err
 		}
 	}

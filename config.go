@@ -7,6 +7,8 @@ import (
 // Config supplies shared services and execution policy. Set it before creating or restoring a
 // context, then treat it and its reachable values as read-only. Per-run progress belongs in
 // ExecutionContext and LoopData. Shared callbacks and services own their concurrency contracts.
+// Set IncludeOutputInstructions to append the output's guidance to each new task's system
+// prefix. The default leaves the entire prefix to the caller.
 type Config = core.Config
 
 // RecordingConfig bounds unsaved event evidence. These are hard allowances, not save triggers.

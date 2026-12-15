@@ -14,6 +14,7 @@ type statsRecorder struct {
 	*recoveryStore
 	counters []map[string]int
 	gauges   []map[string]float64
+	usage    []modelTotals
 }
 
 func (s *statsRecorder) Save(ctx context.Context, batch *gent.SaveBatch,
@@ -25,10 +26,24 @@ func (s *statsRecorder) Save(ctx context.Context, batch *gent.SaveBatch,
 	}
 	s.counters = append(s.counters, stats.Counters())
 	s.gauges = append(s.gauges, stats.Gauges())
+	s.usage = append(s.usage, readModelTotals(stats))
 	return nil
 }
 
+type modelTotals struct {
+	run, turn []gent.ModelUsage
+}
+
+func readModelTotals(stats gent.StatsReader) modelTotals {
+	return modelTotals{gent.ModelUsages(stats), gent.TurnModelUsages(stats)}
+}
+
 type tokenCounts struct{ input, cached, output, total int }
+
+func (counts tokenCounts) usage(id gent.StatModel) gent.ModelUsage {
+	return gent.ModelUsage{Provider: id.Provider, Model: id.Name, InputTokens: counts.input,
+		CachedInputTokens: counts.cached, OutputTokens: counts.output}
+}
 
 type usageReading struct {
 	all, byName, first, second tokenCounts
@@ -60,6 +75,7 @@ func TestStatsAcrossAcceptedTurns(t *testing.T) {
 		run, turn usageReading
 		gauge     float64
 		models    []gent.StatModel
+		usage     modelTotals
 	}
 	type testCase struct {
 		name     string
@@ -68,7 +84,7 @@ func TestStatsAcrossAcceptedTurns(t *testing.T) {
 	}
 	read := func(stats gent.StatsReader) expected {
 		return expected{readUsage(stats.GetCounter), readUsage(stats.GetTurnCounter),
-			stats.GetGauge("app:progress"), stats.Models()}
+			stats.GetGauge("app:progress"), stats.Models(), readModelTotals(stats)}
 	}
 	one := gent.StatModel{Provider: "one", Name: "shared"}
 	two := gent.StatModel{Provider: "two", Name: "shared"}
@@ -77,13 +93,20 @@ func TestStatsAcrossAcceptedTurns(t *testing.T) {
 	second := tokenCounts{700, 200, 70, 770}
 	third := tokenCounts{500, 100, 50, 550}
 	firstTurn := usageReading{first, first, first, tokenCounts{}, 1}
+	original := []gent.ModelUsage{first.usage(one)}
+	reset := []gent.ModelUsage{{Provider: "one", Model: "shared"}}
 	pausedTotal := tokenCounts{1700, 500, 170, 1870}
 	paused := expected{usageReading{pausedTotal, pausedTotal, first, second, 2},
-		usageReading{second, second, tokenCounts{}, second, 1}, 2, both}
+		usageReading{second, second, tokenCounts{}, second, 1}, 2, both,
+		modelTotals{[]gent.ModelUsage{first.usage(one), second.usage(two)},
+			[]gent.ModelUsage{reset[0], second.usage(two)}}}
 	total := tokenCounts{2200, 600, 220, 2420}
 	turn := tokenCounts{1200, 300, 120, 1320}
-	finished := expected{usageReading{total, total, tokenCounts{1500, 400, 150, 1650}, second, 3},
-		usageReading{turn, turn, third, second, 2}, 3, both}
+	combined := tokenCounts{1500, 400, 150, 1650}
+	finished := expected{usageReading{total, total, combined, second, 3},
+		usageReading{turn, turn, third, second, 2}, 3, both,
+		modelTotals{[]gent.ModelUsage{combined.usage(one), second.usage(two)},
+			[]gent.ModelUsage{third.usage(one), second.usage(two)}}}
 	cases := []testCase{
 		{"full batch replay", input{}, finished},
 		{"RunStateSnapshot plus tail", input{"first"}, finished},
@@ -139,13 +162,14 @@ func TestStatsAcrossAcceptedTurns(t *testing.T) {
 			if !assert.NoError(t, err) || !assert.Equal(t, gent.ExecutionPaused, result.Status) {
 				return
 			}
-			assert.Equal(t, expected{firstTurn, firstTurn, 1, []gent.StatModel{one}}, read(previous))
+			assert.Equal(t, expected{firstTurn, firstTurn, 1, []gent.StatModel{one},
+				modelTotals{original, original}}, read(previous))
 			var admission gent.SaveBatch
 			if !assert.NoError(t, codecs.Unmarshal(store.batches[start], &admission)) {
 				return
 			}
-			assert.Equal(t, expected{firstTurn, usageReading{}, 0, []gent.StatModel{one}},
-				read(admission.Runtime.Stats()))
+			assert.Equal(t, expected{firstTurn, usageReading{}, 0, []gent.StatModel{one},
+				modelTotals{original, reset}}, read(admission.Runtime.Stats()))
 			assert.Equal(t, paused, read(execCtx.Stats()))
 			assert.Equal(t, paused, read(store.view.Runtime.Stats()))
 
@@ -193,6 +217,7 @@ func TestStatsAcrossAcceptedTurns(t *testing.T) {
 				assert.Equal(t, &gent.ApplyStateResult{Status: gent.ApplyApplied}, applied)
 				assert.Equal(t, store.counters[i], view.Runtime.Stats().Counters())
 				assert.Equal(t, store.gauges[i], view.Runtime.Stats().Gauges())
+				assert.Equal(t, store.usage[i], readModelTotals(view.Runtime.Stats()))
 			}
 			data, err := codecs.Marshal(view)
 			if !assert.NoError(t, err) {
@@ -206,6 +231,9 @@ func TestStatsAcrossAcceptedTurns(t *testing.T) {
 				clear(stats.Counters())
 				clear(stats.Gauges())
 				clear(stats.Models())
+				clear(gent.ModelUsages(stats))
+				clear(gent.TurnModelUsages(stats))
+				assert.Equal(t, combined.usage(one), gent.UsageFor(stats, one.Provider, one.Name))
 				assert.Equal(t, test.expected, read(stats))
 			}
 		})

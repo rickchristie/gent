@@ -3,9 +3,9 @@ accepted archive. Compaction changes active selection, not archived originals.
 
 ## Reconstruct the archive
 
-Start with `gent.NewRunView(runId)` and apply every row from the first batch through the accepted
-head. Use `view.ApplyStoredBatch(row.Data, &row.Receipt, codecs)` when the store keeps receipt
-columns. Compare the final cursor with the head before returning the archive to the caller.
+Start with `gent.NewRunView(runId)` and call `view.Replay(ctx, codecs, read, options)`. Gent
+checks every row and the final cursor against the accepted head. Use
+`view.ApplyStoredBatch(row.Document, &row.Receipt, codecs)` for a single delivery.
 [Quick Start replay example](/start/inspect-run/#replay-stored-batches).
 
 Read RunView's events, history, requests, responses, tool evidence, and accepted outcomes as

@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
-
 	"sync/atomic"
 	"time"
 )
@@ -101,9 +99,10 @@ type ContextRuntime struct {
 // SaveBatch must be stored atomically. Adapters enforce PreviousEventSequenceNumber and accept
 // the same BatchId/digest only once. The application also checks its worker lease in that
 // transaction.
-// Use CodecRegistry.Marshal for portable JSON that preserves concrete content and metadata types.
-// Receipt supplies the ID and event range to store with the bytes for ApplyStoredBatch.
-// Use SaveBatch.ShouldCaptureRunStateSnapshot to choose when to save optional recovery state.
+// In Recorder.Save, CodecRegistry.PrepareSave returns the batch bytes, its receipt and any
+// selected RunStateSnapshot. It uses SaveBatch.ShouldCaptureRunStateSnapshot to select batches.
+// For a custom policy, use CodecRegistry.Marshal to preserve concrete content and metadata types.
+// Store Receipt with the bytes for ApplyStoredBatch. Use MarshalRunState for the captured state.
 type SaveBatch struct {
 	texts *runTextBasis `gent:"runtime"`
 	// SchemaVersion identifies this request's saved format and must equal RunSchemaVersion.
@@ -201,6 +200,8 @@ type Recorder interface {
 	// A lost acknowledgment can return an error after commit; it does not prove that nothing
 	// was stored. Keep socket delivery separate: its failure cannot undo a committed save.
 	// The batch and all reachable values are fixed and read-only. Persist them without mutation.
+	// Use CodecRegistry.PrepareSave to prepare the batch and an optional RunStateSnapshot
+	// together. The application still owns the atomic commit and duplicate checks.
 	// captureRunStateSnapshot captures the candidate state through this exact batch, including
 	// its custom data and framework continuation. Call it only while Save is active; do not
 	// retain the callback or reenter acceptance. Capture is lazy and does not recapture live data.
@@ -343,17 +344,18 @@ func (run *executionRun) accept(ctx context.Context, input *SaveBatch) (*SaveBat
 		batch.Checkpoint = &checkpoint
 	}
 	encoder := newValueEncoder(run.codecs)
-	batch.BatchId, err = batchDigest(batch, encoder)
+	digest, receipt, err := batchDigest(batch, encoder)
 	if err != nil {
 		return nil, err
 	}
+	batch.BatchId = digest
 	// A retained batch needs only the identities it actually reused from its prefix.
 	batch.texts = &runTextBasis{external: encoder.texts.reused}
-	return run.save(ctx, view, batch)
+	return run.save(ctx, view, batch, receipt)
 }
 
 func (run *executionRun) save(
-	ctx context.Context, view RunView, batch *SaveBatch,
+	ctx context.Context, view RunView, batch *SaveBatch, receipt batchEncoding,
 ) (*SaveBatch, error) {
 	state := view.replay
 	if state == nil {
@@ -378,17 +380,7 @@ func (run *executionRun) save(
 		return nil, err
 	}
 	if run.recorder != nil {
-		prepared := &RunState{data: candidate}
-		var capturing atomic.Bool
-		capturing.Store(true)
-		capture := func() (*RunState, error) {
-			if !capturing.Load() {
-				return nil, errors.New("gent: capture RunStateSnapshot only during Recorder.Save")
-			}
-			return prepared.capture(run.codecs)
-		}
-		err := run.recorder.Save(ctx, batch, capture)
-		capturing.Store(false)
+		err := run.record(ctx, batch, &RunState{data: candidate}, receipt)
 		if err != nil {
 			run.failed = &PersistenceError{Batch: batch, Cause: err}
 			return nil, &PersistenceError{Batch: batch, Cause: err}
@@ -410,6 +402,27 @@ func (run *executionRun) save(
 	return batch, nil
 }
 
+func (run *executionRun) record(
+	ctx context.Context, batch *SaveBatch, prepared *RunState, receipt batchEncoding,
+) error {
+	// Only the original read-only pointer on this registry can use the digest work.
+	// A custom *SaveBatch codec owns its complete representation, including BatchId.
+	if receipt.Batch.Type == "pointer" {
+		run.codecs.pendingBatches.Store(batch, receipt)
+		defer run.codecs.pendingBatches.Delete(batch)
+	}
+	var capturing atomic.Bool
+	capturing.Store(true)
+	defer capturing.Store(false)
+	capture := func() (*RunState, error) {
+		if !capturing.Load() {
+			return nil, errors.New("gent: capture RunStateSnapshot only during Recorder.Save")
+		}
+		return prepared.capture(run.codecs)
+	}
+	return run.recorder.Save(ctx, batch, capture)
+}
+
 // BatchDigest includes typed values, so distinct numeric or custom content types cannot share
 // an identity merely because ordinary JSON would render them alike.
 // For a v4 batch the preimage includes its references and local text definitions. Checking
@@ -421,35 +434,37 @@ func BatchDigest(batch *SaveBatch, registries ...*CodecRegistry) (string, error)
 	if batch == nil {
 		return "", errors.New("gent: nil save batch")
 	}
-	return batchDigest(batch, newValueEncoder(registryOrDefault(registries)))
+	digest, _, err := batchDigest(batch, newValueEncoder(registryOrDefault(registries)))
+	return digest, err
 }
 
-func batchDigest(batch *SaveBatch, encoder *valueEncoder) (string, error) {
-	encoder.texts = newRunTexts(batch.texts)
-	encoder.texts.limit, _ = encoder.expandedLimits()
+// Field names and order are part of the original schema 7 receipt.
+type batchEncoding struct {
+	Batch encodingValue
+	Texts map[string]string
+}
+
+func batchDigest(batch *SaveBatch, encoder *valueEncoder) (string, batchEncoding, error) {
 	copy := *batch
 	copy.BatchId = ""
 	// Receipt identity uses the complete typed value, independent of storage tables or sharing.
 	// A wire optimization must not change an accepted batch's receipt. Numeric and custom types
 	// still distinguish values which ordinary JSON would render alike. If a later run schema adds
 	// a field, keep this historical encoding for schema 7 or old retries will change identity.
-	value, err := encoder.encode(reflect.ValueOf(&copy), 0)
+	value, err := encoder.documentValue(&copy)
 	if err != nil {
-		return "", err
+		return "", batchEncoding{}, err
 	}
-	payload := struct {
-		Batch encodingValue
-		Texts map[string]string
-	}{value, encoder.texts.definitions}
+	payload := batchEncoding{Batch: value, Texts: encoder.texts.definitions}
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return "", err
+		return "", batchEncoding{}, err
 	}
 	if encoder.texts.missing {
 		encoder.receipt = data
 	}
 	digest := sha256.Sum256(data)
-	return hex.EncodeToString(digest[:]), nil
+	return hex.EncodeToString(digest[:]), payload, nil
 }
 
 func registryOrDefault(registries []*CodecRegistry) *CodecRegistry {

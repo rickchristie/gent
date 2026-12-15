@@ -12,13 +12,45 @@ import (
 // savepoints, and attempt cleanup. Configure the Loop and Config before use; their services must
 // support concurrent use when one Runner serves separate conversations.
 type Runner[T any] struct {
-	worker *core.Runner[T]
+	worker core.Worker[T]
 }
 
 // NewRunner binds the Loop and read-only configuration. NewExecutionContext or Restore validates
 // and resolves configuration before execution. Zero Config fields select documented defaults.
 func NewRunner[T any](loop gent.Loop[T], config *gent.Config) *Runner[T] {
-	return &Runner[T]{worker: core.NewRunner(loop, config)}
+	worker := core.NewRunner(loop, config)
+	// Only internal loops can name the worker type. A scripted loop observes calls here
+	// so application code can take the same concrete Runner in production and in tests.
+	if observer, ok := loop.(interface {
+		ObserveRunner(*core.Runner[T]) core.Worker[T]
+	}); ok {
+		return &Runner[T]{worker: observer.ObserveRunner(worker)}
+	}
+	return &Runner[T]{worker: worker}
+}
+
+// Run creates a new conversation, calls NewTurn once and releases the context before returning.
+// Each call starts a new run, even with the same name. Configure a Recorder to recover accepted
+// work after a pause or interruption. Use Resume for a task that was already admitted.
+// To keep the conversation in memory, use NewExecutionContext and NewTurn directly.
+func (runner *Runner[T]) Run(
+	ctx context.Context, name string, task *gent.Task,
+) (T, *gent.ExecutionResult, error) {
+	return core.RunOnce(ctx, runner.worker, name, task)
+}
+
+// Resume restores accepted state, calls Continue once and releases the context before returning.
+// It never submits a task. A completed turn returns zero T, ExecutionNoActiveTurn and nil error.
+// A successful restore consumes state even if Continue fails. Reload the latest accepted state
+// before another attempt.
+//
+// A rejected restore returns zero T, nil result and an error wrapping gent.ErrInvalidArchive or
+// gent.ErrIncompatibleCheckpoint. Use Restore directly to inspect the typed restore status or
+// keep the context for later turns.
+func (runner *Runner[T]) Resume(
+	ctx context.Context, state *gent.RunState,
+) (T, *gent.ExecutionResult, error) {
+	return core.ResumeOnce(ctx, runner.worker, state)
 }
 
 // NewExecutionContext creates a conversation and its task-independent LoopData. It does not admit
@@ -52,8 +84,10 @@ func (runner *Runner[T]) Restore(
 // Use [gent.ValidateTask] to reject invalid input before queuing work. NewTurn always checks the
 // task again before admission.
 //
-// Nil Task.Instructions inherits the saved prefix. A non-nil slice replaces it, including an empty
-// slice that clears it. Replacement can reduce provider cache reuse; no cache hit is guaranteed.
+// Nil Task.Instructions inherits the caller's system messages. A non-nil slice replaces them,
+// including an empty slice that clears them. Config.IncludeOutputInstructions appends the current
+// output's nonempty guidance once after that selection. Changes can reduce provider cache reuse.
+// No cache hit is guaranteed.
 // Unexpected failures return zero T, nil result, and an error. Fix the cause, restore the accepted
 // state, and Continue an admitted task instead of submitting that task again.
 func (runner *Runner[T]) NewTurn(

@@ -27,6 +27,11 @@ func (r *valueDecoder) resolveTypeAtDepth(name string, depth int) (reflect.Type,
 		return reflect.TypeFor[error](), nil
 	}
 	if value, ok := r.lookupId(name); ok {
+		if value.hasAliases {
+			if err := r.rememberBinding(value); err != nil {
+				return nil, err
+			}
+		}
 		return value.typ, r.checkValueAllocation(value.typ, 1)
 	}
 	if strings.HasPrefix(name, "*") {
@@ -118,6 +123,11 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 			value.Type,
 			value.Version,
 		)
+	}
+	if registration.hasAliases {
+		if err := r.rememberBinding(registration); err != nil {
+			return reflect.Value{}, err
+		}
 	}
 	switch value.Type {
 	case textValueTag, textPointerTag:
@@ -246,7 +256,7 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 		if !wireInt {
 			wireType = target.Type()
 		}
-		if !r.matchesDeclaredType(wireType, field.DeclaredType) {
+		if !r.matchesDeclaredType(wireType, field) {
 			r.status = valueDecodeIncompatible
 			return fmt.Errorf("gent: changed declared type for %s.%s", value.Type, name)
 		}
@@ -444,24 +454,31 @@ func (r *valueDecoder) decodeContainer(value decodingValue, depth int,
 // Named types retain identity while their exported fields can evolve. Container declarations
 // remain exact. In particular, replacing string with any must not pass by assignability alone.
 func (r *CodecRegistry) declaredFieldType(t reflect.Type) string {
-	return r.fieldTypeName(t, rawJSONWireName)
+	return r.fieldTypeName(t, rawJSONWireName, nil)
 }
 
-func (r *CodecRegistry) matchesDeclaredType(t reflect.Type, saved string) bool {
+func (r *valueDecoder) matchesDeclaredType(t reflect.Type, field decodingValue) bool {
+	saved := field.DeclaredType
 	if saved == r.declaredFieldType(t) {
 		return true
 	}
-	if !strings.Contains(saved, rawJSONReadAlias) {
-		return false
-	}
 	// A field supplies its destination type. An unrelated application binding for the old
 	// spelling still owns values resolved by ID, and must not change a known native field.
-	return saved == r.fieldTypeName(t, rawJSONReadAlias)
+	if strings.Contains(saved, rawJSONReadAlias) &&
+		saved == r.fieldTypeName(t, rawJSONReadAlias, nil) {
+		return true
+	}
+	return r.matchesAliasedField(t, field)
 }
 
-func (r *CodecRegistry) fieldTypeName(t reflect.Type, rawJSONName string) string {
+func (r *CodecRegistry) fieldTypeName(
+	t reflect.Type, rawJSONName string, aliases map[reflect.Type]codecIdentity,
+) string {
 	if t == reflect.TypeFor[json.RawMessage]() {
 		return rawJSONName
+	}
+	if alias, ok := aliases[t]; ok {
+		return alias.id
 	}
 	if registration, ok := r.lookupType(t); ok && t.Name() != "" {
 		return registration.id
@@ -473,14 +490,14 @@ func (r *CodecRegistry) fieldTypeName(t reflect.Type, rawJSONName string) string
 	case reflect.Struct:
 		return "struct"
 	case reflect.Pointer:
-		return "*" + r.fieldTypeName(t.Elem(), rawJSONName)
+		return "*" + r.fieldTypeName(t.Elem(), rawJSONName, aliases)
 	case reflect.Slice:
-		return "[]" + r.fieldTypeName(t.Elem(), rawJSONName)
+		return "[]" + r.fieldTypeName(t.Elem(), rawJSONName, aliases)
 	case reflect.Array:
-		return fmt.Sprintf("[%d]%s", t.Len(), r.fieldTypeName(t.Elem(), rawJSONName))
+		return fmt.Sprintf("[%d]%s", t.Len(), r.fieldTypeName(t.Elem(), rawJSONName, aliases))
 	case reflect.Map:
-		return "map[" + r.fieldTypeName(t.Key(), rawJSONName) + "]" +
-			r.fieldTypeName(t.Elem(), rawJSONName)
+		return "map[" + r.fieldTypeName(t.Key(), rawJSONName, aliases) + "]" +
+			r.fieldTypeName(t.Elem(), rawJSONName, aliases)
 	default:
 		return t.String()
 	}

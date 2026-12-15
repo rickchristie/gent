@@ -1,7 +1,9 @@
 package gent
 
-// Output defines the answer contract. Configure requests native controls without changing the
-// caller's messages. Process receives a complete candidate, after native completion checks.
+// Output defines the answer contract. With Config.IncludeOutputInstructions, NewTurn appends
+// the nonempty text from Instructions as the final system message. Keep Instructions free
+// of side effects. Restore and Continue use the saved text. Configure requests native controls
+// independently. Process receives a complete candidate after native completion checks.
 // Implementations must support concurrent calls after configuration is complete.
 type Output[T any] interface {
 	Instructions() string

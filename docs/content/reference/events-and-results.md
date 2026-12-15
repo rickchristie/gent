@@ -8,7 +8,7 @@ answer, an error message, or an event timestamp.
 | Finished | The turn completed; inspect TerminationReason |
 | Paused | The accepted task remains unfinished |
 | Busy | Another attempt owns the context; no task was admitted |
-| NoActiveTurn | Continue has no unfinished task |
+| NoActiveTurn | Continue or Resume found no unfinished task |
 
 ## Tool and recovery results
 

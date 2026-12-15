@@ -34,6 +34,9 @@ type Fuser interface {
 // The snippet for each fused result comes from the source with the highest weighted
 // contribution for that document. Equal contributions use the first source by name.
 //
+// Fuse sorts by descending fused score, then by ascending document ID in Go string order.
+// It applies topK after sorting so a tie at the cutoff always selects the same documents.
+//
 // # Why weighted linear over RRF (Reciprocal Rank Fusion)
 //
 // RRF uses rank position, not score magnitude: score = Σ 1/(k + rank_i) with k=60.
@@ -148,7 +151,7 @@ func (f *WeightedLinearFuser) Fuse(
 		}
 	}
 
-	// Sort by fused score descending.
+	// Map iteration cannot determine which documents survive the cutoff.
 	fused := make([]SearchResult, 0, len(merged))
 	for id, entry := range merged {
 		fused = append(fused, SearchResult{
@@ -159,7 +162,9 @@ func (f *WeightedLinearFuser) Fuse(
 			Metadata:        entry.metadata,
 		})
 	}
-	sort.Slice(fused, func(i, j int) bool { return fused[i].Score > fused[j].Score })
+	sort.Slice(fused, func(i, j int) bool {
+		return ranksBefore(fused[i].Score, fused[i].Id, fused[j].Score, fused[j].Id)
+	})
 
 	if topK > 0 && len(fused) > topK {
 		fused = fused[:topK]

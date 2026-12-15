@@ -264,6 +264,79 @@ func TestToolResponses(t *testing.T) {
 	assert.Equal(t, expectedResponse, response)
 }
 
+func TestSavedOutputSchema(t *testing.T) {
+	document, err := answerSchema()
+	if !assert.NoError(t, err) {
+		return
+	}
+	const answer = `{"summary":"Ready","count":9007199254740993}`
+	codecs, store := gent.NewCodecRegistry(), NewMemoryStore()
+	config := &gent.Config{Codecs: codecs, Limits: gent.DefaultLimits(),
+		Recorder: &BatchRecorder{Codecs: codecs, Store: store}}
+	runner, err := answerWorker(&FixedModel{Text: answer}, document, config)
+	if !assert.NoError(t, err) {
+		return
+	}
+	execCtx, err := runner.NewExecutionContext(context.Background(), "worker")
+	if !assert.NoError(t, err) {
+		return
+	}
+	defer execCtx.Release()
+	value, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Summarize.")))
+	if !assert.NoError(t, err) {
+		return
+	}
+	assert.NoError(t, checkOutputResult(result))
+	assert.Equal(t, json.RawMessage(answer), value)
+	assert.Equal(t, []gent.ContentPart{gent.TextPart(answer)}, result.Output)
+
+	id := execCtx.RunId()
+	state, err := loadRunState(t.Context(), id, store.Read(id), codecs)
+	if !assert.NoError(t, err) {
+		return
+	}
+	// docs:start output-read-json
+	outcome := state.CurrentTurnOutcome()
+	decoded, err := output.DecodeSavedJSON[Answer](codecs, outcome)
+	// docs:end output-read-json
+	assert.NoError(t, err)
+	expected := Answer{Summary: "Ready", Count: 9007199254740993}
+	assert.Equal(t, expected, decoded)
+	processor, err := output.NewJsonOutput[Answer]()
+	if !assert.NoError(t, err) {
+		return
+	}
+	// docs:start output-read-typed
+	accepted, err := processor.DecodeSaved(codecs, outcome)
+	// docs:end output-read-typed
+	assert.NoError(t, err)
+	assert.Equal(t, expected, accepted)
+}
+
+func TestOutputGuidance(t *testing.T) {
+	model := &scriptModel{Answer: `{"summary":"Ready","count":2}`}
+	out, err := output.NewJsonOutput[Answer]()
+	if !assert.NoError(t, err) {
+		return
+	}
+	task := gent.NewTask(gent.TextPart("Summarize."))
+	task.Instructions = []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem, "Be brief.")}
+	value, result, err := guidedRunner(model, out).Run(t.Context(), "summary", task)
+	if !assert.NoError(t, err) || !assert.Len(t, model.Requests, 1) {
+		return
+	}
+	assert.NoError(t, checkOutputResult(result))
+	assert.Equal(t, Answer{Summary: "Ready", Count: 2}, value)
+	assert.Equal(t, []*gent.ModelMessage{
+		gent.TextParts(gent.ChatMessageTypeSystem, "Be brief."),
+		gent.TextParts(gent.ChatMessageTypeSystem, out.Instructions()),
+		gent.TextParts(gent.ChatMessageTypeHuman, "Summarize."),
+	}, model.Requests[0].Messages)
+	want := gent.NewModelCallRequest(nil)
+	assert.NoError(t, out.Configure(want))
+	assert.Equal(t, want.Options.ResponseSchema, model.Requests[0].Options.ResponseSchema)
+}
+
 func TestOutputExamples(t *testing.T) {
 	runner, err := jsonRunner(&FixedModel{Text: `{"summary":"Ready","count":2}`})
 	if !assert.NoError(t, err) {

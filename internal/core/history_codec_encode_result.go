@@ -29,6 +29,7 @@ type valueEncoder struct {
 	buffers      map[string]json.RawMessage
 	typeNames    map[reflect.Type]string
 	declarations map[reflect.Type]string
+	aliases      map[reflect.Type]codecIdentity
 	cloning      bool
 	clone        *cloneBatchBases
 	texts        *runTexts
@@ -95,7 +96,9 @@ func (encoder *valueEncoder) valueExpected(
 func (encoder *valueEncoder) documentValue(value any) (encodingValue, error) {
 	switch value.(type) {
 	case SaveBatch, *SaveBatch:
-		encoder.texts = newRunTexts(batchTextBasis(value))
+		if err := encoder.useBatchBasis(batchTextBasis(value)); err != nil {
+			return encodingValue{}, err
+		}
 	case RunView, *RunView, runStateData:
 		encoder.texts = newRunTexts(&runTextBasis{})
 	}
@@ -106,7 +109,7 @@ func (encoder *valueEncoder) documentValue(value any) (encodingValue, error) {
 }
 
 func (encoder *valueEncoder) marshal(value any) ([]byte, error) {
-	encoded, err := encoder.documentValue(value)
+	encoded, err := encoder.storageValue(value)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +118,34 @@ func (encoder *valueEncoder) marshal(value any) ([]byte, error) {
 		return nil, err
 	}
 	return data, encoder.checkEncodedSize(len(data))
+}
+
+// The receipt tree already owns the typed values and local text definitions. Give it to
+// one writer only, so it can fill the final ID and release the tree before database I/O.
+// Other writers encode independently. Digest verification always starts from the Go values.
+func (encoder *valueEncoder) storageValue(value any) (encodingValue, error) {
+	batch, ok := value.(*SaveBatch)
+	if !ok {
+		return encoder.documentValue(value)
+	}
+	saved, ok := encoder.pendingBatches.LoadAndDelete(batch)
+	if !ok {
+		return encoder.documentValue(batch)
+	}
+	receipt := saved.(batchEncoding)
+	// Only the built-in pointer to the SaveBatch record enters pendingBatches. Preserve
+	// the field's type, declaration and version. Storage limits and sealing still apply.
+	pointer := receipt.Batch.Data.(encodedContainer[encodingValue])
+	fields := pointer.Values[0].Data.(map[string]encodingValue)
+	id := fields["BatchId"]
+	data, err := json.Marshal(batch.BatchId)
+	if err != nil {
+		return encodingValue{}, err
+	}
+	id.Data = json.RawMessage(data)
+	fields["BatchId"] = id
+	encoder.texts = &runTexts{definitions: receipt.Texts}
+	return receipt.Batch, nil
 }
 
 func (encoder *valueEncoder) encodeCodec(

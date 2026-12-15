@@ -3,6 +3,7 @@ package gent
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -88,6 +89,37 @@ func OutputValue[T any](execCtx *ExecutionContext) (T, error) {
 		return zero, errors.New("gent: execution has no accepted typed value")
 	}
 	return readOutput[T](execCtx, *value, false)
+}
+
+// DecodeSavedOutput reads only the accepted value. A file reference needs the Runner's store
+// and context. Never expose the private storage representation, even to a caller asking for any.
+func DecodeSavedOutput(codecs *CodecRegistry, outcome *SavedOutcome) (any, error) {
+	if outcome == nil || outcome.Value == nil {
+		return nil, errors.New("gent: saved outcome has no accepted typed value")
+	}
+	decoded, err := codecs.Decode(*outcome.Value)
+	if err != nil {
+		return nil, fmt.Errorf("gent: decode saved output: %w", err)
+	}
+	if _, referenced := decoded.(attachmentOutput); referenced {
+		return nil, errors.New("gent: saved output requires an attachment store. " +
+			"Use Runner.GetLastTurnResult on the restored turn")
+	}
+	return decoded, nil
+}
+
+// OutputAs checks the same assignment for live and saved results. An accepted nil interface
+// has no dynamic type, so a Go type assertion alone would reject it.
+func OutputAs[T any](decoded any) (T, error) {
+	if value, ok := decoded.(T); ok {
+		return value, nil
+	}
+	var zero T
+	want := reflect.TypeFor[T]()
+	if decoded == nil && want.Kind() == reflect.Interface {
+		return zero, nil
+	}
+	return zero, fmt.Errorf("gent: saved output has type %T, expected %s", decoded, want)
 }
 
 // SetAcceptedValue stores the owned value that accompanies the next successful terminal save.

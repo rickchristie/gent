@@ -24,6 +24,32 @@ unchanged. Correct the name and register the same type again before use.
 This rule keeps application names separate from saved type syntax. Without it, a registration could
 change a saved value's type or prevent restoration of an unrelated built-in container.
 
+## Keep tool inputs readable after a move
+
+Register the inputs that can occur in saved runs at startup. Include tools you no longer offer.
+An archive reader needs the definitions but does not need a service client or a call handler.
+This example uses the [order lookup input](/agent/tools/#use-a-service-method) and a ReAct loop.
+
+{{example:tool-codecs}}
+
+New calls use `orders.lookup.input`. An old call saved under
+`example.com/shop/oldtools/lookupInput` still decodes as `*lookupInput`. Gent preserves the
+original batch receipt. You can remove the old manual `RegisterType` call for that input.
+
+- `InputCodec` names the concrete input. For `*lookupInput`, Gent saves the pointer separately.
+  Each Go type has one write name and version in a registry. Register separately named field
+  types first if they also need stable names.
+- Add one `InputCodecAlias` per earlier name with its original version. Use a distinct name
+  for each alias. Gent checks the version on read. An alias requires compatible fields and
+  meaning. For incompatible layouts, keep a separate reader for the historical type.
+- `NewConfiguredCodecRegistry` calls each provider's `RegisterCodecs` in order. Put explicit
+  registrations before providers that infer names for the same types. A conflict returns an
+  error and no registry. To set custom limits or compression, create a `NewCodecRegistry` with
+  those options and call `RegisterCodecs` on each provider.
+
+Give the same registry to the Recorder, replay code and worker. When the worker needs the
+tool, [bind the service method](/agent/tools/#bind-a-tool-for-one-worker).
+
 ## Supply a custom codec
 
 This codec stores the Progress value from [LoopData](/extend/loop-data/):

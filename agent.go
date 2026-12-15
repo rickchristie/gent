@@ -145,8 +145,9 @@ const MMKToolCallRecords MessageContentMetadataKey = core.MMKToolCallRecords
 // in Loop.
 type MessageContent = core.MessageContent
 
-// Task supplies new conversation input and an optional replacement system prefix. Nil Instructions
-// inherits the accepted prefix; a non-nil empty slice clears it. Replacing the prefix can increase
+// Task supplies new conversation input and optional system messages. Nil Instructions inherits
+// the caller's previous messages. A non-nil slice replaces them and an empty slice clears them.
+// Config.IncludeOutputInstructions can add guidance after these messages. Replacement can increase
 // input work and latency when a provider cannot reuse its prompt cache. No cache hit is guaranteed.
 // Messages must include a user message and must not contain system instructions. Gent freezes
 // input at admission; later requests use the prefix and selected history, not the whole Task again.
@@ -154,9 +155,9 @@ type MessageContent = core.MessageContent
 // keeps each tool group in one history record so record selection cannot separate its replies.
 type Task = core.Task
 
-// NewTask creates one user message and inherits the accepted system prefix. Use Task.Instructions
-// to supply or replace system messages. Output instructions apply only when the caller supplies
-// them.
+// NewTask creates one user message and inherits the caller's system messages. Use
+// Task.Instructions to replace them. Set Config.IncludeOutputInstructions to let Gent append
+// the output's guidance at admission.
 func NewTask(parts ...ContentPart) *Task {
 	return core.NewTask(parts...)
 }

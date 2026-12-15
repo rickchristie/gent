@@ -100,6 +100,11 @@ func (runner *Runner[T]) NewTurn(
 	if err != nil {
 		return value, nil, fmt.Errorf("gent: validate NewTurn input for run %q: %w", execCtx.RunId(), err)
 	}
+	prefix, err := PrepareTurnPrefix(execCtx, runner.loop, owned.Instructions)
+	if err != nil {
+		return value, nil, fmt.Errorf("gent: prepare NewTurn instructions for run %q: %w",
+			execCtx.RunId(), err)
+	}
 	if err = execCtx.startDelivery(attempt); err != nil {
 		return value, nil, err
 	}
@@ -116,7 +121,7 @@ func (runner *Runner[T]) NewTurn(
 			return value, nil, err
 		}
 	}
-	if err = execCtx.admitTurn(owned); err != nil {
+	if err = execCtx.admitTurn(owned, prefix); err != nil {
 		return value, nil, err
 	}
 	return runner.execute(execCtx)

@@ -39,6 +39,36 @@ func (m *mockSearchIndex) Swap(_ context.Context, _ map[string]string) error {
 	return nil
 }
 
+func TestFusedIndexKeepsSmallestTiedIDAtSourceLimit(t *testing.T) {
+	// A top-one search asks for four candidates. If the source drops "a" from that
+	// group, the fuser cannot recover the first ID even when it sorts ties correctly.
+	ctx := t.Context()
+	embedder := newMockEmbedder(map[string][]float32{"billing": {1, 0, 0}})
+	source := NewFlatIndex(&singleChunkAdapter{}, embedder)
+	index := NewFusedIndex(&WeightedLinearFuser{Weights: map[string]float64{"vector": 1}},
+		map[string]SearchIndex[string]{"vector": source}, nil)
+	for _, id := range []string{"f", "e", "d", "c", "b", "a"} {
+		require.NoError(t, index.Add(ctx, id, "billing"))
+	}
+	want := []SearchResult{
+		{Id: "a", Score: 1, Snippet: "billing"},
+		{Id: "b", Score: 1, Snippet: "billing"},
+		{Id: "c", Score: 1, Snippet: "billing"},
+		{Id: "d", Score: 1, Snippet: "billing"},
+	}
+	winner := []SearchResult{{Id: "a", Score: 1, Snippet: "billing", Metadata: map[string]any{
+		"vector_raw": 1.0, "vector_normalized": 1.0, "vector_weighted": 1.0,
+	}}}
+	for range 32 {
+		candidates, err := source.Search(ctx, "billing", 4)
+		require.NoError(t, err)
+		require.Equal(t, want, candidates)
+		got, err := index.Search(ctx, "billing", 1)
+		require.NoError(t, err)
+		require.Equal(t, winner, got)
+	}
+}
+
 func TestFusedIndex_SearchFusesResults(t *testing.T) {
 	bm25 := &mockSearchIndex{results: []SearchResult{
 		{Id: "a", Score: 28.5, Snippet: "bm25-a"},

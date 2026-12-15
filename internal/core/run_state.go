@@ -230,7 +230,7 @@ func (state *RunState) checkBatch(
 			return invalid(err.Error())
 		}
 	}
-	digest, err := batchDigest(batch, encoder)
+	digest, _, err := batchDigest(batch, encoder)
 	if err != nil {
 		switch encoder.status {
 		case valueEncodeIncompatible:

@@ -2,6 +2,7 @@ package gent_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/rickchristie/gent"
@@ -110,10 +111,17 @@ func TestStatModelIdentity(t *testing.T) {
 		return
 	}
 	var want []expected
+	var usage []gent.ModelUsage
 	for _, test := range cases {
 		want = append(want, test.expected)
+		usage = append(usage, test.expected.tokens.usage(test.expected.model))
 	}
 	for _, stats := range []gent.StatsReader{execCtx.Stats(), store.view.Runtime.Stats()} {
+		assert.Equal(t, usage, gent.ModelUsages(stats))
+		assert.Equal(t, usage, gent.TurnModelUsages(stats))
+		for _, row := range usage {
+			assert.Equal(t, row, gent.UsageFor(stats, row.Provider, row.Model))
+		}
 		var actual []expected
 		for _, model := range stats.Models() {
 			p, m := model.Provider, model.Name
@@ -126,6 +134,100 @@ func TestStatModelIdentity(t *testing.T) {
 		}
 		assert.Equal(t, want, actual)
 	}
+}
+
+// A reader supplied by an application can have many unrelated models. A single lookup
+// must not ask it to enumerate all pairs or copy its counter map.
+type usageReader struct {
+	gent.StatsReader
+	scans int
+}
+
+func (r *usageReader) Models() []gent.StatModel {
+	r.scans++
+	return r.StatsReader.Models()
+}
+
+func (r *usageReader) Counters() map[string]int {
+	r.scans++
+	return r.StatsReader.Counters()
+}
+
+func TestModelUsageLookup(t *testing.T) {
+	type input struct{ provider, model string }
+	type expected struct {
+		row   gent.ModelUsage
+		scans int
+	}
+	type testCase struct {
+		input    input
+		expected expected
+	}
+	stats := gent.NewExecutionStats()
+	stats.IncrCounter(gent.InputTokensFor("edge/eu", "test"), 19)
+	stats.IncrCounter(gent.CachedInputTokensFor("edge/eu", "test"), 5)
+	stats.IncrCounter(gent.OutputTokensFor("edge/eu", "test"), 3)
+	row := gent.ModelUsage{Provider: "edge/eu", Model: "test", InputTokens: 19,
+		CachedInputTokens: 5, OutputTokens: 3}
+	for _, test := range []testCase{
+		{input{"edge/eu", "test"}, expected{row, 0}},
+		{input{"edge", "eu/test"}, expected{gent.ModelUsage{Provider: "edge", Model: "eu/test"}, 0}},
+	} {
+		reader := &usageReader{StatsReader: stats}
+		got := gent.UsageFor(reader, test.input.provider, test.input.model)
+		assert.Equal(t, test.expected, expected{got, reader.scans})
+	}
+	reader := &usageReader{StatsReader: stats}
+	assert.Equal(t, []gent.ModelUsage{row}, gent.ModelUsages(reader))
+	assert.Equal(t, []gent.ModelUsage{row}, gent.TurnModelUsages(reader))
+}
+
+// Reading a live measurement can race with a completion. All three fields must come from
+// the same side of that update. Each helper takes its own reading.
+func TestModelUsageDuringCompletion(t *testing.T) {
+	const calls = 32
+	row := func(count int) gent.ModelUsage {
+		return gent.ModelUsage{Provider: "local", Model: "policy", InputTokens: 9 * count,
+			CachedInputTokens: 4 * count, OutputTokens: 3 * count}
+	}
+	loop := contentLoop(func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
+		publish := func() {
+			info := &gent.GenerationInfo{InputTokens: 9, CachedInputTokens: 4, OutputTokens: 3}
+			execCtx.PublishAfterModelCall("policy", &gent.ModelCallRequest{},
+				&gent.ModelCallResponse{Info: info}, 0, nil, gent.WithModelProvider("local"))
+		}
+		publish()
+		stats := execCtx.Stats()
+		first := gent.ModelUsages(stats)
+		for i := 1; i < calls; i++ {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				publish()
+			}()
+			run := gent.ModelUsages(stats)
+			turn := gent.TurnModelUsages(stats)
+			one := gent.UsageFor(stats, "local", "policy")
+			<-done
+			before, after := []gent.ModelUsage{row(i)}, []gent.ModelUsage{row(i + 1)}
+			for _, got := range [][]gent.ModelUsage{run, turn, {one}} {
+				if !slices.Equal(got, before) {
+					assert.Equal(t, after, got)
+					before = after
+				}
+			}
+		}
+		assert.Equal(t, []gent.ModelUsage{row(1)}, first)
+		return acceptRootOutput(execCtx, "Ready.")
+	})
+	runner, execCtx := newTestExecution(t, t.Context(), loop, &gent.Config{})
+	answer, result, err := runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Check.")))
+	if !assert.NoError(t, err) {
+		return
+	}
+	assert.Equal(t, "Ready.", answer)
+	assert.Equal(t, gent.ExecutionFinished, result.Status)
+	assert.Equal(t, []gent.ModelUsage{row(calls)}, gent.ModelUsages(execCtx.Stats()))
 }
 
 func TestCachedInputLimits(t *testing.T) {

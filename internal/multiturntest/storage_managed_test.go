@@ -80,6 +80,8 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 			// The released writer stored aggregate usage without provider identities.
 			assert.Equal(t, test.expected.tokens, state.Stats().GetCounter(gent.SCTotalTokens))
 			assert.Empty(t, state.Stats().Models())
+			assert.Nil(t, gent.ModelUsages(state.Stats()))
+			assert.Nil(t, gent.TurnModelUsages(state.Stats()))
 			restored, err := runner.Restore(context.Background(), state)
 			require.NoError(t, err)
 			require.Equal(t, gent.RestoreReady, restored.Status, restored.Detail)
@@ -131,6 +133,10 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 			// The matrix adapter supplies neither identifier. Only the new response belongs
 			// to this pair. Assigning old usage to it would count the wrong model.
 			assert.Equal(t, []gent.StatModel{{}}, replayed.Stats().Models())
+			usage := gent.ModelUsage{InputTokens: 3, OutputTokens: 1}
+			assert.Equal(t, []gent.ModelUsage{usage}, gent.ModelUsages(replayed.Stats()))
+			assert.Equal(t, []gent.ModelUsage{usage}, gent.TurnModelUsages(replayed.Stats()))
+			assert.Equal(t, usage, gent.UsageFor(replayed.Stats(), "", ""))
 			assert.Equal(t, 4, replayed.Stats().GetCounter(gent.TotalTokensFor("", "")))
 			assert.Equal(t, test.expected.tokens+4, replayed.Stats().GetCounter(gent.SCTotalTokens))
 		})

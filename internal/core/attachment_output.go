@@ -63,8 +63,8 @@ func readOutput[T any](execCtx *ExecutionContext, encoded EncodedValue, inspect 
 	if err != nil {
 		return zero, err
 	}
-	want := reflect.TypeFor[T]()
 	if stored, ok := decoded.(attachmentOutput); ok {
+		want := reflect.TypeFor[T]()
 		decoder := valueDecoder{CodecRegistry: execCtx.Codecs()}
 		typ, err := decoder.resolveType(stored.TypeName)
 		if err != nil {
@@ -85,12 +85,5 @@ func readOutput[T any](execCtx *ExecutionContext, encoded EncodedValue, inspect 
 			return zero, err
 		}
 	}
-	if decoded == nil && want.Kind() == reflect.Interface {
-		return zero, nil
-	}
-	value, ok := decoded.(T)
-	if !ok {
-		return zero, fmt.Errorf("gent: saved output has type %T, expected %s", decoded, want)
-	}
-	return value, nil
+	return OutputAs[T](decoded)
 }

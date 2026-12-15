@@ -7,25 +7,13 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents"
 	"github.com/rickchristie/gent/agents/react"
-	"github.com/rickchristie/gent/output"
+	core "github.com/rickchristie/gent/internal/core"
 )
 
-type scriptLoop struct {
-	h     *Harness
-	react *react.Agent[string]
-	out   *output.TextOutput
-	pad   func(*gent.ExecutionContext, Step) error
-}
-
-func newLoop(h *Harness, pad func(*gent.ExecutionContext, Step) error) *scriptLoop {
-	return &scriptLoop{h: h, react: react.NewAgent(nil), out: output.NewTextOutput(), pad: pad}
-}
-
-func (l *scriptLoop) Output() gent.Output[string] { return l.out }
-
-func (l *scriptLoop) ConfigureExecution(execCtx *gent.ExecutionContext) error {
-	// Bind the same recovery handler that executes an interrupted scripted tool plan.
-	return l.react.ConfigureExecution(execCtx)
+type scriptLoop[T any] struct {
+	*react.Agent[T]
+	h   *Harness
+	pad func(*gent.ExecutionContext, Step) error
 }
 
 const positionKey = "genttest:script-position"
@@ -44,7 +32,7 @@ func scriptIndex(execCtx *gent.ExecutionContext) (int, error) {
 	return positions[execCtx.TurnId()], nil
 }
 
-func (l *scriptLoop) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
+func (l *scriptLoop[T]) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 	i, err := scriptIndex(execCtx)
 	if err != nil {
 		return nil, err
@@ -61,9 +49,9 @@ func (l *scriptLoop) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult
 	next := &gent.AgentLoopResult{Action: gent.LAContinue}
 	switch step := step.(type) {
 	case Answer, Refusal:
-		return l.finish(execCtx, l.h.model(i))
+		next, err = l.respond(execCtx, l.h.model(i))
 	case ToolCall:
-		next, err = react.NewAgent(l.h.model(i)).Next(execCtx)
+		next, err = react.NewWithOutput(l.h.model(i), l.Output()).Next(execCtx)
 	case CommonEvent:
 		execCtx.PublishCommonEvent(step.Name, step.Description, step.Data)
 		err = execCtx.RecordingError()
@@ -88,6 +76,11 @@ func (l *scriptLoop) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult
 	if err != nil {
 		return nil, err
 	}
+	if next.Action == gent.LATerminate {
+		return next, nil
+	}
+	// A rejected output advances with its saved steering. A failed operation leaves the
+	// previous position intact so a replacement worker retries the same step.
 	position := map[string]int{execCtx.TurnId(): i + 1}
 	if err = execCtx.SetCheckpointState(positionKey, position); err != nil {
 		return nil, err
@@ -98,7 +91,7 @@ func (l *scriptLoop) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult
 	return next, nil
 }
 
-func (l *scriptLoop) finish(execCtx *gent.ExecutionContext, model *localModel) (
+func (l *scriptLoop[T]) respond(execCtx *gent.ExecutionContext, model *localModel) (
 	*gent.AgentLoopResult, error,
 ) {
 	records, err := execCtx.Scratchpad()
@@ -108,7 +101,7 @@ func (l *scriptLoop) finish(execCtx *gent.ExecutionContext, model *localModel) (
 	history, _ := agents.ScratchpadToMessages(records, execCtx.Iteration())
 	messages := append(slices.Clone(execCtx.Instructions()), history...)
 	req := gent.NewModelCallRequest(messages)
-	if err := l.out.Configure(req); err != nil {
+	if err := l.Output().Configure(req); err != nil {
 		return nil, err
 	}
 	stream, err := execCtx.GenerateContentStream(model, model.call, req, execCtx.Config().ToolChain)
@@ -124,19 +117,12 @@ func (l *scriptLoop) finish(execCtx *gent.ExecutionContext, model *localModel) (
 	if err := choice.ValidateCompletion(); err != nil {
 		return nil, err
 	}
-	entry := &gent.HistoryEntry{Messages: []*gent.MessageContent{{
-		Role: gent.ChatMessageTypeAI, Parts: choice.Parts, Continuation: choice.Continuation,
-	}}}
-	if err := execCtx.AppendRecord(entry, true); err != nil {
-		return nil, err
-	}
 	if refusal := choice.Completion.Refusal; refusal != nil {
+		if err := execCtx.AppendRecord(core.AnswerEntry(choice, nil), true); err != nil {
+			return nil, err
+		}
 		return &gent.AgentLoopResult{Action: gent.LATerminate,
 			TerminationReason: gent.TerminationRefused, Refusal: refusal}, nil
 	}
-	processed, err := l.out.Process(execCtx, choice.CandidateContent())
-	if err != nil {
-		return nil, err
-	}
-	return gent.AcceptOutput(execCtx, processed, choice.CandidateSource)
+	return core.ProcessCandidate(execCtx, l.Output(), choice)
 }

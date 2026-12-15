@@ -3,12 +3,12 @@ type. Batches remain sufficient for recovery. The RunStateSnapshot is optional r
 
 ## Choose when to capture
 
-In `Recorder.Save`, call `batch.ShouldCaptureRunStateSnapshot(0)` to capture after compaction.
-The method also detects a compaction event saved in a pause batch. This can occur when a custom
+In `Recorder.Save`, call `codecs.PrepareSave(batch, capture, 0)` to capture after compaction.
+Gent also detects a compaction event saved in a pause batch. This can occur when a custom
 `NotifyCompacted` requests `Stop` and returns the attempt's cancellation error.
 
-Use `batch.ShouldCaptureRunStateSnapshot(100)` to also capture when a batch crosses a multiple of
-100 events. For example, a batch that advances from event 95 to event 103 recommends one capture
+Use `codecs.PrepareSave(batch, capture, 100)` to also capture when a batch crosses a multiple of
+100 events. For example, a batch that advances from event 95 to event 103 selects one capture
 at 103. The same fixed batch and interval give the same result on a retry.
 
 A capture lets recovery skip all batches through that position. Compaction can also reduce the
@@ -17,10 +17,14 @@ history retained in the RunStateSnapshot. Each complete batch is still required 
 
 ## Capture at a save boundary
 
-Call `captureRunStateSnapshot()` during the `Save` call for the selected batch. The returned
-`RunState` is independent and stable. Encode it with `MarshalRunState`. Publish the bytes in the
-batch transaction or after that batch commits. The complete recorder shows these calls.
+`PrepareSave` uses `batch.ShouldCaptureRunStateSnapshot(interval)`. It calls `capture` once for
+a selected batch, checks the run ID, event number and batch ID, and encodes the RunStateSnapshot.
+Save it with the complete batch. A nil `save.Snapshot` keeps the earlier RunStateSnapshot.
 [Recorder.Save example](/storage/save-batches/#implement-the-recorder).
+
+For a custom policy, encode every batch with `Marshal` and store `batch.Receipt()` with it.
+Call `capture` only during `Save`. The returned `RunState` is independent and stable. Encode it
+with `MarshalRunState`. Publish the bytes in the batch transaction or after that batch commits.
 
 ## Use the recorder
 

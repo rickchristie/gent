@@ -51,7 +51,7 @@ func ValidateTask(task *Task) error {
 	return validateTaskConversation(task.Messages)
 }
 
-func (execCtx *ExecutionContext) admitTurn(task *Task) error {
+func (execCtx *ExecutionContext) admitTurn(task *Task, prefix turnPrefix) error {
 	if execCtx.turnOpen {
 		execCtx.SetTermination(TerminationCanceled, nil, nil)
 		execCtx.PublishAfterExecution(TerminationCanceled, nil)
@@ -74,20 +74,25 @@ func (execCtx *ExecutionContext) admitTurn(task *Task) error {
 	}
 	execCtx.data.ResetTurn()
 	execCtx.stats.resetTurn()
+	// Readers must observe the effective prefix and its ownership marker together. Take
+	// the run lock first, as checkpoint capture does.
+	execCtx.run.mu.Lock()
 	execCtx.mu.Lock()
 	execCtx.turnId, execCtx.turnOpen = "turn:"+randomIdentity(), true
 	execCtx.savedTask = encoded
-	if task.Instructions != nil {
-		execCtx.instructions = task.Instructions
-	}
+	execCtx.instructions = prefix.Messages
 	execCtx.endTime = time.Time{}
 	execCtx.result, execCtx.acceptedValue, execCtx.refusal, execCtx.finalResult = nil, nil, nil, nil
 	execCtx.finalContentSource = nil
 	execCtx.terminationReason, execCtx.phase, execCtx.resumePhase = "", PhaseInitial, ""
 	execCtx.mu.Unlock()
+	if prefix.outputMarker != nil {
+		execCtx.state[outputInstructionsState] = *prefix.outputMarker
+	} else {
+		delete(execCtx.state, outputInstructionsState)
+	}
 	// Clear only task continuation. Counter baselines and other run state must survive because
 	// NewTurn keeps cumulative usage. A namespace prefix does not establish state lifetime.
-	execCtx.run.mu.Lock()
 	for _, name := range []string{"gent:react_frame", "gent:tool_plan", "gent:search_seen",
 		"gent:program", "gent:program_calls", requiredHistoryState} {
 		delete(execCtx.state, name)
@@ -103,9 +108,9 @@ func (execCtx *ExecutionContext) admitTurn(task *Task) error {
 	return execCtx.CommitCheckpoint(PhaseInitial)
 }
 
-// Instructions returns the accepted effective system prefix. This slice and all reachable
-// values are read-only. A later NewTurn can replace the prefix. Reading it opens no attachments.
-// Compaction preserves the prefix.
+// Instructions returns the accepted system prefix, including any automatic output guidance.
+// The slice and its messages are read-only. Reading it opens no attachments. Compaction and
+// Continue preserve this prefix. Task returns the original submission.
 func (execCtx *ExecutionContext) Instructions() []*ModelMessage {
 	execCtx.mu.RLock()
 	defer execCtx.mu.RUnlock()

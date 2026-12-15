@@ -22,6 +22,22 @@ and error-handling variants below use the same registration.
 Use `MustBuild` for a fixed definition when invalid setup must stop startup. Configure a tool before
 sharing it between runs. Its handler must support concurrent calls if those runs can overlap.
 
+## Bind a tool for one worker
+
+Use `DefineToolSpec` to read saved calls before a worker selects its tools. The
+[order lookup specification](/storage/codecs/#keep-tool-inputs-readable-after-a-move)
+defines `lookup`, `loop` and `codecs`. Bind the service only on workers that use it.
+
+{{example:tool-bind}}
+
+Each worker can bind its own service. Binding keeps the checked schemas and codec names.
+Registering the specification alone lets an archive reader decode the input. It does not
+advertise the tool or supply an implementation of `Recover`. Keep a recovery handler under
+the saved tool name while interrupted calls can still need it.
+
+If the handler is always available, `DefineTool` also accepts `InputCodec` and `InputCodecAlias`.
+Both the registry and the search chain register these names when they configure the tool.
+
 ## Return data and guidance
 
 Inside a tool handler, return the computed `sum` as structured data:

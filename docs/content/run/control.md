@@ -1,5 +1,5 @@
-`NewTurn` and `Continue` return an answer, an `ExecutionResult`, and an error. Check the error
-first. Expected control conditions use `result.Status`; they are not Go errors.
+`Run`, `Resume`, `NewTurn` and `Continue` return an answer, an `ExecutionResult` and an error.
+Check the error first. Use `result.Status` for execution outcomes.
 
 ## Read the result
 
@@ -12,7 +12,8 @@ successful answer. Do not display a prior turn's output as the result of a rejec
 
 ## Request a pause
 
-Call this from the component that controls the active conversation:
+Use `NewTurn` or `Continue` when the owner needs the handle to signal a pause. Call this
+from the component that controls the active conversation.
 
 {{example:control-stop}}
 

@@ -3,8 +3,11 @@
 Decisions through D145 cover multi-turn execution, recovery, and capture. D146–D148 define
 [content references and attachments](#content-references-and-attachments). D149 sets the
 [storage compatibility baseline at v4](#storage-compatibility-from-v4). D150 defines
-[RunView display JSON](#runview-display-json). D151 defines
-[stored batch replay](#replay-and-load-interfaces).
+[RunView display JSON](#runview-display-json). D151 and D152 define
+[single-batch and paginated replay](#replay-and-load-interfaces). D153 defines
+[worker execution](#execution-apis-and-task-input). D154 defines
+[tool input registration](#tool-input-registration). D155 defines
+[automatic output instructions](#task-and-effective-system-instructions).
 
 The latest locked decision governs each topic. Superseded declarations and review questions have
 been removed. Decision IDs below identify approval sources; they do not define competing versions.
@@ -149,14 +152,37 @@ implementation choices. (D59/D64/D66)
 
 ## Execution APIs and task input
 
-The public execution family is on executor.Runner[T]. Restore prepares resources and state; Continue
-executes the same saved task. NewTurn accepts and executes the first or a later task. Gent keeps
-shared restoration internal; applications do not supply RestoreBindings. There is no second public
-Start, Execute, Resume, admission-only, or low-level restore path. (D31/D35/D39/D67)
+The public execution family is on executor.Runner[T]. Restore prepares resources and state.
+Continue executes the same saved task. NewTurn accepts and executes the first or a later task.
+Gent keeps shared restoration internal. Applications do not supply RestoreBindings. There is no
+second admission or low-level restore path. (D31/D35/D39/D67)
+
+**D153, 2026-12-15. Worker execution.** Run and Resume own the execution context for a single
+operation. Run creates a fresh context with the supplied name and calls NewTurn once. A repeated
+name does not reuse a conversation. Resume calls Restore and, only on RestoreReady, calls
+Continue once. It never submits a task. A completed turn gives zero T, ExecutionNoActiveTurn
+and nil error. Read the accepted outcome separately when the caller needs the saved answer.
+
+Both operations release their context before returning, including on a pause or execution error.
+Preserve the existing attempt cleanup, admission, recovery, persistence and cancellation rules.
+An unsuccessful restore leaves ownership with the caller. Resume returns zero T and nil result.
+RestoreInvalid wraps ErrInvalidArchive and RestoreIncompatible wraps ErrIncompatibleCheckpoint
+with the run ID, event number, status and diagnostic detail. Operation errors retain their causes.
+A successful restore transfers ownership even if Continue fails. Reload the latest accepted state
+before another attempt. Use the explicit context methods for typed restore results, external Stop
+control or more turns on the same handle.
 
 ```go
-// executor package; Locked D35, D37, D39, and D67 signatures.
+// executor package. D35, D37, D39, D67 and D153 signatures.
 func NewRunner[T any](loop gent.Loop[T], config *gent.Config) *Runner[T]
+
+func (r *Runner[T]) Run(
+    ctx context.Context, name string, task *gent.Task,
+) (T, *gent.ExecutionResult, error)
+
+func (r *Runner[T]) Resume(
+    ctx context.Context, state *gent.RunState,
+) (T, *gent.ExecutionResult, error)
 
 func (r *Runner[T]) NewExecutionContext(
     ctx context.Context, name string,
@@ -201,13 +227,24 @@ type Task struct {
 }
 ```
 
-Nil Instructions inherits the accepted system prefix. A non-nil slice replaces the complete prefix;
-a non-nil empty slice clears it. Preserve this distinction through capture, codecs, and replay.
+Nil Instructions inherits the caller's accepted system messages. A non-nil slice replaces them.
+A non-nil empty slice clears them. Preserve this distinction through capture, codecs, and replay.
 NewTask(parts...) creates one user message and leaves Instructions nil. Messages contains new
 ordered conversation input, with at least one user message. Validate Instructions as system prefix
 messages and reject system instructions in Messages. Caller-authored assistant/tool context is
 permitted when it forms a valid request. Reject locally detectable invalid task/setup before
 acceptance. (D85/D89/D119)
+
+**D155, 2026-12-15.** `Config.IncludeOutputInstructions` defaults to false. When enabled,
+NewTurn selects the caller's messages first and appends nonempty `Loop.Output().Instructions()`
+as one final system message. Save this effective prefix at admission. Preserve the submitted
+Task separately. Do not infer authorship from text equality or change caller-owned messages.
+
+On a later NewTurn, inherit only caller messages. Use the current output and configuration
+for the new turn. A checkpoint with no automatic guidance keeps all its messages as caller
+input. A restored or continued attempt uses the saved prefix without generating instructions
+again. ReAct and custom loops read the same prefix through `ExecutionContext.Instructions()`.
+Native output controls, local validation, Hooks and compaction retain their existing contracts.
 
 Accept instruction replacement and input in the same NewTurn save before dependent work. Continue
 and Restore use the accepted saved prefix, even if application code changed. Compaction preserves
@@ -247,7 +284,7 @@ const (
     // ExecutionBusy means another call owns execution of this context.
     ExecutionBusy ExecutionStatus = "busy"
 
-    // ExecutionNoActiveTurn means Continue has no unfinished turn to execute.
+    // ExecutionNoActiveTurn means Continue or Resume has no unfinished turn to execute.
     ExecutionNoActiveTurn ExecutionStatus = "no_active_turn"
 )
 
@@ -518,6 +555,17 @@ or at a checkpoint with work in progress. A saved pause remains current until a 
 Both return a read-only `*SavedOutcome` with its value still encoded. Neither requires RunView,
 execution resources, or attachment reads. Full replay and a RunStateSnapshot plus its accepted
 tail give the same outcomes at the same cursor.
+
+After an accepted success, `SavedOutputValue[T]` reads the stored type with the supplied
+registry. A missing outcome or value is an error. A saved nil value is a valid result for a
+compatible type. Values that need file bytes require `GetLastTurnResult` with the restored
+context and attachment store. The registry alone cannot fetch those bytes.
+
+For a worker that saved `json.RawMessage`, `output.DecodeSavedJSON[T]` decodes one document
+with exact dynamic numbers and strict Go field and shape checks. JSON `null` can produce a nil
+pointer with no error. Both JSON processors provide `DecodeSaved` for a saved document or a
+directly stored T. Extraction never calls a model or applies current output rules to an accepted
+answer. Application codecs and Go decoding methods still run when needed.
 
 GetLastTurnResult reads one stable accepted result without a model/tool call, output processing,
 execution event, new attempt, or save. It remains available after Continue and after Release while
@@ -795,6 +843,14 @@ the move from event 95 to 103 selects one capture at 103. A nonpositive interval
 only. An exact retry with the same interval gives the same answer. The application chooses whether
 to call the capture callback and must store each complete batch. The decision adds no stored fields.
 
+In Recorder.Save, CodecRegistry.PrepareSave encodes the fixed batch and returns its StoredBatch.
+It uses this recommendation to call capture once for a selected batch and never for other batches.
+It checks the captured run ID, last batch ID and event position before encoding the StoredSnapshot.
+Any error returns no PreparedSave. A nil Snapshot leaves the previous RunStateSnapshot in place.
+Preparation does not commit data or check the writer lease. The application owns the transaction.
+The first encoding of the original batch on the Runner's registry during Save can reuse the typed
+values used for its digest. Keep the original receipt and the independent replay checks.
+
 A captured value is a candidate until its batch is accepted. Store batch and RunStateSnapshot
 atomically where possible, or commit the batch before publishing the RunStateSnapshot. Never publish
 a RunStateSnapshot ahead of durable evidence. A later RunStateSnapshot publication failure must not
@@ -873,6 +929,24 @@ the current Runner. Exercise Continue and NewTurn on restored conversations. Kee
 compaction, custom data, and managed tool recovery in the corpus. The application still supplies
 compatible custom data readers and recovery bindings under D72/D76. Provider behavior and access
 to external systems remain outside the storage guarantee.
+
+### Tool input registration
+
+**D154, 2026-12-15.** Register the inputs of active and historical tools independently of
+the tool selection for a run. `DefineToolSpec[I]` supplies the checked definition without a
+call handler. `Bind` supplies that handler for one worker. Registration alone must never
+enable execution. Recovery of interrupted work still needs the saved tool name and a compatible
+recovery handler.
+
+`InputCodec` gives the concrete input a stable write name and version. Keep the existing
+pointer representation. `InputCodecAlias` supplies an earlier read name and version for the
+same representation. Validate the name and version, preserve original batch receipts, and
+keep new writes independent of the previous Go package path. Each type has one write identity.
+An alias cannot change the fields or meaning of saved data.
+
+`NewConfiguredCodecRegistry` accepts providers in order, including loops, tool specifications
+and chains. A failure returns the cause and no partial registry. Repeating a tool specification
+registration must be safe. Reject a conflicting binding without changing the existing registry.
 
 ### Content references and attachments
 
@@ -1182,8 +1256,35 @@ Only ApplyApplied changes the target. Do not copy the entire archive to implemen
 For ApplyInvalid or ApplyIncompatible, ApplyStateResult.Reason distinguishes invalid data, an
 external receipt mismatch, a missing codec or codec version, an unsupported storage format, run
 schema, or checkpoint. Other statuses need no reason. An unexpected application codec failure
-returns a nil result and its wrapped error. The caller checks the final cursor against the head
-from the same storage read to detect a missing final row. Keep the original v4 bytes and receipts.
+returns a nil result and its wrapped error. For manual replay, the caller checks the final cursor
+against the head from the same storage read. Keep the original v4 bytes and receipts.
+
+**D152, 2026-12-15. Paginated replay and recovery.** RunView.Replay and RunState.Replay read
+complete StoredBatch rows through a BatchReader. Use one consistent read of a single run at
+an inclusive LastEventNumber. A non-empty run ID is required. Zero is the empty head. PageSize
+counts batches, defaults to 16 and cannot be negative.
+
+Index rows by unique (run ID, first event). Return the first limit matching rows in ascending
+order. Both inclusive bounds apply to the first event. A short page ends the scan. Begin at
+the target cursor plus one. After a full page, seek past its last row's first event, even if
+its end has reached the head. This finds overlapping starts inside that row. Stop when the
+start reaches the head. Never increment a cursor past the largest int.
+
+Check each document and independent receipt under D151. Each row must advance the cursor. Reject
+duplicates, gaps, overlaps and a final cursor different from the head. Publish the result only
+after the full scan succeeds. Failure or cancellation leaves the original target unchanged.
+Keep only the compact projection for RunState. Extend RunView without copying its old archive.
+
+LoadRunState accepts an optional StoredSnapshot. Check the document with UnmarshalRunState,
+its RunId, and the indexed EventNumber before replaying the tail. A supplied snapshot must be
+valid and at or before the head. Never ignore a failed snapshot. Without one, start from zero.
+Return nil state on failure. A target at the head requires no batch read.
+
+For these complete operations, callers use errors.Is with ErrIncompatibleCodec for unsupported
+bindings or versions, ErrReceiptMismatch for inconsistent index columns, ErrWrongRun for
+identity, ErrEventGap for a nonconsecutive row, ErrArchiveIncomplete for a missing or crossed
+head, and ErrInvalidArchive for invalid saved data. Keep reader and codec operation causes.
+Single-row replay and snapshot decoding retain their typed results.
 
 **Replay declarations — D46/D66/D79/D112/D126.** Detail is diagnostic text. Callers branch on Status
 and structured cursor fields. The byte layout is a private implementation choice:
@@ -1204,6 +1305,49 @@ func (state *RunState) ApplyStoredBatch(
 ) (*ApplyStateResult, error)
 
 func (batch *SaveBatch) Receipt() BatchReceipt
+
+type StoredBatch struct {
+    Document []byte
+    Receipt  BatchReceipt
+}
+
+type BatchReader func(
+    ctx context.Context, firstEventNumber, lastEventNumber, limit int,
+) ([]StoredBatch, error)
+
+type ReplayOptions struct {
+    LastEventNumber int
+    PageSize        int
+}
+
+func (state *RunState) Replay(
+    ctx context.Context, codecs *CodecRegistry, read BatchReader, options ReplayOptions,
+) error
+
+type StoredSnapshot struct {
+    Document    []byte
+    EventNumber int
+}
+
+type PreparedSave struct {
+    Batch    StoredBatch
+    Snapshot *StoredSnapshot
+}
+
+func (codecs *CodecRegistry) PrepareSave(
+    batch *SaveBatch, capture func() (*RunState, error), snapshotInterval int,
+) (*PreparedSave, error)
+
+type LoadRunOptions struct {
+    RunId           string
+    LastEventNumber int
+    Snapshot        *StoredSnapshot
+    PageSize        int
+}
+
+func LoadRunState(
+    ctx context.Context, codecs *CodecRegistry, read BatchReader, options LoadRunOptions,
+) (*RunState, error)
 
 type BatchReceipt struct {
     BatchId                  string
@@ -1357,6 +1501,9 @@ func (view *RunView) Apply(
 func (view *RunView) ApplyStoredBatch(
     data []byte, expected *BatchReceipt, codecs *CodecRegistry,
 ) (*ApplyStateResult, error)
+func (view *RunView) Replay(
+    ctx context.Context, codecs *CodecRegistry, read BatchReader, options ReplayOptions,
+) error
 ```
 
 Replace the value-returning ApplyBatch entry point with RunView.Apply; do not keep both public ways
@@ -1366,20 +1513,18 @@ D78's ownership and no-partial-application rules for retained batch values.
 
 RunView and RunState share validation/transition rules with different retained projections. RunView
 retains the complete accepted archive and receipt index. RunState retains the evidence needed to
-continue execution and bounded recent receipts. Application storage pages complete encoded batches;
-Gent decodes and applies them without running models, tools, or output processing. No additional
-archive-store, pager, or decoder interface is required for this feature. Full archive construction
-intentionally uses memory proportional to the retained archive; normal execution restoration does
-not construct that view.
+continue execution and bounded recent receipts. The application supplies the range query.
+Gent pages, decodes and applies complete batches without running models, tools, or output
+processing. Full archive construction uses memory proportional to the retained archive.
+Normal execution restoration does not construct that view.
 
 ### Loading flow
 
-Select one accepted head H. If storage has a compatible RunStateSnapshot at or before H, decode it
-with UnmarshalRunState, check RunStateReady, run identity, and cursor. Otherwise, start with
-NewRunState for full batch replay. Apply complete accepted batches after the loaded cursor through
-H, reading pages when needed. Check Apply results and the final cursor before Restore. Do not skip
-an unproven old batch: ApplyReceiptRequired requires exact accepted identity evidence from storage.
-Do not use a compact execution state as proof that an arbitrary older batch was accepted. (D46/D112)
+Select one accepted head H. Use LoadRunState with the optional RunStateSnapshot and a reader for
+the accepted rows through H. For manual replay, check the snapshot, Apply results and final
+cursor before Restore. ApplyReceiptRequired requires exact accepted identity evidence from storage.
+Do not use compact execution state as proof that an arbitrary older batch was accepted.
+(D46/D112/D152)
 
 Restore returns the typed result without running work. Check RestoreReady, retain its Context, and
 defer Release. Continue executes the accepted unfinished task; NewTurn submits explicit new input on
@@ -1652,6 +1797,12 @@ InputTokensFor, CachedInputTokensFor, OutputTokensFor and TotalTokensFor select 
 AfterModelCallEvent. Accept usage with the frozen response, including during concurrent saves.
 Count cache reads as part of input. Replay and retries never add usage again. Preserve original
 totals in older saves without inventing provider or cache readings for earlier calls.
+
+ModelUsages and TurnModelUsages read those counters for each pair in StatsReader.Models order.
+Both return nil before the first recorded pair. Keep earlier pairs with zero turn counts.
+UsageFor reads one pair's cumulative counts directly. A missing pair keeps its requested names
+and has zero counts. Return independent rows. Each live reading must observe complete updates
+across model completions and turn resets. Applications own pricing, currency and storage.
 
 Keep ExecutionContext.Iteration and event Iteration cumulative within their context. Read the
 current turn's iteration count through GetTurnCounter(SCIterations). Turn limits use that turn
@@ -2480,30 +2631,26 @@ refactor to implement the deferred feature. Do not weaken the root guarantees to
 
 ### Recorder example
 
-RunRecorder and RunStore are application code. RunStore.Save serializes and
-atomically accepts the complete batch and optional state, with the expected cursor, duplicate
-receipt, and writer ownership checks. A nil state keeps the earlier stored RunStateSnapshot.
-The recorder chooses the capture interval and saves every batch.
+RunRecorder and RunStore are application code. The recorder chooses the capture interval and
+prepares every batch with the Runner's registry. RunStore.Save checks the expected cursor,
+duplicate receipt and writer ownership. It stores the batch and any RunStateSnapshot atomically.
 
 ```go
 type RunRecorder struct {
-    Store *RunStore
-    Every int
+    Codecs *gent.CodecRegistry
+    Store  *RunStore
+    Every  int
 }
 
 func (r *RunRecorder) Save(
     ctx context.Context, batch *gent.SaveBatch,
-    captureRunStateSnapshot func() (*gent.RunState, error),
+    capture func() (*gent.RunState, error),
 ) error {
-    var state *gent.RunState
-    if batch.ShouldCaptureRunStateSnapshot(r.Every) {
-        var err error
-        state, err = captureRunStateSnapshot()
-        if err != nil {
-            return err
-        }
+    save, err := r.Codecs.PrepareSave(batch, capture, r.Every)
+    if err != nil {
+        return err
     }
-    return r.Store.Save(ctx, batch, state)
+    return r.Store.Save(ctx, batch, save)
 }
 ```
 
@@ -3069,7 +3216,7 @@ were removed or rewritten. Each replacement points to its governing approval.
 | --- | --- |
 | Per-turn runs and session/admission APIs | One run; NewTurn executes — D05/D67 |
 | Snapshot API, saved-state wrappers, transfer helper | Recorder capture — D30/D40 |
-| Start/Execute/Resume target paths and public restore bindings | Runner family — D31/D35/D39/D67 |
+| Independent execution paths and public restore bindings | Runner family — D31/D35/D39/D67/D153 |
 | NewTurn only after completion; ExecutionNeedsContinue | Idle unfinished replacement — D133 |
 | CancelTurn/public Interrupt and terminal user Stop | Stop pauses with Stopped — D143 |
 | Terminal limit stops and allowance resets on Continue | Saved limit pause — D111/D117 |

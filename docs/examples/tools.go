@@ -67,6 +67,26 @@ func boundTool(service *orderService) (gent.Tool[*lookupInput], error) {
 	return tool, nil
 }
 
+func orderWorker(model gent.Model, service *orderService) (*executor.Runner[string], error) {
+	// docs:start tool-codecs
+	lookup := gent.DefineToolSpec[*lookupInput]("lookup_order").
+		InputCodec("orders.lookup.input", 1).
+		InputCodecAlias("example.com/shop/oldtools/lookupInput", 1).
+		Description("Read the order with the supplied ID.").MustBuild()
+
+	loop := react.NewAgent(model)
+	codecs, err := gent.NewConfiguredCodecRegistry(loop, lookup)
+	if err != nil {
+		return nil, err
+	}
+	// docs:end tool-codecs
+	// docs:start tool-bind
+	chain := toolchain.New().RegisterTool(lookup.Bind(service.Lookup))
+	runner := executor.NewRunner(loop, &gent.Config{Codecs: codecs, ToolChain: chain})
+	// docs:end tool-bind
+	return runner, nil
+}
+
 func structuredTool(sum float64) (*gent.ToolExecutionResponse, error) {
 	// docs:start tools-data
 	parts, err := gent.NewParts().Data(map[string]any{"sum": sum}).Build()

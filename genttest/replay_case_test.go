@@ -49,6 +49,15 @@ func TestReplayCasesPreserveTargets(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(string(tc.in.fault), func(t *testing.T) {
 			c := genttest.ReplayCase(t, tc.in.fault)
+			assert.NotEmpty(t, c.OriginalReceipt.BatchId)
+			assert.Positive(t, c.OriginalReceipt.FirstEventSequenceNumber)
+			assert.GreaterOrEqual(t, c.OriginalReceipt.LastEventSequenceNumber,
+				c.OriginalReceipt.FirstEventSequenceNumber)
+			assert.Equal(t, max(c.Prefix.Cursor(), c.OriginalReceipt.LastEventSequenceNumber),
+				c.AcceptedCursor)
+			if tc.in.fault == genttest.OlderDuplicate {
+				assert.Greater(t, c.AcceptedCursor, c.OriginalReceipt.LastEventSequenceNumber)
+			}
 			view, state := gent.NewRunView(c.RunId), gent.NewRunState(c.RunId)
 			// The same reader that fails on the candidate must accept the application's DB prefix.
 			for _, row := range c.Prefix.Rows() {
@@ -91,6 +100,44 @@ func TestReplayCasesPreserveTargets(t *testing.T) {
 			afterState, err := wire.MarshalRunState(state)
 			require.NoError(t, err)
 			assert.Equal(t, beforeState, afterState)
+		})
+	}
+}
+
+func TestReceiptFaultsKeepOriginalRange(t *testing.T) {
+	type input struct{ fault genttest.ReplayFault }
+	type expected struct {
+		id                   string
+		startDelta, endDelta int
+	}
+	type testCase struct {
+		in   input
+		want expected
+	}
+	for _, tc := range []testCase{
+		{input{genttest.ReceiptIDMismatch}, expected{id: "different-receipt"}},
+		{input{genttest.ReceiptStartMismatch}, expected{startDelta: 1}},
+		{input{genttest.ReceiptEndMismatch}, expected{endDelta: -1}},
+	} {
+		t.Run(string(tc.in.fault), func(t *testing.T) {
+			c := genttest.ReplayCase(t, tc.in.fault)
+			original := c.Row.Batch(t, c.Reader).Receipt()
+			require.Equal(t, original, c.OriginalReceipt)
+			assert.Equal(t, original.LastEventSequenceNumber, c.AcceptedCursor)
+			assert.Equal(t, c.Prefix.Cursor()+1, original.FirstEventSequenceNumber)
+			index := original
+			if tc.want.id != "" {
+				index.BatchId = tc.want.id
+			}
+			index.FirstEventSequenceNumber += tc.want.startDelta
+			index.LastEventSequenceNumber += tc.want.endDelta
+			assert.Equal(t, index, c.Row.Receipt)
+			// Repair just the index and verify that the document still extends the archive.
+			view := c.Prefix.RunView(t)
+			result, err := view.ApplyStoredBatch(c.Row.Document, &original, c.Reader)
+			require.NoError(t, err)
+			assert.Equal(t, &gent.ApplyStateResult{Status: gent.ApplyApplied}, result)
+			assert.Equal(t, c.AcceptedCursor, view.LastAppliedEventSequenceNumber)
 		})
 	}
 }

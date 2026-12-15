@@ -62,6 +62,7 @@ func NewFlatIndex[Doc any](adapter ChunkAdapter[Doc], embedder Embedder) *FlatIn
 // missed. When a document has multiple chunks, only the best-matching chunk's score and
 // snippet are returned (max-score dedup per document ID). This means one result per document,
 // with the snippet showing which part of the document matched.
+// Equal scores use ascending document ID order before the topK limit.
 func (f *FlatIndex[Doc]) Search(
 	ctx context.Context, query string, topK int,
 ) ([]SearchResult, error) {
@@ -130,7 +131,9 @@ func (f *FlatIndex[Doc]) Search(
 	for _, s := range best {
 		all = append(all, s)
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].score > all[j].score })
+	sort.Slice(all, func(i, j int) bool {
+		return ranksBefore(all[i].score, all[i].docID, all[j].score, all[j].docID)
+	})
 	if topK > 0 && len(all) > topK {
 		all = all[:topK]
 	}

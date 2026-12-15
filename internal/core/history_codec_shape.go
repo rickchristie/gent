@@ -126,7 +126,7 @@ func (encoder *valueEncoder) declaredFieldType(typ reflect.Type) string {
 	if name, ok := encoder.declarations[typ]; ok {
 		return name
 	}
-	name := encoder.CodecRegistry.declaredFieldType(typ)
+	name := encoder.fieldTypeName(typ, rawJSONWireName, encoder.aliases)
 	if encoder.declarations == nil {
 		encoder.declarations = make(map[reflect.Type]string)
 	}

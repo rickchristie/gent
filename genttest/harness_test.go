@@ -55,6 +55,33 @@ func (s *testStore) Save(_ context.Context, batch *gent.SaveBatch,
 	return nil
 }
 
+func TestHarnessOutputInstructions(t *testing.T) {
+	h := genttest.NewHarness(t, genttest.Script{genttest.Stop{}, genttest.Answer{Text: "OK"}})
+	runner := h.Runner(&gent.Config{IncludeOutputInstructions: true})
+	execCtx, err := runner.NewExecutionContext(t.Context(), "policy")
+	require.NoError(t, err)
+	defer execCtx.Release()
+	task := gent.NewTask(gent.TextPart("Check."))
+	task.Instructions = []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem, "Policy.")}
+	_, paused, err := runner.NewTurn(execCtx, task)
+	require.NoError(t, err)
+	require.Equal(t, gent.ExecutionPaused, paused.Status)
+	want := []*gent.ModelMessage{
+		gent.TextParts(gent.ChatMessageTypeSystem, "Policy."),
+		gent.TextParts(gent.ChatMessageTypeSystem, "Return the answer as text."),
+	}
+	assert.Equal(t, want, execCtx.Instructions())
+	value, result, err := runner.Continue(execCtx)
+	require.NoError(t, err)
+	assert.Equal(t, "OK", value)
+	assert.Equal(t, gent.ExecutionFinished, result.Status)
+	assert.Equal(t, want, execCtx.Instructions())
+	assert.Equal(t, []genttest.Call{
+		{Operation: genttest.NewTurnCall, RunId: execCtx.RunId(), Task: task, Instructions: want},
+		{Operation: genttest.ContinueCall, RunId: execCtx.RunId()},
+	}, h.Calls())
+}
+
 func TestWorkerSaveFailures(t *testing.T) {
 	type input struct{ point genttest.Point }
 	type expected struct {
@@ -134,6 +161,49 @@ func TestWorkerSaveFailures(t *testing.T) {
 			assert.Equal(t, "OK", value)
 		})
 	}
+}
+
+func TestHarnessWorkerBeforeAdmission(t *testing.T) {
+	ctx := t.Context()
+	h := genttest.NewHarness(t, nil)
+	store := &testStore{codecs: gent.NewCodecRegistry()}
+	worker := h.Runner(&gent.Config{Recorder: store, Codecs: store.codecs})
+	task := gent.NewTask(gent.TextPart("Check."))
+	task.Instructions = []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem, "Policy.")}
+	failure := errors.New("worker stopped before admission")
+	h.At(genttest.BeforeNewTurn(1)).FailOnce(failure)
+	value, result, err := worker.Run(ctx, "job", task)
+	assert.ErrorIs(t, err, failure)
+	assert.Empty(t, store.rows)
+	assert.Equal(t, "", value)
+	assert.Nil(t, result)
+	first := h.Calls()
+	require.Len(t, first, 1)
+
+	// The name can be the same on retry. No turn was accepted, so start a new run.
+	value, result, err = worker.Run(ctx, "job", task)
+	require.NoError(t, err)
+	assert.Equal(t, "OK", value)
+	assert.Equal(t, gent.ExecutionFinished, result.Status)
+	var batch gent.SaveBatch
+	require.NoError(t, store.codecs.Unmarshal(store.rows[0].Document, &batch))
+	assert.NotEqual(t, first[0].RunId, batch.RunId)
+	assert.Equal(t, []genttest.Call{
+		{Operation: genttest.NewTurnCall, RunId: first[0].RunId, Task: task,
+			Instructions: task.Instructions},
+		{Operation: genttest.NewTurnCall, RunId: batch.RunId, Task: task,
+			Instructions: task.Instructions},
+	}, h.Calls())
+}
+
+func TestHarnessWorkerRejectedRestore(t *testing.T) {
+	h := genttest.NewHarness(t, nil)
+	worker := h.Runner(&gent.Config{})
+	value, result, err := worker.Resume(t.Context(), gent.NewRunState("empty"))
+	assert.ErrorIs(t, err, gent.ErrInvalidArchive)
+	assert.Equal(t, "", value)
+	assert.Nil(t, result)
+	assert.Equal(t, []genttest.Call{{Operation: genttest.RestoreCall, RunId: "empty"}}, h.Calls())
 }
 
 func TestGateAllowsConcurrentReadsAndStop(t *testing.T) {

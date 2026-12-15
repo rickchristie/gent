@@ -3,20 +3,23 @@ queue, socket write, or partial batch does not satisfy this contract.
 
 ## Implement the recorder
 
-Gent calls `Save` with one fixed batch. Store every complete batch. The example uses
-`batch.ShouldCaptureRunStateSnapshot(recorder.Every)` to decide when to call the capture callback.
-A nonpositive interval selects compaction, including a compaction event saved during a pause.
-A positive interval also selects batches that cross a multiple of that many events.
+Gent calls `Save` with one fixed batch. Use the Runner's registry and pass the batch and capture
+callback to `PrepareSave`. Leave `Every` at zero for compaction only. Set it to 100
+to also capture when a batch crosses a multiple of 100 events.
 [Choose when to capture](/storage/run-state-snapshots/#choose-when-to-capture).
-
-The application supplies a `CodecRegistry` and a `ByteStore`. The store's Commit method takes the
-batch metadata, encoded batch, and optional encoded RunStateSnapshot.
 
 {{example:recorder-save}}
 
-In the same commit, `batch.Receipt()` gives the fixed batch ID and both event positions for your
-index. When you read a row, pass its stored receipt to `ApplyStoredBatch` before using the new
-cursor. [Inspect a saved run](/start/inspect-run/#replay-stored-batches).
+`PrepareSave` returns a `*gent.PreparedSave`. If encoding or capture fails, it returns nil and
+an error. On success, the application's `ByteStore.Commit` stores these values together.
+
+- Save `save.Batch.Document` and `save.Batch.Receipt`. The receipt gives the batch ID and both
+  event positions for your index.
+- If `save.Snapshot` is present, store its `Document` and `EventNumber` together. Otherwise,
+  keep the previous RunStateSnapshot.
+
+Return each stored receipt and its document as a `gent.StoredBatch` for
+[paged replay](/start/inspect-run/#replay-stored-batches). Use `ApplyStoredBatch` for one row.
 
 Use Go `int` for these positions and for the snapshot interval. An empty run has cursor zero.
 The first event has position one. A worker can use positions through `math.MaxInt`. Reading a
@@ -26,12 +29,20 @@ The complete source includes a memory store for tests. It does not survive proce
 store must atomically accept bytes, the expected cursor, and the exact duplicate receipt. A shared
 store must also verify the current writer lease or fence in that transaction.
 
+Gent can reuse the typed values from the batch digest for the first encoding of that same
+read-only batch during `Save`. Use the same registry as the Runner. A copy, a different registry,
+or a later retry encodes the values again. Replay always verifies the receipt independently.
+
 ## Save usage with the batch
 
 Inside `Recorder.Save`, read the absolute values at the end of this batch. A dashboard can
 replace its stored totals in the transaction that advances the accepted position.
 
 {{example:recorder-stats}}
+
+`usage` contains the run totals by provider and model. Each row has `Provider`, `Model`,
+`InputTokens`, `CachedInputTokens` and `OutputTokens`. Cached tokens are part of input.
+Use `gent.TurnModelUsages(stats)` for the current reply.
 
 Leave the totals unchanged on an exact retry, even if a newer batch has already arrived.
 Adding each batch's totals would count earlier work again. The maps contain run counters and
