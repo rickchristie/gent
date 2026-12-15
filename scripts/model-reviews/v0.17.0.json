@@ -40,6 +40,10 @@
       "configuredImageModel": "",
       "model": "claude-haiku-5-5",
       "cases": {
+        "TestLiveProviderToolJSON": {
+          "model": "claude-haiku-4-5-20251001",
+          "reason": "Haiku 5.5 requested two lookups in one response. This test requires one."
+        },
         "chat-airline": {
           "model": "claude-sonnet-4-6",
           "reason": "Keep adaptive thinking across the policy hook's changes to the system prefix."
@@ -59,6 +63,9 @@
       "coverage": [
         "Haiku 5.5 covers tools, vision, JSON, cancellation, concurrent calls and recovery.",
         "It uses provider sampling defaults. There is no native image-generation case.",
+        "Use Haiku 4.5 for the single lookup, JSON answer and custom validation correction.",
+        "Both modes passed qualification on Haiku 4.5 with three requests each.",
+        "Keep default and auto tool selection. A forced single tool would change that test.",
         "Keep the Sonnet 4.6 test default for both chats with adaptive thinking and temperature 1.",
         "The policy hook changes the system prefix. Haiku 4.5 lacks adaptive thinking.",
         "Haiku 5.5 rejected the saved signature. Sonnet 5.5 also checks the prefix.",
@@ -71,7 +78,10 @@
         "https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide",
         "https://platform.claude.com/docs/en/build-with-claude/thinking",
         "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks",
-        "https://platform.claude.com/docs/en/models/sonnet-5/overview"
+        "https://platform.claude.com/docs/en/models/sonnet-5/overview",
+        "https://platform.claude.com/docs/en/models/haiku-4-5/overview",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use",
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
       ]
     },
     "xAI": {
