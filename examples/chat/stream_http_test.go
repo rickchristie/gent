@@ -22,42 +22,65 @@ type streamEvidence struct {
 	tools          map[string]bool
 }
 
-// Read the real SSE response. Reconnect can supply accepted records in the initial frame;
-// later deliveries must retain their Live/Accepted identity and content classification.
+// As in the browser, a full queue can close a subscription while the worker continues.
+// Reopen only the event stream for the same run. Keep observed Live evidence and the original
+// deadline across connections. Never repeat the task or infer completion from a disconnect.
 func readHTTPStream(ctx context.Context, client *http.Client, url string) (*streamEvidence, error) {
-	request, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-	if err != nil {
-		return nil, err
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != 200 {
-		return nil, fmt.Errorf("stream HTTP status %d", response.StatusCode)
-	}
 	result := &streamEvidence{live: map[gent.AssistantContentType]bool{},
 		accepted: map[gent.AssistantContentType]bool{}, tools: map[string]bool{}}
-	add := func(delivery gent.SubscriberDelivery, events ...*displayEvent) {
-		for _, event := range events {
-			for _, item := range event.Items {
-				if item.Kind == itemTool {
-					result.tools[item.Label] = true
-				}
-				if item.Text == "" || item.Type == "" {
-					continue
-				}
-				if delivery == gent.SubscriberLive {
-					result.live[item.Type] = true
-				} else {
-					result.accepted[item.Type] = true
-				}
+	for {
+		done, err := result.readConnection(ctx, client, url)
+		if err != nil {
+			return nil, err
+		}
+		if done {
+			return result, nil
+		}
+		// Bound the reconnect rate if the worker repeatedly produces large bursts.
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+func (result *streamEvidence) add(delivery gent.SubscriberDelivery, events ...*displayEvent) {
+	for _, event := range events {
+		for _, item := range event.Items {
+			if item.Kind == itemTool {
+				result.tools[item.Label] = true
+			}
+			if item.Text == "" || item.Type == "" {
+				continue
+			}
+			if delivery == gent.SubscriberLive {
+				result.live[item.Type] = true
+			} else {
+				result.accepted[item.Type] = true
 			}
 		}
 	}
+}
+
+func (result *streamEvidence) readConnection(
+	ctx context.Context, client *http.Client, url string,
+) (bool, error) {
+	request, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return false, err
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return false, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		return false, fmt.Errorf("stream HTTP status %d", response.StatusCode)
+	}
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64<<10), 64<<20)
+	receivedState := false
 	for scanner.Scan() {
 		line := scanner.Text()
 		if !strings.HasPrefix(line, "data: ") {
@@ -68,30 +91,41 @@ func readHTTPStream(ctx context.Context, client *http.Client, url string) (*stre
 			Delivery gent.SubscriberDelivery `json:"delivery"`
 			Event    *displayEvent           `json:"event"`
 			State    struct {
-				Active           bool `json:"active"`
+				RunId            string `json:"runId"`
+				Active           bool   `json:"active"`
 				Events, Previews []*displayEvent
 			} `json:"state"`
 		}
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &frame); err != nil {
-			return nil, err
+			return false, err
+		}
+		if !receivedState && frame.Kind != frameReset {
+			return false, fmt.Errorf("expected initial state, got %q", frame.Kind)
 		}
 		switch frame.Kind {
 		case frameReset:
-			add(gent.SubscriberAccepted, frame.State.Events...)
-			add(gent.SubscriberLive, frame.State.Previews...)
+			if frame.State.RunId != request.URL.Query().Get("runId") {
+				return false, fmt.Errorf("unexpected stream run %q", frame.State.RunId)
+			}
+			receivedState = true
+			result.add(gent.SubscriberAccepted, frame.State.Events...)
+			result.add(gent.SubscriberLive, frame.State.Previews...)
 			if !frame.State.Active {
-				return result, nil
+				return true, nil
 			}
 		case frameEvent:
-			add(frame.Delivery, frame.Event)
+			result.add(frame.Delivery, frame.Event)
 		case frameIdle:
-			return result, nil
+			return true, nil
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return false, err
 	}
-	return nil, fmt.Errorf("event stream ended before worker completion")
+	if !receivedState {
+		return false, fmt.Errorf("event stream ended before initial state")
+	}
+	return false, nil
 }
 
 func TestHTTPStreamKeepsProgressAndAcceptedAnswerSeparate(t *testing.T) {

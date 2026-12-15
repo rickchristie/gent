@@ -357,7 +357,9 @@ tests a handled error followed by success and different answer text. The demo ke
 expected answers. Each completed turn saves diagnostic JSON and encoded state for both replay
 paths. A failed browser check also saves available state and server logs before shutdown.
 `TestLiveChatScenarios` also runs each full investigation through HTTP/SSE, checks progress and
-accepted output, and compares both recovery paths. See the
+accepted output, and compares both recovery paths. If the stream closes after an active reset,
+the test reconnects to the same run under the original deadline. It keeps the live evidence
+and reads the accepted archive again. It never sends the task again. See the
 [integration guide](../../integrationtest/README.md) for provider commands. The release gate runs
 `TestGeminiChatScenarios` with the same checks against the local Gemini service.
 
