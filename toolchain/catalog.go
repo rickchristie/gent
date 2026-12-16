@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,16 +9,6 @@ import (
 
 	"github.com/rickchristie/gent"
 )
-
-// ToolConfig is a trusted caller's selection for one run. Use concrete JSON fields that
-// preserve their values on decode, including the deprecation flag. Keep clients and other
-// process resources in the binding function. Only the tool input goes to the model.
-type ToolConfig interface {
-	// ToolId identifies the registered ToolSpec by name.
-	ToolId() string
-	// IsDeprecated hides the tool from the model's list. Calls by name are still allowed.
-	IsDeprecated() bool
-}
 
 // SavedTool is the application-owned JSON record for one selection. Store the ordered list
 // alongside the run. Changing the selection does not change the run's saved tool evidence.
@@ -38,12 +29,11 @@ func NewCatalog() *Catalog {
 	return &Catalog{tools: make(map[string]catalogTool)}
 }
 
-// RegisterTool associates a specification with one concrete configuration type. The validator
-// checks both the caller's selection and the worker's saved settings. The binding function gets
-// a fresh configuration for each Build. Both callbacks must support concurrent use.
-func RegisterTool[I any, C ToolConfig](
-	catalog *Catalog, spec *gent.ToolSpec[I], validate func(C) error,
-	bind func(C) gent.ToolHandler[I],
+// RegisterTool infers the input from the specification and the configuration from the handler.
+// Use gent.BasicToolConfig when the tool needs no application settings. A shared handler must
+// support concurrent calls. Each Build supplies a separate configuration for its calls.
+func RegisterTool[I any, C gent.ToolConfig](
+	catalog *Catalog, spec *gent.ToolSpec[I], handler gent.ToolHandler[I, C],
 ) error {
 	if spec == nil || spec.Name() == "" {
 		return errors.New("toolchain: a built tool specification is required")
@@ -55,10 +45,10 @@ func RegisterTool[I any, C ToolConfig](
 	if reflect.TypeFor[C]().Kind() == reflect.Interface {
 		return fmt.Errorf("toolchain: tool %q requires a concrete configuration type", id)
 	}
-	if validate == nil || bind == nil {
-		return fmt.Errorf("toolchain: tool %q requires a validator and a binding function", id)
+	if handler == nil {
+		return fmt.Errorf("toolchain: tool %q requires a handler", id)
 	}
-	catalog.tools[id] = &configuredTool[I, C]{spec, validate, bind}
+	catalog.tools[id] = &configuredTool[I, C]{spec, handler}
 	catalog.specs = append(catalog.specs, spec)
 	return nil
 }
@@ -76,7 +66,7 @@ func (c *Catalog) RegisterCodecs(codecs *gent.CodecRegistry) error {
 
 // Encode checks and saves the caller's selection in order without binding handlers. It rejects
 // settings that change on a JSON round trip, including an empty list that becomes nil.
-func (c *Catalog) Encode(configs []ToolConfig) ([]*SavedTool, error) {
+func (c *Catalog) Encode(configs []gent.ToolConfig) ([]*SavedTool, error) {
 	tools := make([]*SavedTool, len(configs))
 	seen := make(map[string]bool, len(configs))
 	for i, config := range configs {
@@ -97,8 +87,9 @@ func (c *Catalog) Encode(configs []ToolConfig) ([]*SavedTool, error) {
 	return tools, nil
 }
 
-// Build checks the entire selection before binding any handlers. An empty list gives a nil
-// ToolChain, as for a Runner with no tools. Omit a tool to disable calls by name.
+// Build decodes fresh settings and calls Validate on each selection before binding any handlers.
+// An empty list gives a nil ToolChain, as for a Runner with no tools. Omit a tool to disable
+// calls by name.
 func (c *Catalog) Build(tools []*SavedTool) (gent.ToolChain, error) {
 	if len(tools) == 0 {
 		return nil, nil
@@ -120,9 +111,7 @@ func (c *Catalog) Build(tools []*SavedTool) (gent.ToolChain, error) {
 	}
 	chain := New()
 	for _, bind := range bindings {
-		if err := bind(chain); err != nil {
-			return nil, err
-		}
+		bind(chain)
 	}
 	return chain, nil
 }
@@ -142,24 +131,23 @@ func (c *Catalog) selectTool(id string, seen map[string]bool) (catalogTool, erro
 // A catalog can hold different input and configuration types. Keep both types together from
 // the first check through binding so model arguments cannot supply application settings.
 type catalogTool interface {
-	encode(ToolConfig) (json.RawMessage, error)
+	encode(gent.ToolConfig) (json.RawMessage, error)
 	prepare(json.RawMessage) (toolBinding, error)
 }
 
-type toolBinding func(*Registry) error
+type toolBinding func(*Registry)
 
-type configuredTool[I any, C ToolConfig] struct {
-	spec     *gent.ToolSpec[I]
-	validate func(C) error
-	bind     func(C) gent.ToolHandler[I]
+type configuredTool[I any, C gent.ToolConfig] struct {
+	spec    *gent.ToolSpec[I]
+	handler gent.ToolHandler[I, C]
 }
 
-func (t *configuredTool[I, C]) encode(config ToolConfig) (json.RawMessage, error) {
+func (t *configuredTool[I, C]) encode(config gent.ToolConfig) (json.RawMessage, error) {
 	typed, ok := config.(C)
 	if !ok {
 		return nil, fmt.Errorf("got %T, want %s", config, reflect.TypeFor[C]())
 	}
-	if err := t.validate(typed); err != nil {
+	if err := typed.Validate(); err != nil {
 		return nil, err
 	}
 	raw, err := json.Marshal(typed)
@@ -186,22 +174,21 @@ func (t *configuredTool[I, C]) prepare(raw json.RawMessage) (toolBinding, error)
 	if err != nil {
 		return nil, err
 	}
-	if err := t.validate(config); err != nil {
+	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 	deprecated := config.IsDeprecated()
-	return func(chain *Registry) error {
-		handler := t.bind(config)
-		if handler == nil {
-			return fmt.Errorf("toolchain: tool %q binding returned a nil handler", t.spec.Name())
-		}
-		tool := t.spec.Bind(handler)
+	return func(chain *Registry) {
+		// Only the input crosses the model boundary. The worker owns the settings for
+		// this binding and shares the checked specification with other workers.
+		tool := t.spec.Bind(func(ctx context.Context, input I) (*gent.ToolExecutionResponse, error) {
+			return t.handler(ctx, input, config)
+		})
 		if deprecated {
 			chain.RegisterDeprecatedTool(tool)
 		} else {
 			chain.RegisterTool(tool)
 		}
-		return nil
 	}, nil
 }
 
@@ -216,7 +203,7 @@ func (t *configuredTool[I, C]) decode(raw json.RawMessage) (C, error) {
 	return config, nil
 }
 
-func missingConfig(config ToolConfig) bool {
+func missingConfig(config gent.ToolConfig) bool {
 	if config == nil {
 		return true
 	}

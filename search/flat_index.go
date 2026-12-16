@@ -2,10 +2,36 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
+
+	"golang.org/x/sync/semaphore"
 )
+
+// ErrChunkLimitExceeded means the proposed index would contain more chunks than
+// [WithMaxChunks] allows. Use errors.Is to detect it through a [FusedIndex].
+var ErrChunkLimitExceeded = errors.New("search: chunk limit exceeded")
+
+// FlatOption configures a [FlatIndex].
+type FlatOption func(*flatConfig)
+
+type flatConfig struct {
+	maxChunks int
+}
+
+// WithMaxChunks limits the total number of chunks in a [FlatIndex]. Swap checks the
+// complete catalog before the first embedding request. Add excludes the chunks it replaces.
+// A limit of zero permits only empty indexes. A negative limit is a configuration error
+// and causes a panic. Omit this option for an unlimited index.
+func WithMaxChunks(maxChunks int) FlatOption {
+	if maxChunks < 0 {
+		panic("search: max chunks must be non-negative")
+	}
+	return func(c *flatConfig) { c.maxChunks = maxChunks }
+}
 
 // storedVector is a single embedded chunk with its parent document ID.
 type storedVector struct {
@@ -44,17 +70,41 @@ type storedVector struct {
 //   - 10K docs (30K vectors): ~150 MB
 //   - 100K docs (300K vectors): ~1.5 GB
 //
-// Safe for concurrent use via sync.RWMutex.
+// Safe for concurrent use. Searches read the published vectors under a shared lock.
 type FlatIndex[Doc any] struct {
 	adapter  ChunkAdapter[Doc]
 	embedder Embedder
 	vectors  []storedVector
 	mu       sync.RWMutex
+
+	// A bounded Add must keep its capacity until publication. Serialize increases
+	// separately so searches and counts can still read the index during embedding.
+	maxChunks int
+	writers   *semaphore.Weighted
 }
 
-// NewFlatIndex creates a FlatIndex with the given chunk adapter and embedder.
-func NewFlatIndex[Doc any](adapter ChunkAdapter[Doc], embedder Embedder) *FlatIndex[Doc] {
-	return &FlatIndex[Doc]{adapter: adapter, embedder: embedder}
+// NewFlatIndex creates a FlatIndex. By default, Swap embeds one document at a time
+// without retaining the embedding inputs for the entire catalog.
+func NewFlatIndex[Doc any](
+	adapter ChunkAdapter[Doc], embedder Embedder, options ...FlatOption,
+) *FlatIndex[Doc] {
+	config := flatConfig{maxChunks: -1}
+	for _, option := range options {
+		option(&config)
+	}
+	f := &FlatIndex[Doc]{adapter: adapter, embedder: embedder, maxChunks: config.maxChunks}
+	if f.maxChunks >= 0 {
+		f.writers = semaphore.NewWeighted(1)
+	}
+	return f
+}
+
+// ChunkCount returns the number of chunks in the published index. Pending and
+// rejected updates do not affect the count.
+func (f *FlatIndex[Doc]) ChunkCount() int {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return len(f.vectors)
 }
 
 // Search returns the top-K most semantically similar documents to the query. Every stored
@@ -152,43 +202,36 @@ func (f *FlatIndex[Doc]) Search(
 
 // Add indexes a single document. The document is converted to chunks via the ChunkAdapter,
 // each chunk is embedded, and all resulting vectors are stored. If a document with the same
-// ID already exists, it is replaced.
+// ID already exists, it is replaced. If this would exceed the chunk limit, Add returns
+// [ErrChunkLimitExceeded] before embedding and keeps the old document.
 func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if f.maxChunks >= 0 {
+		// Wait before chunking so queued writers do not retain prepared documents.
+		if err := f.writers.Acquire(ctx, 1); err != nil {
+			return err
+		}
+		defer f.writers.Release(1)
 	}
 	chunks, err := f.adapter.Chunks(doc, f.embedder, f.embedder.MaxTokens())
 	if err != nil {
 		return fmt.Errorf("search: chunk adapter failed: %w", err)
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if f.maxChunks >= 0 && !f.fitsReplacement(id, len(chunks)) {
+		return fmt.Errorf("%w: maximum %d", ErrChunkLimitExceeded, f.maxChunks)
+	}
 
-	texts, err := chunkTexts(id, chunks)
+	newVectors, texts, err := appendChunks(nil, id, chunks)
 	if err != nil {
 		return err
 	}
-
-	embeddings, err := f.embedder.EmbedTextBatch(ctx, texts)
-	if err != nil {
-		return fmt.Errorf("search: embedding failed: %w", err)
-	}
-	if err := validateEmbeddingBatch(
-		embeddings, len(chunks), f.embedder.Dimensions(),
-	); err != nil {
-		return fmt.Errorf("search: embedding shape invalid: %w", err)
-	}
-
-	newVectors := make([]storedVector, len(chunks))
-	for i, chunk := range chunks {
-		snippet := chunk.Text
-		if chunk.Snippet != "" {
-			snippet = chunk.Snippet
-		}
-		newVectors[i] = storedVector{
-			docID:         id,
-			snippet:       snippet,
-			snippetOffset: copyIntPtr(chunk.SnippetOffset),
-			vector:        embeddings[i],
-		}
+	if err := f.embed(ctx, newVectors, texts, ""); err != nil {
+		return err
 	}
 
 	f.mu.Lock()
@@ -202,6 +245,30 @@ func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
 	return nil
 }
 
+// Only scan for the old document if the new chunks do not fit in the free space.
+// Remove can only free space, so it need not wait for a pending Add.
+func (f *FlatIndex[Doc]) fitsReplacement(id string, count int) bool {
+	if count > f.maxChunks {
+		return false
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	free := f.maxChunks - len(f.vectors)
+	if count <= free {
+		return true
+	}
+	for i := range f.vectors {
+		if f.vectors[i].docID != id {
+			continue
+		}
+		free++
+		if count <= free {
+			return true
+		}
+	}
+	return false
+}
+
 // Remove deletes all vectors for a document ID.
 func (f *FlatIndex[Doc]) Remove(id string) error {
 	f.mu.Lock()
@@ -210,54 +277,114 @@ func (f *FlatIndex[Doc]) Remove(id string) error {
 	return nil
 }
 
-// Swap atomically replaces the entire index. New vectors are built outside the lock, then
-// swapped in atomically.
+// Swap atomically replaces the entire index. With [WithMaxChunks], Swap calls the adapter
+// once per document and keeps the inputs until the catalog passes the limit check. It stops
+// early on overflow and returns [ErrChunkLimitExceeded] without embedding any document.
 func (f *FlatIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
-	if err := ctx.Err(); err != nil {
+	build, err := f.prepareSwap(ctx, docs)
+	if err != nil {
 		return err
 	}
-	var newVectors []storedVector
+	return build.finish(ctx)
+}
+
+// Each pending batch covers the next consecutive group of vectors in document order.
+// Keep only the embedding texts and the result fields, never the adapter's metadata.
+type flatSwap[Doc any] struct {
+	index   *FlatIndex[Doc]
+	vectors []storedVector
+	pending [][]string
+}
+
+func (f *FlatIndex[Doc]) prepareSwap(
+	ctx context.Context, docs map[string]Doc,
+) (*flatSwap[Doc], error) {
+	build := &flatSwap[Doc]{index: f}
 	for id, doc := range docs {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		chunks, err := f.adapter.Chunks(doc, f.embedder, f.embedder.MaxTokens())
 		if err != nil {
-			return fmt.Errorf("search: chunk adapter failed for %s: %w", id, err)
+			return nil, fmt.Errorf("search: chunk adapter failed for %s: %w", id, err)
 		}
-		texts, err := chunkTexts(id, chunks)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(chunks) == 0 {
+			continue
+		}
+		start := len(build.vectors)
+		if f.maxChunks >= 0 && len(chunks) > f.maxChunks-start {
+			return nil, fmt.Errorf("%w: maximum %d", ErrChunkLimitExceeded, f.maxChunks)
+		}
+		vectors, texts, err := appendChunks(build.vectors, id, chunks)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		embeddings, err := f.embedder.EmbedTextBatch(ctx, texts)
-		if err != nil {
-			return fmt.Errorf("search: embedding failed for %s: %w", id, err)
+		build.vectors = vectors
+		if f.maxChunks >= 0 {
+			build.pending = append(build.pending, texts)
+			continue
 		}
-		if err := validateEmbeddingBatch(
-			embeddings, len(chunks), f.embedder.Dimensions(),
-		); err != nil {
-			return fmt.Errorf("search: embedding shape invalid for %s: %w", id, err)
-		}
-		for i, chunk := range chunks {
-			snippet := chunk.Text
-			if chunk.Snippet != "" {
-				snippet = chunk.Snippet
-			}
-			newVectors = append(newVectors, storedVector{
-				docID:         id,
-				snippet:       snippet,
-				snippetOffset: copyIntPtr(chunk.SnippetOffset),
-				vector:        embeddings[i],
-			})
+		if err := f.embed(ctx, vectors[start:], texts, " for "+id); err != nil {
+			return nil, err
 		}
 	}
+	return build, ctx.Err()
+}
 
+func (b *flatSwap[Doc]) finish(ctx context.Context) error {
+	f := b.index
+	start := 0
+	for i, texts := range b.pending {
+		end := start + len(texts)
+		vectors := b.vectors[start:end]
+		if err := f.embed(ctx, vectors, texts, " for "+vectors[0].docID); err != nil {
+			return err
+		}
+		b.pending[i] = nil
+		start = end
+	}
+
+	// A replacement has its own budget. It can build alongside Add but must wait
+	// for Add to publish before it changes the available space.
+	if f.maxChunks >= 0 {
+		if err := f.writers.Acquire(ctx, 1); err != nil {
+			return err
+		}
+		defer f.writers.Release(1)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	f.vectors = newVectors
+	f.vectors = b.vectors
+	return nil
+}
+
+func (f *FlatIndex[Doc]) embed(
+	ctx context.Context, vectors []storedVector, texts []string, where string,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(texts) == 0 {
+		return nil
+	}
+	embeddings, err := f.embedder.EmbedTextBatch(ctx, texts)
+	if err != nil {
+		return fmt.Errorf("search: embedding failed%s: %w", where, err)
+	}
+	if err := validateEmbeddingBatch(
+		embeddings, len(texts), f.embedder.Dimensions(),
+	); err != nil {
+		return fmt.Errorf("search: embedding shape invalid%s: %w", where, err)
+	}
+	for i := range vectors {
+		vectors[i].vector = embeddings[i]
+	}
 	return nil
 }
 
@@ -321,17 +448,30 @@ func cosineSimilarity(a, b []float32) (float64, error) {
 	return float64(dot), nil
 }
 
-// Validate known offsets before spending an embedding request on an unusable chunk.
-func chunkTexts(id string, chunks []Chunk) ([]string, error) {
+// Validate offsets before spending an embedding request. Capture snippets before the next
+// adapter call can reuse its buffers.
+func appendChunks(
+	vectors []storedVector, id string, chunks []Chunk,
+) ([]storedVector, []string, error) {
+	vectors = slices.Grow(vectors, len(chunks))
 	texts := make([]string, len(chunks))
 	for i, chunk := range chunks {
 		if start := chunk.SnippetOffset; start != nil && *start < 0 {
-			return nil, fmt.Errorf("search: document %q chunk %d has negative snippet offset %d",
+			return nil, nil, fmt.Errorf("search: document %q chunk %d has negative snippet offset %d",
 				id, i, *start)
 		}
 		texts[i] = chunk.Text
+		snippet := chunk.Snippet
+		if snippet == "" {
+			snippet = chunk.Text
+		}
+		vectors = append(vectors, storedVector{
+			docID:         id,
+			snippet:       snippet,
+			snippetOffset: copyIntPtr(chunk.SnippetOffset),
+		})
 	}
-	return texts, nil
+	return vectors, texts, nil
 }
 
 // copyIntPtr detaches pointer ownership so caller mutations cannot alias index/result state.

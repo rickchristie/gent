@@ -52,7 +52,7 @@ func (codecs *CodecRegistry) PrepareSave(
 	}
 	save := &PreparedSave{Batch: StoredBatch{Document: data, Receipt: batch.Receipt()}}
 	if checkpoint := batch.Checkpoint; checkpoint != nil && checkpoint.Outcome != nil {
-		save.Outcome, err = codecs.prepareOutcome(checkpoint.Outcome)
+		save.Outcome, err = PrepareOutcome(codecs, checkpoint.Outcome)
 		if err != nil {
 			return nil, fmt.Errorf("gent: prepare outcome for batch %q: %w", batch.BatchId, err)
 		}
@@ -67,7 +67,8 @@ func (codecs *CodecRegistry) PrepareSave(
 	return save, nil
 }
 
-func (codecs *CodecRegistry) prepareOutcome(saved *SavedOutcome) (*StoredOutcome, error) {
+// PrepareOutcome keeps the document and index fields identical for Recorder.Save and genttest.
+func PrepareOutcome(codecs *CodecRegistry, saved *SavedOutcome) (*StoredOutcome, error) {
 	if err := validateSavedOutcome(saved); err != nil {
 		return nil, err
 	}

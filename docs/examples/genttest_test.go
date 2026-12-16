@@ -166,6 +166,49 @@ func TestGetRunViewWithGenttest(t *testing.T) {
 	assert.Equal(t, want, policy)
 }
 
+func TestAcceptedOutcomeWithGenttest(t *testing.T) {
+	// docs:start genttest-outcome
+	run := genttest.Record(t, genttest.Scenario{
+		Steps: genttest.Script{genttest.Answer{Text: "Accepted reply"}},
+	})
+	require.NoError(t, run.Err)
+	outcome := run.Outcome(t)
+	require.NotNil(t, outcome)
+	require.Equal(t, gent.TerminationSuccess, outcome.Result.TerminationReason)
+	reply, err := outcome.Text()
+	require.NoError(t, err)
+	assert.Equal(t, "Accepted reply", reply)
+	// docs:end genttest-outcome
+
+	db := openAttachmentDB(t, filepath.Join(t.TempDir(), "runs.db"))
+	ctx := t.Context()
+	_, err = db.ExecContext(ctx, `CREATE TABLE outcomes (
+		run_id TEXT PRIMARY KEY, data BLOB, status TEXT, reason TEXT, completed_at DATETIME)`)
+	require.NoError(t, err)
+	// docs:start genttest-stored-outcome
+	saved := run.StoredOutcome(t)
+	require.NotNil(t, saved)
+	_, err = db.ExecContext(ctx, `INSERT INTO outcomes
+		(run_id, data, status, reason, completed_at) VALUES (?, ?, ?, ?, ?)`,
+		run.RunId, saved.Document, saved.Status, saved.TerminationReason, saved.CompletedAt)
+	require.NoError(t, err)
+	// docs:end genttest-stored-outcome
+
+	var row gent.StoredOutcome
+	err = db.QueryRowContext(ctx, `SELECT data, status, reason, completed_at FROM outcomes
+		WHERE run_id = ?`, run.RunId).Scan(
+		&row.Document, &row.Status, &row.TerminationReason, &row.CompletedAt)
+	require.NoError(t, err)
+	assert.Equal(t, *saved, row)
+	opened, err := gent.NewCodecRegistry().OpenOutcome(row.Document)
+	require.NoError(t, err)
+	assert.Equal(t, outcome.Result, opened.Result)
+	assert.Equal(t, outcome.CompletedAt, opened.CompletedAt)
+	text, err := opened.Text()
+	require.NoError(t, err)
+	assert.Equal(t, reply, text)
+}
+
 func TestGetRunViewReceiptMismatch(t *testing.T) {
 	type input struct{ fault genttest.ReplayFault }
 	type expected struct{ err error }
@@ -194,6 +237,29 @@ func TestGetRunViewReceiptMismatch(t *testing.T) {
 			assert.ErrorIs(t, err, tc.want.err)
 		})
 	}
+}
+
+func TestOneToolWithGenttest(t *testing.T) {
+	catalog, err := orderCatalog(&orderService{})
+	require.NoError(t, err)
+	saved, err := selectOrder(catalog)
+	require.NoError(t, err)
+	chain, err := catalog.Build(saved)
+	require.NoError(t, err)
+
+	// docs:start genttest-call-tool
+	reply := genttest.CallTool(t, chain, genttest.ToolCall{
+		Name: "lookup_order", Arguments: `{"id":"XYZ"}`,
+	})
+	require.Equal(t, gent.ToolResponseExecution, reply.Kind())
+	status, found := reply.ExecutionStatus()
+	require.True(t, found)
+	assert.Equal(t, gent.ToolBlocked, status)
+	assert.Equal(t, []gent.ContentPart{
+		gent.TextPart("The requested action was blocked."),
+		gent.TextPart("This order is outside the current request."),
+	}, reply.Parts())
+	// docs:end genttest-call-tool
 }
 
 func TestTypedWorkerWithGenttest(t *testing.T) {

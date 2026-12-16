@@ -26,6 +26,8 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
 - Custom Next restarts at entry on restored LoopData. Its author owns safe repeated local work and
   new operation identities. Gent reuses accepted managed results for the same operation.
 - ReAct saves its model response and tool-plan progress internally; no custom step enum is required.
+- Archive readers use `react.Codecs()` for ReAct checkpoints. The loop also registers its declared
+  output type. Tool providers and application codecs supply their own saved types.
 
 ## Task, custom data, history, and state
 
@@ -73,6 +75,8 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
 ## ToolChain and Output
 
 - Registry, SearchChain, and JsToolChainWrapper implement native ToolChain in `toolchain/`.
+- Catalog checks `gent.ToolConfig` at admission and worker startup. A `gent.ToolHandler[I, C]`
+  receives model input `I` and read-only settings `C`. Only `I` determines the model's schema.
 - NativeTools selects definitions; PrepareCalls proposes a plan; ExecuteNext runs a managed step.
 - Save effective validated input before a tool starts; accept result, prepared reply, and plan
   progress together afterward. Fresh Executed/Blocked reset call-error gauges; invalid input and

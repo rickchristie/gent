@@ -25,8 +25,9 @@ func NewCodecRegistry(options ...CodecOption) *CodecRegistry {
 	return core.NewCodecRegistry(options...)
 }
 
-// CodecProvider supplies bindings needed to read and write saved runs. A loop, a tool chain,
-// a tool catalog and a ToolSpec can contribute to the same registry without starting a run.
+// CodecProvider supplies bindings needed to read and write saved runs. An archive reader can
+// combine react.Codecs() with a tool catalog or ToolSpec. A worker can supply its configured
+// loop and tool chain to include the declared output and tool inputs.
 type CodecProvider interface {
 	RegisterCodecs(*CodecRegistry) error
 }

@@ -1,6 +1,6 @@
 // Package genttest builds integration fixtures with Gent's real Runner, storage and replay.
-// Use Record for database tests and NewHarness when the application owns worker execution.
-// All scripted models and tools run locally.
+// Use Record for database tests, CallTool for one application tool and NewHarness for workers.
+// Models run locally. Give application tools test clients for their external dependencies.
 package genttest
 
 import (
@@ -35,7 +35,7 @@ type Refusal struct {
 }
 
 // ToolCall requests one native tool. Arguments is a JSON object; empty selects {}.
-// Only Record accepts Result and Err. A Runtime always uses the application ToolChain.
+// Only Record accepts Result and Err. CallTool and a Harness use the application ToolChain.
 type ToolCall struct {
 	Name      string
 	Arguments string

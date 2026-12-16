@@ -83,6 +83,15 @@ func newEmbedder() (search.Embedder, error) {
 The `gent model download <model-name>` command prints the exact `common.FindConfig` and
 `search.OnnxOptions` snippet for the downloaded model.
 
+### Limit catalog size before embedding
+
+Pass `search.WithMaxChunks(limit)` to `search.NewFlatIndex` to set a total chunk budget.
+`Swap` checks the catalog before the first embedding request. It uses each adapter result once,
+so documents need no temporary chunk field. Check `errors.Is(err, search.ErrChunkLimitExceeded)`
+to detect an oversized catalog, including through `FusedIndex.Swap`. Read `index.ChunkCount()`
+for the number of chunks in the published vector index. See the
+[policy catalog example](../docs/content/search/documents.md#limit-chunks-before-embedding).
+
 ### Build context around a search match
 
 Use `SearchResult.SnippetLocation.Start` as a UTF-8 byte offset into the same document

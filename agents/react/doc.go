@@ -14,6 +14,10 @@
 // definitions from active run history. JavaScript is exposed as run_code and uses the same tool
 // validation, hooks, limits, and checkpoints for inner calls.
 //
+// Codecs lets an archive reader register ReAct checkpoints without constructing a loop.
+// Supply tool inputs and application output types separately. A worker can register its
+// Agent to include both the ReAct checkpoints and the declared output type.
+//
 // Restore binds current code and configuration where accepted state remains usable.
 // Recovery reuses completed results. Uncertain outcomes produce guidance for a new model plan.
 // Interrupted JavaScript returns partial evidence without restarting the script.

@@ -48,6 +48,17 @@ func (m *localModel) PrepareRequest(execCtx *gent.ExecutionContext, req *gent.Mo
 
 func toolID(index int) string { return fmt.Sprintf("genttest-tool-%d", index) }
 
+func (call ToolCall) request(id string) *gent.ModelToolCallRequest {
+	args := call.Arguments
+	if args == "" {
+		args = "{}"
+	}
+	return &gent.ModelToolCallRequest{
+		ID: id, Type: "function",
+		FunctionCall: &gent.FunctionCall{Name: call.Name, Arguments: args},
+	}
+}
+
 func (m *localModel) GenerateContentStream(ctx context.Context, req *gent.ModelCallRequest) (
 	gent.Stream, error,
 ) {
@@ -79,19 +90,12 @@ func (m *localModel) GenerateContentStream(ctx context.Context, req *gent.ModelC
 				gent.TextPart(step.Text),
 			}}}
 	case ToolCall:
-		args := step.Arguments
-		if args == "" {
-			args = "{}"
-		}
 		choice.Completion.Status = gent.ModelStatusToolCalls
 		id := toolID(m.index)
 		if m.dispatch != nil {
 			id = fmt.Sprintf("%s:%s", m.dispatch.call, id)
 		}
-		choice.Parts = []gent.ContentPart{&gent.ModelToolCallRequest{
-			ID: id, Type: "function",
-			FunctionCall: &gent.FunctionCall{Name: step.Name, Arguments: args},
-		}}
+		choice.Parts = []gent.ContentPart{step.request(id)}
 	}
 	usage := m.usage
 	return gent.NewCompletedStream(&gent.ModelCallResponse{

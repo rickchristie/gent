@@ -26,7 +26,7 @@ sharing it between runs. Its handler must support concurrent calls if those runs
 
 Use `DefineToolSpec` to read saved calls before a worker selects its tools. The
 [order lookup specification](/storage/codecs/#keep-tool-inputs-readable-after-a-move)
-defines `lookup`, `loop` and `codecs`. Bind the service only on workers that use it.
+defines `lookup` and `codecs`. Bind the service and create the loop only on workers that use it.
 
 {{example:tool-bind}}
 
@@ -46,39 +46,43 @@ allows access to order `ABC`. The model can request an order ID through this inp
 {{example:lookup-input}}
 
 Only the application selects the permitted order. Use an ID that the caller is authorized to
-read. Keep the settings in JSON fields so a replacement worker can restore them.
+read. Implement `gent.ToolConfig` on the settings. Keep `Validate` read-only and safe to repeat.
 
 {{example:lookup-config}}
 
-The handler checks the requested ID before it calls the service. For `ABC` the service runs.
-For `XYZ` the model gets a blocked response.
+The handler receives the model's input and the application's settings separately. Only
+`lookupInput` appears in the model's schema. For `ABC` the service runs. For `XYZ` the model
+gets a blocked response.
 
-{{example:lookup-bind}}
+{{example:lookup-handler}}
 
 ### Register once at startup
 
 Create the catalog in each process. Here `service` is the order service from the earlier
-example. The specification compiles the input schema once. Each binding uses that validator.
+example. The specification compiles the input schema once. Go infers both types in
+`gent.ToolHandler[I, C]` from the specification and the method.
 
 {{example:lookup-catalog}}
 
-Register the whole catalog before reading saved calls. This keeps
+[Register ReAct checkpoints](/start/inspect-run/#register-react-checkpoints) and the whole
+catalog before reading saved calls. Use the resulting `codecs` on the worker. This keeps
 [earlier input names](/storage/codecs/#keep-tool-inputs-readable-after-a-move) readable even
-when the worker no longer offers a tool. Registration does not call the binding function.
-
-{{example:lookup-codecs}}
+when the worker no longer offers a tool. An archive reader needs no model or output processor.
 
 ### Save the caller's selection
 
-Call `Encode` before starting or retrying a run. It checks each configuration and preserves
+Call `Encode` before starting a run. It calls `Validate` on each configuration and preserves
 the caller's order. Unknown tools, duplicate IDs and incorrect configuration types fail.
 
 {{example:lookup-select}}
 
+For a tool with no application settings, use `gent.BasicToolConfig` as the handler's third
+parameter and select it with a value such as `gent.BasicToolConfig{Id: "clock"}`.
+
 Use concrete settings that read back as the same Go value. Gent checks this with
 `reflect.DeepEqual`. For example, if an empty list denies access and a nil list means
 inherit, `omitempty` can change permissions. Gent rejects that selection. Keep services,
-credentials and other process resources in the handler factory. Use typed numbers or
+credentials and other process resources on the handler's receiver. Use typed numbers or
 `json.Number` for numeric settings.
 
 Store `saved` alongside the run in application storage. In this example, `json.Marshal(saved)`
@@ -90,10 +94,11 @@ Load the list into `[]*toolchain.SavedTool`. Build a separate chain for each run
 
 {{example:lookup-chain}}
 
-`Build` decodes fresh settings and runs the validator again before binding handlers. Struct
+`Build` decodes fresh settings and calls `Validate` again before binding handlers. Struct
 fields must use their exact JSON names. Unknown fields and duplicate keys fail. This prevents
 an older worker from ignoring a new access rule. Keep the catalog read-only after startup.
-Its callbacks can run concurrently. An empty list gives a nil tool chain.
+Handlers can run concurrently. Treat the settings as read-only within a run. An empty list
+gives a nil tool chain.
 
 | Selection | Listed for model | Callable by name | Saved input readable |
 | --- | --- | --- | --- |
@@ -105,6 +110,16 @@ Set `Deprecated: true` to hide the tool for one run. **Omit the tool to disable 
 The application can change the selection before resuming a run. Keep a compatible
 [recovery handler](/storage/tool-recovery/) on the specification while unfinished calls need
 it. Check permissions in that handler too.
+
+Use [genttest.CallTool](/start/testing/#test-one-tool) to check the reply for a permitted or
+blocked order directly on the chain returned by `Build`.
+
+### Upgrade a v0.18.0 catalog
+
+Replace `toolchain.ToolConfig` with `gent.ToolConfig`. Move each validation callback to
+`Validate() error` on its configuration. Pass the handler directly to `RegisterTool` and
+accept the configuration as its third parameter. Keep the same tool names, JSON fields
+and input codec identities. Existing saved selections and runs need no migration.
 
 ## Return data and guidance
 

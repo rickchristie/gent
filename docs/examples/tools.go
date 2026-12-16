@@ -79,14 +79,14 @@ func orderWorker(model gent.Model, service *orderService) (*executor.Runner[stri
 		InputCodecAlias("example.com/shop/oldtools/lookupInput", 1).
 		Description("Read the order with the supplied ID.").MustBuild()
 
-	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
-	codecs, err := gent.NewConfiguredCodecRegistry(loop, lookup)
+	codecs, err := gent.NewConfiguredCodecRegistry(react.Codecs(), lookup)
 	if err != nil {
 		return nil, err
 	}
 	// docs:end tool-codecs
 	// docs:start tool-bind
 	chain := toolchain.New().RegisterTool(lookup.Bind(service.Lookup))
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	runner := executor.NewRunner(loop, &gent.Config{
 		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
 		Codecs:  codecs, ToolChain: chain})

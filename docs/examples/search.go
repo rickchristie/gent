@@ -3,6 +3,7 @@ package examples
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/common"
@@ -86,6 +87,27 @@ func fusedSearch(
 	)
 	// docs:end search-fused
 	return index
+}
+
+var errInvalidCatalog = errors.New("invalid catalog")
+
+func buildPolicyCatalog(
+	ctx context.Context, keyword search.SearchIndex[*policy.Policy], embedder search.Embedder,
+	policies map[string]*policy.Policy, maxChunks int,
+) (*search.FusedIndex[*policy.Policy], int, error) {
+	// docs:start search-chunk-limit
+	vector := search.NewFlatIndex(
+		&policy.PolicyChunkAdapter{}, embedder, search.WithMaxChunks(maxChunks),
+	)
+	index := fusedSearch(keyword, vector)
+	if err := index.Swap(ctx, policies); err != nil {
+		if errors.Is(err, search.ErrChunkLimitExceeded) {
+			return nil, 0, fmt.Errorf("%w: %w", errInvalidCatalog, err)
+		}
+		return nil, 0, err
+	}
+	return index, vector.ChunkCount(), nil
+	// docs:end search-chunk-limit
 }
 
 func policyTools(ctx context.Context, embedder search.Embedder) (gent.ToolChain, error) {

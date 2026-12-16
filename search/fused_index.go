@@ -103,8 +103,10 @@ func (f *FusedIndex[Doc]) Remove(id string) error {
 }
 
 // Swap forwards the atomic replacement to all sub-indices. Fails fast on first error.
+// It checks each directly registered [FlatIndex] with [WithMaxChunks] before any source
+// starts embedding or changes its index. A chunk limit applies to its own source.
 //
-// Consistency note: if the first sub-index succeeds and the second fails, state is
+// For other failures, if the first sub-index succeeds and the second fails, state is
 // inconsistent (one index has new data, the other has old data). Recovery path: call
 // Swap again with the correct data — Swap replaces the entire index contents, so a
 // successful follow-up Swap restores consistency. Add/Remove have the same partial-
@@ -117,8 +119,28 @@ func (f *FusedIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Source order is unspecified. Prepare all bounded sources first so an oversized
+	// catalog cannot spend another source's embedding budget or replace its documents.
+	prepared := make(map[string]*flatSwap[Doc])
 	for name, index := range f.indexes {
-		if err := index.Swap(ctx, docs); err != nil {
+		flat, ok := index.(*FlatIndex[Doc])
+		if !ok || flat.maxChunks < 0 {
+			continue
+		}
+		build, err := flat.prepareSwap(ctx, docs)
+		if err != nil {
+			return fmt.Errorf("search: swap on %s failed: %w", name, err)
+		}
+		prepared[name] = build
+	}
+	for name, index := range f.indexes {
+		var err error
+		if build := prepared[name]; build != nil {
+			err = build.finish(ctx)
+		} else {
+			err = index.Swap(ctx, docs)
+		}
+		if err != nil {
 			return fmt.Errorf("search: swap on %s failed: %w", name, err)
 		}
 	}

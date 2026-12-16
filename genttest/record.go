@@ -11,6 +11,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/output"
 )
 
@@ -59,8 +60,8 @@ func (a *archive) Save(_ context.Context, batch *gent.SaveBatch,
 	return nil
 }
 
-// Record runs the script with local services and saves every accepted batch. Derived views and
-// snapshots are built only when requested. A supplied registry also handles application data.
+// Record runs the script with local services and saves every accepted batch. It builds views,
+// snapshots and outcome documents on request. A supplied registry also handles application data.
 func Record(t testing.TB, s Scenario) *RecordedRun {
 	t.Helper()
 	if s.BatchCount < 0 {
@@ -227,6 +228,38 @@ func (p RunPrefix) RunState(t testing.TB) *gent.RunState {
 	state := gent.NewRunState(p.a.id)
 	p.replay(t, state)
 	return state
+}
+
+// Replay resolves text from earlier batches and excludes later results from this prefix.
+func (p RunPrefix) savedOutcome(t testing.TB) *gent.SavedOutcome {
+	t.Helper()
+	state := p.RunState(t)
+	if state == nil {
+		return nil
+	}
+	return state.CurrentTurnOutcome()
+}
+
+// Outcome returns the accepted pause or completion at this prefix, or nil before either
+// occurs. Each call opens an independent result. Only a successful answer has a typed value.
+func (p RunPrefix) Outcome(t testing.TB) *gent.Outcome {
+	t.Helper()
+	return core.BindOutcome(p.a.codecs, p.savedOutcome(t))
+}
+
+// StoredOutcome returns the standalone document and index fields that PrepareSave produces
+// for this pause or completion, or nil before either occurs. Each call returns a new document
+// so tests can edit a database row independently. An encoding error fails the test.
+func (p RunPrefix) StoredOutcome(t testing.TB) *gent.StoredOutcome {
+	t.Helper()
+	saved := p.savedOutcome(t)
+	if saved == nil {
+		return nil
+	}
+	// Only tests that store the outcome need a second encoding of the accepted answer.
+	stored, err := core.PrepareOutcome(p.a.codecs, saved)
+	check(t, err)
+	return stored
 }
 
 // RunStateSnapshotJSON returns a storage document for this cursor, or nil before admission.

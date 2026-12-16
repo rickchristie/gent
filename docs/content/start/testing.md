@@ -38,6 +38,49 @@ For streaming catch-up, insert `run.Prefix(32).Rows()` and publish
 duplicates by run ID and event sequence number. For provisional Live events, use a real subscriber
 in your application configuration.
 
+## Read an accepted outcome
+
+Use `Outcome(t)` to test code that receives a `*gent.Outcome`. The result comes from the
+accepted batches. For example, this test reads a successful reply.
+
+{{example:genttest-outcome}}
+
+To test a pause, replace the answer step with `genttest.Stop{}`. For a refusal, use
+`genttest.Refusal{Text: "Cannot answer."}`. Check the status and termination reason on
+`outcome.Result`. Both outcomes have no typed answer, so `Text()` returns an error.
+Changing the status of a successful result would leave its answer in place.
+
+Use `StoredOutcome(t)` to insert the same outcome into a test database. Each call gives you
+a fresh document and the three index fields from `PrepareSave`. This example uses SQLite.
+
+{{example:genttest-stored-outcome}}
+
+You can open the document with `codecs.OpenOutcome` without loading the batches. To test
+damaged data, change only the document you insert. The recording stays intact.
+
+Both helpers also work on `run.Prefix(n)` and `run.Through(t, cursor)`. They return `nil`
+if that prefix has no accepted pause or completion. This includes an empty database and a
+worker failure before the outcome was saved.
+
+## Test one tool
+
+Use `genttest.CallTool` with your application's tool chain. You need no agent or model script.
+Gent checks the arguments and gives the handler a real call identity. The handler runs, so
+give it test clients for external services.
+
+The [order lookup chain](/agent/tools/#select-tools-per-run) allows only order `ABC`.
+Request a different order and check the complete reply the model would receive.
+
+{{example:genttest-call-tool}}
+
+Supply only `Name` and `Arguments`. Empty arguments select `{}`. Invalid arguments produce a
+correction without a handler call. A deprecated tool remains callable by name. A handler error
+returns a `ToolResponseCallError` reply with safe guidance. A setup or dispatch failure fails
+the test.
+
+Use `Record` to supply a synthetic result or error. Use `NewHarness` to test tool discovery,
+Hooks, worker execution or recovery with your own loop.
+
 ## Use your application loop
 
 Keep your production loop, recorder, tools, attachment store, Hooks and limits. Supply test

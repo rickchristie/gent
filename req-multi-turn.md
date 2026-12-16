@@ -9,7 +9,8 @@ Decisions through D145 cover multi-turn execution, recovery, and capture. D146â€
 [tool input registration](#tool-input-registration). D155 defines
 [automatic output instructions](#task-and-effective-system-instructions). D156 defines
 [tool selection per run](#tool-selection-per-run). D157 defines
-[model roles and scripted execution](#model-roles-and-scripted-execution).
+[model roles and scripted execution](#model-roles-and-scripted-execution). D158 defines
+[ReAct checkpoint registration](#react-checkpoint-registration).
 
 The latest locked decision governs each topic. Superseded declarations and review questions have
 been removed. Decision IDs below identify approval sources; they do not define competing versions.
@@ -172,6 +173,16 @@ A harness never dispatches to a real provider. Missing or exhausted scripts fail
 dispatches. Each run starts independently. Each turn continues its run's script. Save a position
 with its response so a fresh harness can use the full script after either recovery path. Keep
 synthetic tool outcomes and control steps in genttest.Record.
+
+`genttest.CallTool` dispatches one native request through the supplied ToolChain in a fresh
+managed turn without a model. Preserve argument validation, tool identity and dispatch by name
+for deprecated tools. Return the outer model reply, including safe guidance and resolved files.
+Only Record accepts synthetic Result and Err fields. Use NewHarness for worker recovery tests.
+
+For a recorded run or any accepted prefix, `RunPrefix.Outcome(t)` returns the current pause or
+completion. `RunPrefix.StoredOutcome(t)` returns the same standalone document and index fields
+as PrepareSave. Both return nil before a pause or completion is accepted. Each result is
+independent of later batches and other reads. A refusal or pause has no typed answer.
 
 ## Execution APIs and task input
 
@@ -959,6 +970,14 @@ compaction, custom data, and managed tool recovery in the corpus. The applicatio
 compatible custom data readers and recovery bindings under D72/D76. Provider behavior and access
 to external systems remain outside the storage guarantee.
 
+### ReAct checkpoint registration
+
+**D158, 2026-12-16.** `react.Codecs()` supplies a `gent.CodecProvider` for all internal ReAct
+checkpoint types. Archive readers can use it without a model, output processor or type argument.
+`Agent[T].RegisterCodecs` registers the declared output type and uses the same checkpoint provider.
+Keep the saved identities and representations unchanged. Readers supply application output types
+and tool input codecs separately. Continuing the run still requires an executable loop.
+
 ### Tool input registration
 
 **D154, 2026-12-15.** Register the inputs of active and historical tools independently of
@@ -979,16 +998,20 @@ registration must be safe. Reject a conflicting binding without changing the exi
 
 ### Tool selection per run
 
-**D156, 2026-12-15.** A `toolchain.Catalog` associates each tool specification with a concrete
-application configuration type, a validator and a handler factory. Register the catalog as a
-codec provider for all tools, including omitted tools. Keep the checked input schema on the
-specification. Share the read-only validator across bindings. Compile custom tools against
-their own declared schemas.
+**D156, 2026-12-16.** Use `toolchain.RegisterTool(catalog, spec, handler)` to register a
+`gent.ToolSpec[I]` with a `gent.ToolHandler[I, C]`. Only the model input `I` contributes to the
+tool schema. The application supplies a concrete `gent.ToolConfig` type `C` with `ToolId`,
+`IsDeprecated` and `Validate` methods. Use `gent.BasicToolConfig` for tools with no extra settings.
+Each call receives its context, validated input and the run's read-only settings. Calls can
+overlap. Keep configuration separate across workers.
 
-The application selects tools and supplies access settings. The model supplies only tool input.
-`Encode` validates configurations and preserves selection order as `SavedTool` values with
-`Id` and `Config`. The application stores this list alongside the run. `Build` decodes fresh
-settings for each worker and validates the full selection before binding any handler. Reject
+Register the catalog as a codec provider for all tools, including omitted tools. Keep the
+checked input schema on the specification. Share the read-only schema validator across
+bindings. Compile custom tools against their own declared schemas.
+
+`Encode` calls `Validate` and preserves selection order as `SavedTool` values with `Id` and
+`Config`. The application stores this list alongside the run. `Build` decodes fresh settings for
+each worker and calls `Validate` on the full selection before binding any handler. Reject
 unknown tools, duplicates, incorrect types, unknown configuration fields and invalid settings.
 Require exact JSON field names. Reject a selection if saving it changes the caller's settings,
 including the difference between nil and empty lists. An empty selection gives no tool chain.

@@ -18,6 +18,19 @@ type iterationFrame struct {
 	ToolResultsPrepared bool
 }
 
+// Codecs supplies the ReAct checkpoint types for readers that have no model or output processor.
+// Pass it to gent.NewConfiguredCodecRegistry with the providers for saved tool inputs and
+// application values. A configured Agent also registers its output type.
+func Codecs() gent.CodecProvider {
+	return checkpointCodecs{}
+}
+
+type checkpointCodecs struct{}
+
+func (checkpointCodecs) RegisterCodecs(registry *gent.CodecRegistry) error {
+	return registry.RegisterValueType(reflect.TypeFor[iterationFrame]())
+}
+
 func (r *Agent[T]) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 	result, err := r.next(execCtx)
 	if err == nil {
@@ -26,14 +39,12 @@ func (r *Agent[T]) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, 
 	return result, err
 }
 
+// RegisterCodecs registers the declared output type T and the same checkpoint types as Codecs.
 func (r *Agent[T]) RegisterCodecs(registry *gent.CodecRegistry) error {
 	if err := registry.RegisterValueType(reflect.TypeFor[T]()); err != nil {
 		return err
 	}
-	if err := registry.RegisterValueType(reflect.TypeOf(iterationFrame{})); err != nil {
-		return err
-	}
-	return nil
+	return Codecs().RegisterCodecs(registry)
 }
 
 func (r *Agent[T]) ConfigureExecution(execCtx *gent.ExecutionContext) error {

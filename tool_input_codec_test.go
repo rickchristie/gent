@@ -8,7 +8,6 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
-	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,12 +49,12 @@ func TestToolSpecInputCodecs(t *testing.T) {
 		input    input
 		expected expected
 	}
-	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	chain := toolchain.New().RegisterTool(bound)
 	searchChain := toolchain.NewSearch(toolchain.SearchHintDomainCategories).RegisterTool(bound)
 	for _, test := range []testCase{
-		{"no active tools", input{[]gent.CodecProvider{loop, search, retired}, "old/policyInput", 1},
-			expected{"policy.search", 2}},
+		{"no active tools", input{
+			[]gent.CodecProvider{react.Codecs(), search, retired}, "old/policyInput", 1,
+		}, expected{"policy.search", 2}},
 		{"repeated binding", input{[]gent.CodecProvider{search, chain, retired}, "first/search", 3},
 			expected{"policy.search", 2}},
 		{"registry", input{[]gent.CodecProvider{chain, retired}, "old/policyInput", 1},

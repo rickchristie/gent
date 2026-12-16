@@ -114,16 +114,20 @@ test('navigation, public declarations, and search use the same source', () => {
     'Subscriber', 'Output', 'ModelUsage', 'ModelUsages', 'TurnModelUsages', 'UsageFor',
     'TokenUsage', 'ModelUsagesByProvider', 'UsageByProvider', 'TurnUsageByProvider',
     'CodecProvider', 'NewConfiguredCodecRegistry',
-    'DefineToolSpec', 'ToolSpec.Bind', 'ToolSpec.RegisterCodecs']) {
+    'DefineToolSpec', 'ToolSpec.Bind', 'ToolSpec.RegisterCodecs',
+    'ToolConfig', 'BasicToolConfig', 'ToolHandler']) {
     assert.equal(keys.includes(`gent/${name}`), true, name);
   }
   assert.equal(keys.includes('executor/Runner.NewTurn'), true);
-  for (const key of ['agents/react/NewLoop', 'executor/RecordedRunner', 'executor/Runner.Recorded',
-    'output/NewDynamicOutput']) {
+  assert.equal(keys.includes('toolchain/ToolConfig'), false);
+  for (const key of ['agents/react/NewLoop', 'agents/react/Codecs',
+    'agents/react/Agent.RegisterCodecs', 'executor/RecordedRunner', 'executor/Runner.Recorded',
+    'output/NewDynamicOutput', 'toolchain/RegisterTool']) {
     assert.equal(keys.includes(key), true, key);
   }
   for (const name of ['Record', 'NewHarness', 'ReplayCase', 'Harness.Runtime', 'Harness.ForModel',
-    'ModelScript.ForCall', 'Harness.ModelRequests', 'Harness.ToolReplies', 'ModelError']) {
+    'ModelScript.ForCall', 'Harness.ModelRequests', 'Harness.ToolReplies', 'ModelError',
+    'RunPrefix.Outcome', 'RunPrefix.StoredOutcome', 'CallTool']) {
     assert.equal(keys.includes(`genttest/${name}`), true, name);
   }
   const scope = {};

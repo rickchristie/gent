@@ -9,9 +9,6 @@ import (
 	"github.com/rickchristie/gent/schema"
 )
 
-// ToolHandler receives the validated input of one tool call.
-type ToolHandler[I any] = func(context.Context, I) (*ToolExecutionResponse, error)
-
 // ToolBuilder prepares a tool before registration. Setters transfer ownership of retained values.
 // A builder is for setup in one goroutine; built tools can be shared between runs.
 type ToolBuilder[I any] = definitionBuilder[I, Tool[I]]
@@ -33,7 +30,9 @@ type definitionBuilder[I, R any] struct {
 
 // DefineTool starts a tool definition. The function can be a bound method on a service.
 // Use Build to check the definition, or MustBuild for fixed application configuration.
-func DefineTool[I any](name string, call ToolHandler[I]) *ToolBuilder[I] {
+func DefineTool[I any](
+	name string, call func(context.Context, I) (*ToolExecutionResponse, error),
+) *ToolBuilder[I] {
 	b := &ToolBuilder[I]{tool: ToolSpec[I]{name: name}}
 	if call != nil {
 		b.finish = func(spec *ToolSpec[I]) Tool[I] { return spec.Bind(call) }
@@ -229,7 +228,7 @@ func (t *ToolSpec[I]) UnrecoverableErrorInstructions() string { return t.errorIn
 
 // Bind connects a required handler to the checked specification. It does not change the
 // definition, so each worker can supply a handler with its own configuration.
-func (t *ToolSpec[I]) Bind(call ToolHandler[I]) Tool[I] {
+func (t *ToolSpec[I]) Bind(call func(context.Context, I) (*ToolExecutionResponse, error)) Tool[I] {
 	if call == nil {
 		panic(fmt.Errorf("tool %q: call handler is required", t.name))
 	}
@@ -238,7 +237,7 @@ func (t *ToolSpec[I]) Bind(call ToolHandler[I]) Tool[I] {
 
 type definedTool[I any] struct {
 	*ToolSpec[I]
-	call ToolHandler[I]
+	call func(context.Context, I) (*ToolExecutionResponse, error)
 }
 
 // CompileToolSchema reuses the validator only for Gent's own bound tools. A custom tool can

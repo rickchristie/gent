@@ -1,5 +1,5 @@
 SearchIndex supports Search, Add, Remove, and Swap. Adding an existing ID replaces that document.
-Swap replaces the complete catalog atomically. Each adapter owns the document-to-index mapping.
+Swap replaces the complete catalog. Each adapter owns the document-to-index mapping.
 
 ## Search keywords
 
@@ -62,3 +62,27 @@ concurrent updates and reads safe. Close owned resources after their users finis
 Use the existing `ctx` and `index`:
 
 {{example:search-update}}
+
+## Limit chunks before embedding
+
+Use `search.WithMaxChunks` to cap the total number of chunks in a vector index. For example,
+two short policies can produce three chunks if one policy includes synthetic queries. A limit
+of two rejects that catalog before the first embedding request. A limit of three accepts it,
+and `ChunkCount()` returns 3.
+
+Here `policies` is a map from ID to `*policy.Policy`. The `fusedSearch` helper combines a new
+keyword index and the vector index as shown above. The application defines `errInvalidCatalog`.
+
+{{example:search-chunk-limit}}
+
+With a limit, `Swap` calls the adapter once per document and keeps the embedding inputs until
+the catalog passes the check. It stops as soon as the count exceeds the limit. Documents need
+no chunk cache. Omit the option to embed one document at a time without a limit. An explicit
+zero allows only an empty index. Use a nonnegative limit.
+
+`ChunkCount()` reads the published index. A rejected replacement leaves its count and results
+unchanged. `Add` excludes chunks for the ID it replaces. `Remove` frees that space.
+
+`FusedIndex.Swap` checks all directly registered, capped vector indexes before it updates any
+source. Each limit applies to one index. Other failures, such as an embedding error, can still
+leave sources at different versions. Build a new pair and publish it only after `Swap` succeeds.

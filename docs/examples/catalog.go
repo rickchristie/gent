@@ -22,7 +22,7 @@ type LookupConfig struct {
 func (*LookupConfig) ToolId() string       { return lookupOrder }
 func (c *LookupConfig) IsDeprecated() bool { return c.Deprecated }
 
-func (c *LookupConfig) validate() error {
+func (c *LookupConfig) Validate() error {
 	if c.OrderID == "" {
 		return errors.New("select an order before enabling lookup")
 	}
@@ -31,18 +31,18 @@ func (c *LookupConfig) validate() error {
 
 // docs:end lookup-config
 
-// docs:start lookup-bind
-func (service *orderService) forRun(c *LookupConfig) gent.ToolHandler[*lookupInput] {
-	return func(ctx context.Context, input *lookupInput) (*gent.ToolExecutionResponse, error) {
-		if input.ID != c.OrderID {
-			return &gent.ToolExecutionResponse{Status: gent.ToolBlocked,
-				Instructions: "This order is outside the current request."}, nil
-		}
-		return service.Lookup(ctx, input)
+// docs:start lookup-handler
+func (service *orderService) lookupOrder(
+	ctx context.Context, input *lookupInput, config *LookupConfig,
+) (*gent.ToolExecutionResponse, error) {
+	if input.ID != config.OrderID {
+		return &gent.ToolExecutionResponse{Status: gent.ToolBlocked,
+			Instructions: "This order is outside the current request."}, nil
 	}
+	return service.Lookup(ctx, input)
 }
 
-// docs:end lookup-bind
+// docs:end lookup-handler
 
 func orderCatalog(service *orderService) (*toolchain.Catalog, error) {
 	// docs:start lookup-catalog
@@ -52,7 +52,7 @@ func orderCatalog(service *orderService) (*toolchain.Catalog, error) {
 		InputCodecAlias("example.com/shop/oldtools/lookupInput", 1).
 		Description("Read the order with the supplied ID.").MustBuild()
 
-	err := toolchain.RegisterTool(catalog, spec, (*LookupConfig).validate, service.forRun)
+	err := toolchain.RegisterTool(catalog, spec, service.lookupOrder)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func orderCatalog(service *orderService) (*toolchain.Catalog, error) {
 
 func selectOrder(catalog *toolchain.Catalog) ([]*toolchain.SavedTool, error) {
 	// docs:start lookup-select
-	saved, err := catalog.Encode([]toolchain.ToolConfig{
+	saved, err := catalog.Encode([]gent.ToolConfig{
 		&LookupConfig{OrderID: "ABC"},
 	})
 	if err != nil {
@@ -76,8 +76,7 @@ func catalogWorker(model gent.Model, catalog *toolchain.Catalog, saved []*toolch
 	*executor.Runner[string], error,
 ) {
 	// docs:start lookup-codecs
-	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
-	codecs, err := gent.NewConfiguredCodecRegistry(loop, catalog)
+	codecs, err := gent.NewConfiguredCodecRegistry(react.Codecs(), catalog)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +86,7 @@ func catalogWorker(model gent.Model, catalog *toolchain.Catalog, saved []*toolch
 	if err != nil {
 		return nil, err
 	}
+	loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	runner := executor.NewRunner(loop, &gent.Config{
 		Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model}),
 		Codecs:  codecs, ToolChain: chain})

@@ -9,9 +9,16 @@ explains how to read the last finished turn while another is in progress. Use
 `gent.SavedOutputValue[string](codecs, outcome)` for a saved text reply or
 [decode a saved JSON answer](/agent/outputs/#read-a-saved-json-answer).
 
-For the full archive, use the known run ID and the same codec registrations used to save it.
-Use [tool specifications](/storage/codecs/#keep-tool-inputs-readable-after-a-move) to read
-historical inputs even when this process has no tool handlers.
+## Register ReAct checkpoints
+
+An archive reader can load ReAct checkpoints without a model or output processor. Here
+`catalog` supplies the [tool inputs](/agent/tools/#register-once-at-startup) for saved calls.
+
+{{example:lookup-codecs}}
+
+Omit `catalog` for runs without tools. For a reader without handlers, pass the saved tools'
+[specifications](/storage/codecs/#keep-tool-inputs-readable-after-a-move) instead. Register
+[application output types](/storage/codecs/#read-react-checkpoints) before decoding them.
 If you already have a saved RunView, load it with `codecs.Unmarshal`.
 
 ## Replay stored batches

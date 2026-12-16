@@ -1,6 +1,8 @@
-Register current codecs and bind current services before loading state. Gent permits changed code
-and configuration when saved data remains usable. Restore does not require an identical Runner
-version. For runs saved in storage v4 or later, a Gent upgrade uses the same restore procedure.
+Register the saved types before loading state. A ReAct reader can use
+[`react.Codecs()`](/storage/codecs/#read-react-checkpoints) without creating a loop.
+Bind current services when you create the Runner for recovery. Gent permits changed code and
+configuration when saved data remains usable. Restore does not require an identical Runner version.
+For runs saved in storage v4 or later, a Gent upgrade uses the same restore procedure.
 The application keeps its original bytes.
 See [Storage compatibility](/storage/codecs/#upgrade-gent-with-saved-runs).
 

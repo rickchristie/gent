@@ -25,17 +25,15 @@ func TestCatalogKeepsHistoricalInputsWithoutActivatingTools(t *testing.T) {
 				Execution: &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
 					Parts: []gent.ContentPart{gent.TextPart("Found coverage.")}}}, nil
 		}).MustBuild()
-	bindings := 0
-	err := RegisterTool(catalog, spec, validateSearch,
-		func(*searchConfig) gent.ToolHandler[*currentSearch] {
-			bindings++
-			return func(context.Context, *currentSearch) (*gent.ToolExecutionResponse, error) {
-				t.Error("repeated the interrupted operation")
-				return nil, context.Canceled
-			}
-		})
+	calls := 0
+	err := RegisterTool(catalog, spec, func(
+		context.Context, *currentSearch, *searchConfig,
+	) (*gent.ToolExecutionResponse, error) {
+		calls++
+		return nil, context.Canceled
+	})
 	require.NoError(t, err)
-	// The archive service has no handler. Verify original receipts and read the renamed input.
+	// The archive service does not build a chain. Verify original receipts and read the renamed input.
 	codecs, err := gent.NewConfiguredCodecRegistry(catalog)
 	require.NoError(t, err)
 	view, state := gent.NewRunView(runID), gent.NewRunState(runID)
@@ -43,14 +41,14 @@ func TestCatalogKeepsHistoricalInputsWithoutActivatingTools(t *testing.T) {
 		checkMovedBatch(t, document, stored.codecs, codecs, view, state)
 	}
 	checkSearchInputs(t, view, codecs)
-	assert.Equal(t, 0, bindings)
+	assert.Equal(t, 0, calls)
 
 	// A worker retains the old name only for direct calls and recovery.
-	selection, err := catalog.Encode([]ToolConfig{&searchConfig{[]string{"support"}, true}})
+	selection, err := catalog.Encode([]gent.ToolConfig{&searchConfig{[]string{"support"}, true}})
 	require.NoError(t, err)
 	chain, err := catalog.Build(selection)
 	require.NoError(t, err)
-	assert.Equal(t, 1, bindings)
+	assert.Equal(t, 0, calls)
 	worker, err := gent.NewConfiguredCodecRegistry(catalog, chain)
 	require.NoError(t, err)
 	loaded, err := worker.UnmarshalRunState(stored.runStateSnapshot)
@@ -67,6 +65,7 @@ func TestCatalogKeepsHistoricalInputsWithoutActivatingTools(t *testing.T) {
 	assert.Equal(t, "Done", answer)
 	assert.Equal(t, gent.ExecutionFinished, result.Status)
 	assert.Equal(t, []gent.ToolIdentity{original}, recovered)
+	assert.Equal(t, 0, calls)
 	require.Len(t, plan.Results, 1)
 	assert.Equal(t, gent.ToolResponseRecovery, plan.Results[0].Kind())
 	require.NotEmpty(t, tail.batches)
@@ -82,8 +81,11 @@ func TestCatalogRegistrationConflict(t *testing.T) {
 	catalog := policyCatalog(t)
 	conflict := gent.DefineToolSpec[currentSearch]("renamed").
 		InputCodec("different.input", 1).MustBuild()
-	require.NoError(t, RegisterTool(catalog, conflict, func(readConfig) error { return nil },
-		func(readConfig) gent.ToolHandler[currentSearch] { return nil }))
+	require.NoError(t, RegisterTool(catalog, conflict, func(
+		context.Context, currentSearch, readConfig,
+	) (*gent.ToolExecutionResponse, error) {
+		return nil, context.Canceled
+	}))
 	codecs, err := gent.NewConfiguredCodecRegistry(catalog)
 	assert.Nil(t, codecs)
 	assert.EqualError(t, err, `gent: register codec provider 0 (*toolchain.Catalog): `+
@@ -105,9 +107,9 @@ func (restrictedSearch) ParameterSchema() map[string]any {
 func TestBoundToolReusesOnlyItsOwnInputSchema(t *testing.T) {
 	catalog := NewCatalog()
 	spec := searchSpec()
-	require.NoError(t, RegisterTool(catalog, spec, validateSearch, bindSearch))
+	require.NoError(t, RegisterTool(catalog, spec, searchPolicies))
 	config := &searchConfig{Areas: []string{"sales"}}
-	saved, err := catalog.Encode([]ToolConfig{config})
+	saved, err := catalog.Encode([]gent.ToolConfig{config})
 	require.NoError(t, err)
 	first, err := catalog.Build(saved)
 	require.NoError(t, err)
@@ -116,7 +118,9 @@ func TestBoundToolReusesOnlyItsOwnInputSchema(t *testing.T) {
 	validated := first.GetToolSchema("search")
 	require.NotNil(t, validated)
 	assert.Same(t, validated, second.GetToolSchema("search"))
-	handler := bindSearch(config)
+	handler := func(ctx context.Context, input *currentSearch) (*gent.ToolExecutionResponse, error) {
+		return searchPolicies(ctx, input, config)
+	}
 	search := NewSearch(SearchHintDomainCategories).RegisterTool(spec.Bind(handler))
 	assert.Same(t, validated, search.GetToolSchema("search"))
 	native := New().RegisterTool(spec.Bind(handler))

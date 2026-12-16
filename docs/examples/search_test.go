@@ -41,6 +41,74 @@ func (fixtureEmbedder) Dimensions() int            { return 2 }
 func (fixtureEmbedder) TokenCount(text string) int { return len(strings.Fields(text)) }
 func (fixtureEmbedder) Close() error               { return nil }
 
+func TestPolicyCatalogChunkLimit(t *testing.T) {
+	type input struct {
+		maxChunks int
+	}
+	type expected struct {
+		count int
+		hits  []search.SearchResult
+		err   string
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	hits := []search.SearchResult{
+		{Id: "rent", Score: 0.6, Snippet: `# rent
+
+Rent is due on the first day.`, SnippetLocation: &search.SnippetLocation{Start: 0},
+			Metadata: map[string]any{
+				"vector_raw": 1.0, "vector_normalized": 1.0, "vector_weighted": 0.6,
+			}},
+		{Id: "tour", Score: 0.6, Snippet: `# tour
+
+Tours start at noon.`, SnippetLocation: &search.SnippetLocation{Start: 0},
+			Metadata: map[string]any{
+				"vector_raw": 1.0, "vector_normalized": 1.0, "vector_weighted": 0.6,
+			}},
+	}
+	tests := []testCase{
+		{"synthetic queries count", input{2}, expected{
+			err: "invalid catalog: search: swap on vector failed: search: chunk limit exceeded: maximum 2",
+		}},
+		{"exact fit", input{3}, expected{count: 3, hits: hits}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			keyword, err := search.NewBleveIndex(&policy.PolicyBleveAdapter{})
+			if !assert.NoError(t, err) {
+				return
+			}
+			t.Cleanup(func() { assert.NoError(t, keyword.Close()) })
+			policies := map[string]*policy.Policy{
+				"rent": {Id: "rent", FullContent: "Rent is due on the first day."},
+				"tour": {Id: "tour", FullContent: "Tours start at noon.",
+					SyntheticQueries: []string{"When can I visit?"}},
+			}
+			index, count, err := buildPolicyCatalog(
+				ctx, keyword, fixtureEmbedder{}, policies, tc.input.maxChunks,
+			)
+			assert.Equal(t, tc.expected.count, count)
+			if tc.expected.err != "" {
+				assert.Nil(t, index)
+				assert.ErrorIs(t, err, errInvalidCatalog)
+				assert.ErrorIs(t, err, search.ErrChunkLimitExceeded)
+				assert.EqualError(t, err, tc.expected.err)
+				return
+			}
+			if !assert.NoError(t, err) {
+				return
+			}
+			got, err := index.Search(ctx, "appointment", 0)
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expected.hits, got)
+		})
+	}
+}
+
 func TestSearchExamples(t *testing.T) {
 	ctx := context.Background()
 	embedder := fixtureEmbedder{}

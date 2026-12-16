@@ -8,10 +8,11 @@ import (
 	"reflect"
 	"unicode/utf8"
 
+	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/internal/jsonfields"
 )
 
-func decodeToolConfig[C ToolConfig](raw json.RawMessage, config *C) error {
+func decodeToolConfig[C gent.ToolConfig](raw json.RawMessage, config *C) error {
 	if !utf8.Valid(raw) || !json.Valid(raw) || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return errors.New("expected one non-null UTF-8 JSON value")
 	}

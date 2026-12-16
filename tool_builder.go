@@ -1,10 +1,43 @@
 package gent
 
-import core "github.com/rickchristie/gent/internal/core"
+import (
+	"context"
 
-// ToolHandler is the call function for DefineTool and ToolSpec.Bind. Bind application settings
-// in the handler. Only I comes from the model.
-type ToolHandler[I any] = core.ToolHandler[I]
+	core "github.com/rickchristie/gent/internal/core"
+)
+
+// ToolConfig is the application's selection of one catalog tool for a run. Use concrete
+// JSON fields that preserve their values on decode. Keep clients on the handler's receiver.
+type ToolConfig interface {
+	// ToolId identifies the registered ToolSpec by name.
+	ToolId() string
+	// IsDeprecated hides the tool from the model's list. Calls by name are still allowed.
+	IsDeprecated() bool
+	// Validate checks settings at admission and again when a worker loads them.
+	// It must leave the settings unchanged and be safe to repeat during recovery.
+	Validate() error
+}
+
+// BasicToolConfig selects a catalog tool that needs no application settings.
+type BasicToolConfig struct {
+	Id         string `json:"id"`
+	Deprecated bool   `json:"deprecated,omitempty"`
+}
+
+// ToolId returns the registered name.
+func (c BasicToolConfig) ToolId() string { return c.Id }
+
+// IsDeprecated reports whether to hide this tool from the model's list.
+func (c BasicToolConfig) IsDeprecated() bool { return c.Deprecated }
+
+// Validate has no extra rules. The catalog checks the registered name.
+func (BasicToolConfig) Validate() error { return nil }
+
+// ToolHandler receives validated model input and the application's configuration for this run.
+// Only I defines the model's arguments. Treat config as read-only because calls can overlap.
+type ToolHandler[I any, C ToolConfig] func(
+	ctx context.Context, input I, config C,
+) (*ToolExecutionResponse, error)
 
 // ToolBuilder prepares a tool before registration. Setters transfer ownership of retained values.
 // A builder is for setup in one goroutine; built tools can be shared between runs.
@@ -24,8 +57,11 @@ func DefineToolSpec[I any](name string) *ToolSpecBuilder[I] {
 	return core.DefineToolSpec[I](name)
 }
 
-// DefineTool starts a tool definition. The function can be a bound method on a service.
+// DefineTool starts a tool definition for a direct call with no catalog configuration.
+// The function can be a bound method on a service.
 // Use Build to check the definition, or MustBuild for fixed application configuration.
-func DefineTool[I any](name string, call ToolHandler[I]) *ToolBuilder[I] {
+func DefineTool[I any](
+	name string, call func(context.Context, I) (*ToolExecutionResponse, error),
+) *ToolBuilder[I] {
 	return core.DefineTool[I](name, call)
 }

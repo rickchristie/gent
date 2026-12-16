@@ -3,8 +3,11 @@ package genttest_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
@@ -31,6 +34,8 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 	assert.Nil(t, run.Prefix(0).RunState(t))
 	assert.Nil(t, run.Prefix(0).RunStateSnapshotJSON(t))
 	assert.Nil(t, run.Prefix(0).AcceptedTaskJSON(t))
+	assert.Nil(t, run.Prefix(0).Outcome(t))
+	assert.Nil(t, run.Prefix(0).StoredOutcome(t))
 	assert.Empty(t, run.Suffix(37).AcceptedEvents(t))
 	reads := run.Files.Reads()
 	submission, err := codecs.Marshal(task)
@@ -44,6 +49,8 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 
 	page := run.Prefix(32)
 	assert.Equal(t, rows[:32], page.Rows())
+	assert.Nil(t, page.Outcome(t))
+	assert.Nil(t, page.StoredOutcome(t))
 	assert.Equal(t, page.Cursor(), run.Through(t, rows[31].Receipt.LastEventSequenceNumber).Cursor())
 	view := page.RunView(t)
 	display, err := codecs.MarshalRunViewDisplay(view)
@@ -72,6 +79,11 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, run.RunViewDisplayJSON(t), display)
 	assert.Equal(t, view.Activity[page.Cursor():], run.Suffix(32).AcceptedEvents(t))
+	final := run.Through(t, run.Cursor())
+	assert.Equal(t, view.Checkpoint.Outcome.Result, final.Outcome(t).Result)
+	document, err := codecs.Marshal(view.Checkpoint.Outcome)
+	require.NoError(t, err)
+	assert.Equal(t, document, []byte(final.StoredOutcome(t).Document))
 
 	var calls []*gent.AfterModelCallEvent
 	for _, event := range view.Activity {
@@ -122,38 +134,47 @@ func TestScriptedOutcomes(t *testing.T) {
 		limits []gent.Limit
 	}
 	type expected struct {
-		value  string
-		status gent.ExecutionStatus
-		reason gent.TerminationReason
-		err    error
+		value   string
+		status  gent.ExecutionStatus
+		reason  gent.TerminationReason
+		err     error
+		textErr string
 	}
 	type testCase struct {
 		name string
 		in   input
 		want expected
 	}
+	const absent = "gent: saved outcome has no accepted typed value"
 	cases := []testCase{
 		{"answer", input{steps: genttest.Script{genttest.Answer{Text: "Done"}}},
-			expected{"Done", gent.ExecutionFinished, gent.TerminationSuccess, nil}},
+			expected{value: "Done", status: gent.ExecutionFinished, reason: gent.TerminationSuccess}},
 		{"refusal", input{steps: genttest.Script{genttest.Refusal{Code: "policy", Text: "Declined"}}},
-			expected{status: gent.ExecutionFinished, reason: gent.TerminationRefused}},
+			expected{status: gent.ExecutionFinished, reason: gent.TerminationRefused, textErr: absent}},
 		{"stop", input{steps: genttest.Script{genttest.Stop{}, genttest.Answer{Text: "Later"}}},
-			expected{status: gent.ExecutionPaused, reason: gent.TerminationStopped}},
+			expected{status: gent.ExecutionPaused, reason: gent.TerminationStopped, textErr: absent}},
 		{"limit", input{genttest.Script{genttest.CommonEvent{Name: "checked"},
 			genttest.Answer{Text: "Later"}},
 			[]gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations, MaxValue: 1}}},
-			expected{status: gent.ExecutionPaused, reason: gent.TerminationLimitExceeded}},
+			expected{status: gent.ExecutionPaused, reason: gent.TerminationLimitExceeded,
+				textErr: absent}},
 		{"unexpected error", input{steps: genttest.Script{genttest.Failure{Err: failure}}},
 			expected{err: failure}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			run := genttest.Record(t, genttest.Scenario{Steps: tc.in.steps, Limits: tc.in.limits})
+			codecs := gent.NewCodecRegistry()
+			start := time.Now()
+			run := genttest.Record(t, genttest.Scenario{
+				Steps: tc.in.steps, Limits: tc.in.limits, Codecs: codecs,
+			})
 			assert.Equal(t, tc.want.value, run.Value)
 			if tc.want.err != nil {
 				assert.ErrorIs(t, run.Err, tc.want.err)
 				assert.Nil(t, run.Result)
 				assert.NotNil(t, run.RunState(t))
+				assert.Nil(t, run.Outcome(t))
+				assert.Nil(t, run.StoredOutcome(t))
 				return
 			}
 			require.NoError(t, run.Err)
@@ -164,8 +185,88 @@ func TestScriptedOutcomes(t *testing.T) {
 				assert.Equal(t, &gent.ModelRefusal{Code: "policy",
 					Content: []gent.ContentPart{gent.TextPart("Declined")}}, run.Result.Refusal)
 			}
+			saved := run.RunView(t).Checkpoint.Outcome
+			require.NotNil(t, saved)
+			assert.False(t, saved.CompletedAt.Before(start))
+			document, err := codecs.Marshal(saved)
+			require.NoError(t, err)
+			stored := run.StoredOutcome(t)
+			require.Equal(t, &gent.StoredOutcome{
+				Document: document, Status: tc.want.status, TerminationReason: tc.want.reason,
+				CompletedAt: saved.CompletedAt,
+			}, stored)
+			rows := run.Rows()
+			last := rows[len(rows)-1].Batch(t, codecs)
+			prepared, err := codecs.PrepareSave(last, nil, 0)
+			require.NoError(t, err)
+			assert.Equal(t, prepared.Outcome, stored)
+			opened, err := codecs.OpenOutcome(stored.Document)
+			require.NoError(t, err)
+			outcome := run.Outcome(t)
+			require.Equal(t, opened, outcome)
+			assert.Equal(t, run.Result, outcome.Result)
+			text, err := outcome.Text()
+			assert.Equal(t, tc.want.value, text)
+			if tc.want.textErr != "" {
+				assert.Nil(t, saved.Value)
+				assert.EqualError(t, err, tc.want.textErr)
+			} else {
+				assert.NoError(t, err)
+			}
 		})
 	}
+}
+
+func TestRecordedOutcomeOwnsSharedText(t *testing.T) {
+	// The final batch can refer to text first saved at admission. A database reader has
+	// only the outcome document and a fresh registry.
+	text := strings.Repeat("Accepted reply. ", 1000)
+	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone))
+	run := genttest.Record(t, genttest.Scenario{
+		Task: gent.NewTask(gent.TextPart(text)), Codecs: codecs,
+		Steps: genttest.Script{genttest.Answer{Text: text}},
+	})
+	require.NoError(t, run.Err)
+	want, err := codecs.Marshal(run.RunView(t).Checkpoint.Outcome)
+	require.NoError(t, err)
+	first, second := run.StoredOutcome(t), run.StoredOutcome(t)
+	require.NotNil(t, first)
+	require.NotNil(t, second)
+	clear(first.Document)
+	assert.Equal(t, want, []byte(second.Document))
+	assert.Equal(t, second, run.StoredOutcome(t))
+	opened, err := gent.NewCodecRegistry().OpenOutcome(second.Document)
+	require.NoError(t, err)
+	got, err := opened.Text()
+	require.NoError(t, err)
+	assert.Equal(t, text, got)
+	outcome := run.Outcome(t)
+	require.NotNil(t, outcome)
+	assert.Equal(t, opened.Result, outcome.Result)
+	assert.NotSame(t, run.Result, outcome.Result)
+	assert.NotSame(t, outcome.Result, run.Outcome(t).Result)
+}
+
+func TestRecordedOutcomeWithoutFullArchiveDocument(t *testing.T) {
+	// The database stores batches and a separate outcome. Only the full view exceeds the limit.
+	const limit = 128 * 1024
+	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone),
+		gent.WithCodecLimits(gent.CodecLimits{MaxEncodedBytes: limit}))
+	steps := genttest.Script{}
+	for _, part := range []string{"first", "second", "third", "fourth"} {
+		steps = append(steps, genttest.CommonEvent{Name: part, Data: strings.Repeat(part, 8000)})
+	}
+	steps = append(steps, genttest.Answer{Text: "Accepted reply"})
+	run := genttest.Record(t, genttest.Scenario{Codecs: codecs, Steps: steps})
+	require.NoError(t, run.Err)
+	_, err := codecs.Marshal(run.RunView(t))
+	require.EqualError(t, err, fmt.Sprintf("gent: encoded value exceeds %d bytes", limit))
+	opened, err := codecs.OpenOutcome(run.StoredOutcome(t).Document)
+	require.NoError(t, err)
+	require.Equal(t, opened, run.Outcome(t))
+	reply, err := opened.Text()
+	require.NoError(t, err)
+	assert.Equal(t, "Accepted reply", reply)
 }
 
 func TestPagedInterruptedRunContinuesAfterRepair(t *testing.T) {

@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -20,39 +21,38 @@ func TestCatalogRegistrationErrors(t *testing.T) {
 		input    input
 		expected expected
 	}
-	const callbacks = `toolchain: tool "search" requires a validator and a binding function`
+	var missing gent.ToolHandler[*currentSearch, *searchConfig]
 	for _, test := range []testCase{
 		{"missing spec", input{func() error {
-			return RegisterTool(catalog, nil, validateSearch, bindSearch)
+			return RegisterTool(catalog, nil, searchPolicies)
 		}}, expected{"toolchain: a built tool specification is required"}},
-		{"missing validator", input{func() error {
-			return RegisterTool(catalog, searchSpec(), nil, bindSearch)
-		}}, expected{callbacks}},
-		{"missing binding", input{func() error {
-			return RegisterTool(catalog, searchSpec(), validateSearch, nil)
-		}}, expected{callbacks}},
+		{"missing handler", input{func() error {
+			return RegisterTool(catalog, searchSpec(), missing)
+		}}, expected{`toolchain: tool "search" requires a handler`}},
 		{"interface", input{func() error {
-			return RegisterTool(catalog, searchSpec(), func(ToolConfig) error { return nil },
-				func(ToolConfig) gent.ToolHandler[*currentSearch] { return nil })
+			return RegisterTool(catalog, searchSpec(), func(
+				context.Context, *currentSearch, gent.ToolConfig,
+			) (*gent.ToolExecutionResponse, error) {
+				return nil, context.Canceled
+			})
 		}}, expected{`toolchain: tool "search" requires a concrete configuration type`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			assert.EqualError(t, test.input.register(), test.expected.message)
 		})
 	}
-	require.NoError(t, RegisterTool(catalog, searchSpec(), validateSearch, bindSearch))
+	require.NoError(t, RegisterTool(catalog, searchSpec(), searchPolicies))
 	other := gent.DefineToolSpec[struct{}]("search").MustBuild()
-	err := RegisterTool(catalog, other, func(readConfig) error { return nil },
-		func(readConfig) gent.ToolHandler[struct{}] { return nil })
+	err := RegisterTool(catalog, other, readTool)
 	assert.EqualError(t, err, `toolchain: duplicate tool "search"`)
-	saved, err := catalog.Encode([]ToolConfig{&searchConfig{Areas: []string{"support"}}})
+	saved, err := catalog.Encode([]gent.ToolConfig{&searchConfig{Areas: []string{"support"}}})
 	require.NoError(t, err)
 	assert.Equal(t, []*SavedTool{{"search", json.RawMessage(`{"allowedAreas":["support"]}`)}}, saved)
 }
 
 func TestCatalogEncodeErrors(t *testing.T) {
 	catalog := policyCatalog(t)
-	type input struct{ config ToolConfig }
+	type input struct{ config gent.ToolConfig }
 	type expected struct {
 		message string
 		cause   error
@@ -75,7 +75,7 @@ func TestCatalogEncodeErrors(t *testing.T) {
 		{"scope", input{&searchConfig{}}, expected{prefix + "a search area is required", errNoArea}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			saved, err := catalog.Encode([]ToolConfig{readConfig{"read"}, test.input.config})
+			saved, err := catalog.Encode([]gent.ToolConfig{readConfig{"read"}, test.input.config})
 			assert.Nil(t, saved)
 			assert.EqualError(t, err, test.expected.message)
 			if test.expected.cause != nil {
@@ -86,19 +86,16 @@ func TestCatalogEncodeErrors(t *testing.T) {
 }
 
 func TestCatalogBuildErrors(t *testing.T) {
-	bound := 0
+	calls := 0
 	catalog := NewCatalog()
-	require.NoError(t, RegisterTool(catalog, searchSpec(), validateSearch,
-		func(config *searchConfig) gent.ToolHandler[*currentSearch] {
-			bound++
-			return bindSearch(config)
-		}))
+	require.NoError(t, RegisterTool(catalog, searchSpec(), func(
+		ctx context.Context, input *currentSearch, config *searchConfig,
+	) (*gent.ToolExecutionResponse, error) {
+		calls++
+		return searchPolicies(ctx, input, config)
+	}))
 	read := gent.DefineToolSpec[struct{}]("read").MustBuild()
-	require.NoError(t, RegisterTool(catalog, read, func(readConfig) error { return nil },
-		func(readConfig) gent.ToolHandler[struct{}] {
-			bound++
-			return nil
-		}))
+	require.NoError(t, RegisterTool(catalog, read, readTool))
 	first := &SavedTool{"search", json.RawMessage(`{"allowedAreas":["sales"]}`)}
 	type input struct{ saved *SavedTool }
 	type expected struct{ message string }
@@ -133,7 +130,7 @@ func TestCatalogBuildErrors(t *testing.T) {
 			chain, err := catalog.Build([]*SavedTool{first, test.input.saved})
 			assert.Nil(t, chain)
 			assert.EqualError(t, err, test.expected.message)
-			assert.Equal(t, 0, bound)
+			assert.Equal(t, 0, calls)
 		})
 	}
 	chain, err := catalog.Build([]*SavedTool{{"search", json.RawMessage(`{"allowedAreas":[]}`)}})
@@ -141,11 +138,11 @@ func TestCatalogBuildErrors(t *testing.T) {
 	assert.EqualError(t, err,
 		`toolchain: load tool "search" configuration: a search area is required`)
 	assert.ErrorIs(t, err, errNoArea)
-	assert.Equal(t, 0, bound)
-	chain, err = catalog.Build([]*SavedTool{{"read", json.RawMessage(`{"tool":"read"}`)}})
-	assert.Nil(t, chain)
-	assert.EqualError(t, err, `toolchain: tool "read" binding returned a nil handler`)
-	assert.Equal(t, 1, bound)
+	assert.Equal(t, 0, calls)
+	chain, err = catalog.Build([]*SavedTool{first})
+	require.NoError(t, err)
+	require.NotNil(t, chain)
+	assert.Equal(t, 0, calls)
 }
 
 type storageConfig struct {
@@ -158,16 +155,18 @@ type storageConfig struct {
 
 func (storageConfig) ToolId() string       { return "store" }
 func (c storageConfig) IsDeprecated() bool { return c.Deprecated }
+func (storageConfig) Validate() error      { return nil }
 
 func TestCatalogChecksStoredPermissions(t *testing.T) {
 	catalog := NewCatalog()
 	spec := gent.DefineToolSpec[*currentSearch]("store").MustBuild()
-	var bound []storageConfig
-	err := RegisterTool(catalog, spec, func(storageConfig) error { return nil },
-		func(config storageConfig) gent.ToolHandler[*currentSearch] {
-			bound = append(bound, config)
-			return bindSearch(&searchConfig{Areas: config.Orders})
-		})
+	var received []storageConfig
+	err := RegisterTool(catalog, spec, func(
+		ctx context.Context, input *currentSearch, config storageConfig,
+	) (*gent.ToolExecutionResponse, error) {
+		received = append(received, config)
+		return searchPolicies(ctx, input, &searchConfig{Areas: config.Orders})
+	})
 	require.NoError(t, err)
 	type input struct{ config storageConfig }
 	type expected struct{ message string }
@@ -186,7 +185,7 @@ func TestCatalogChecksStoredPermissions(t *testing.T) {
 		{"invalid name", input{storageConfig{Orders: []string{"\xff"}}}, expected{changed}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			saved, err := catalog.Encode([]ToolConfig{test.input.config})
+			saved, err := catalog.Encode([]gent.ToolConfig{test.input.config})
 			assert.Nil(t, saved)
 			assert.EqualError(t, err, test.expected.message)
 		})
@@ -196,22 +195,25 @@ func TestCatalogChecksStoredPermissions(t *testing.T) {
 	assert.Nil(t, chain)
 	assert.EqualError(t, err,
 		`toolchain: load tool "store" configuration: json: unknown field "scope"`)
-	assert.Empty(t, bound)
+	assert.Empty(t, received)
 
 	settings := storageConfig{
 		Orders:  []string{"ABC"},
 		Limits:  []map[string]int{{"west": 9007199254740993, "West": 1}},
 		Readers: []*readConfig{{"read"}},
 	}
-	saved, err := catalog.Encode([]ToolConfig{settings})
+	saved, err := catalog.Encode([]gent.ToolConfig{settings})
 	require.NoError(t, err)
 	for range 2 {
-		_, err = catalog.Build(saved)
+		chain, err = catalog.Build(saved)
 		require.NoError(t, err)
+		record, _ := runNativeTestCall(t, chain, &gent.Config{},
+			nativeCall("store", `{"query":"policy"}`))
+		assert.Equal(t, "ABC/policy", recordText(record))
 	}
-	assert.Equal(t, []storageConfig{settings, settings}, bound)
-	bound[0].Orders[0] = "changed"
-	bound[0].Limits[0]["west"] = 0
-	bound[0].Readers[0].Tool = "other"
-	assert.Equal(t, settings, bound[1])
+	require.Equal(t, []storageConfig{settings, settings}, received)
+	received[0].Orders[0] = "changed"
+	received[0].Limits[0]["west"] = 0
+	received[0].Readers[0].Tool = "other"
+	assert.Equal(t, settings, received[1])
 }

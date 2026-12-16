@@ -24,11 +24,27 @@ unchanged. Correct the name and register the same type again before use.
 This rule keeps application names separate from saved type syntax. Without it, a registration could
 change a saved value's type or prevent restoration of an unrelated built-in container.
 
+## Read ReAct checkpoints
+
+Use `react.Codecs()` to register the saved model response and tool progress for an unfinished
+ReAct iteration. [Inspect a run](/start/inspect-run/#register-react-checkpoints) shows how to
+combine it with a tool catalog. The same provider works for text and structured output.
+
+Gent already knows how to read the `string` and `json.RawMessage` values from dynamic output.
+For a custom result, register its original codec or declared type separately. For example,
+if the writer inferred the name of `Decision`, call
+`codecs.RegisterValueType(reflect.TypeFor[Decision]())` and check the error.
+
+A worker that already has a ReAct loop can pass the loop to `NewConfiguredCodecRegistry`.
+It registers the declared output type and the same ReAct checkpoints. To resume a run,
+the worker still needs a compatible loop and recovery handlers for unfinished tools.
+
 ## Keep tool inputs readable after a move
 
 Register the inputs that can occur in saved runs at startup. Include tools you no longer offer.
 An archive reader needs the definitions but does not need a service client or a call handler.
-This example uses the [order lookup input](/agent/tools/#use-a-service-method) and a ReAct loop.
+This example pairs the [order lookup input](/agent/tools/#use-a-service-method) with ReAct's
+checkpoint provider.
 
 {{example:tool-codecs}}
 
