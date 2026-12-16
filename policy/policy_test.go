@@ -491,3 +491,38 @@ func TestGetPolicyTool_WithName(t *testing.T) {
 	assert.Equal(t, "get_airline_policy", tool.Name())
 	assert.Equal(t, "Get airline policy by ID", tool.Description())
 }
+
+func TestPolicyChunkAdapterFingerprint(t *testing.T) {
+	type input struct {
+		policy Policy
+	}
+	type expected struct {
+		reusable bool
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	doc := Policy{Id: "rent", FullContent: "terms", SyntheticQueries: []string{"price", "fee"}}
+	tests := []testCase{
+		{"display and keyword edits", input{Policy{Id: "rent", FullContent: "terms",
+			Description: "new", Keywords: []string{"rent"}, SyntheticQueries: []string{"price", "fee"}}},
+			expected{true}},
+		{"field boundary", input{Policy{Id: "ren", FullContent: "tterms",
+			SyntheticQueries: doc.SyntheticQueries}}, expected{}},
+		{"new content", input{Policy{Id: "rent", FullContent: "updated",
+			SyntheticQueries: doc.SyntheticQueries}}, expected{}},
+		{"query order", input{Policy{Id: "rent", FullContent: "terms",
+			SyntheticQueries: []string{"fee", "price"}}}, expected{}},
+		{"query boundary", input{Policy{Id: "rent", FullContent: "terms",
+			SyntheticQueries: []string{"pricef", "ee"}}}, expected{}},
+	}
+	adapter := &PolicyChunkAdapter{}
+	start := adapter.Fingerprint(&doc)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected.reusable, start == adapter.Fingerprint(&tc.input.policy))
+		})
+	}
+}

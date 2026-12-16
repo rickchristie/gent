@@ -39,6 +39,7 @@
 package policy
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"strings"
 
@@ -139,6 +140,17 @@ func (a *PolicyBleveAdapter) Query(queryText string) (query.Query, error) {
 //  2. Synthetic queries: creates an additional chunk from SyntheticQueries joined by newline,
 //     enabling semantic search to match intent-phrased queries
 type PolicyChunkAdapter struct{}
+
+// Fingerprint covers the fields used by Chunks. Lengths keep adjacent fields and
+// synthetic queries distinct even when the content includes separators.
+func (a *PolicyChunkAdapter) Fingerprint(p *Policy) [sha256.Size]byte {
+	h := sha256.New()
+	fmt.Fprintf(h, "%d:%s%d:%s", len(p.Id), p.Id, len(p.FullContent), p.FullContent)
+	for _, query := range p.SyntheticQueries {
+		fmt.Fprintf(h, "%d:%s", len(query), query)
+	}
+	return [sha256.Size]byte(h.Sum(nil))
+}
 
 func (a *PolicyChunkAdapter) Chunks(
 	p *Policy, tc search.TokenCounter, maxTokens int,

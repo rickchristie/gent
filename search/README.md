@@ -92,6 +92,17 @@ to detect an oversized catalog, including through `FusedIndex.Swap`. Read `index
 for the number of chunks in the published vector index. See the
 [policy catalog example](../docs/content/search/documents.md#limit-chunks-before-embedding).
 
+### Reuse document embeddings
+
+Open one `FlatIndexCache` for the catalog. Pass `search.WithPersistentCache(cache)` to each
+new vector index and call `Swap` with all current documents. The cache works with
+`FusedIndex.Swap`. Only the vector index uses the file. The keyword index still rebuilds.
+
+A `DocumentFingerprinter` can skip chunking unchanged documents. Otherwise Gent prepares
+the chunks again. Both paths reuse vectors for equal embedding inputs under a compatible
+model. Inspect `index.IndexingStats()` for computation counts and cache errors.
+See [cache setup](../docs/content/search/documents.md#reuse-embeddings-across-restarts).
+
 ### Build context around a search match
 
 Use `SearchResult.SnippetLocation.Start` as a UTF-8 byte offset into the same document

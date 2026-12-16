@@ -4,6 +4,7 @@ package search
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
@@ -47,6 +48,7 @@ type onnxEmbedder struct {
 	mu             sync.RWMutex
 	closed         bool
 	closeErr       error
+	identity       cacheDigest
 }
 
 // ortInitOnce ensures ONNX Runtime environment is initialized exactly once.
@@ -127,6 +129,13 @@ func NewOnnxEmbedder(cfg common.ModelConfig, opts OnnxOptions) (Embedder, error)
 		maxConcurrency: opts.MaxConcurrency,
 		numThreads:     opts.NumThreads,
 	}
+	// Hash the exact inputs once, while the bytes are still available. A path can
+	// point to a different model by the time a later index is built.
+	e.identity = sha256.Sum256(fmt.Appendf(nil,
+		"onnx-document-v1 %x %x %q %q %q %q %d %q %q %t",
+		sha256.Sum256(modelData), sha256.Sum256(tokenizerData), cfg.Model.Name,
+		cfg.Model.HuggingFace, e.passagePrefix, e.pooling, e.modelDim,
+		e.inputNames, e.outputName, e.postProcess != nil))
 
 	// The CPU provider supports concurrent Run calls on one session. Each call owns its tensors
 	// and run options, so sharing the graph avoids extra model copies and native thread pools.
@@ -184,6 +193,11 @@ func (e *onnxEmbedder) EmbedTextBatch(
 
 func (e *onnxEmbedder) Dimensions() int { return e.hiddenDim }
 func (e *onnxEmbedder) MaxTokens() int  { return e.maxSeqLen }
+
+// A function pointer cannot identify captured settings across restarts.
+func (e *onnxEmbedder) cacheIdentity() (cacheDigest, bool) {
+	return e.identity, e.postProcess != nil
+}
 
 // TokenCount returns the number of tokens the text produces when tokenized. This only runs
 // the tokenizer (~12μs), not ONNX inference (~15-200ms).

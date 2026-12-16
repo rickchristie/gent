@@ -2,6 +2,7 @@ package examples
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"math"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/rickchristie/gent/policy"
 	"github.com/rickchristie/gent/search"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Constant vectors make the index behavior independent of remote models and model downloads.
@@ -40,6 +42,73 @@ func (fixtureEmbedder) MaxTokens() int             { return 128 }
 func (fixtureEmbedder) Dimensions() int            { return 2 }
 func (fixtureEmbedder) TokenCount(text string) int { return len(strings.Fields(text)) }
 func (fixtureEmbedder) Close() error               { return nil }
+
+func TestCachedPolicyCatalog(t *testing.T) {
+	type input struct {
+		content string
+	}
+	type expected struct {
+		stats   search.IndexingStats
+		snippet string
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	first := search.IndexingStats{
+		TotalDocuments: 1, ProcessedDocuments: 1, TotalChunks: 2, ComputedEmbeddings: 2,
+	}
+	restart := search.IndexingStats{
+		TotalDocuments: 1, ReusedDocuments: 1, TotalChunks: 2, ReusedEmbeddings: 2,
+	}
+	edit := search.IndexingStats{
+		TotalDocuments: 1, ProcessedDocuments: 1, TotalChunks: 2,
+		ComputedEmbeddings: 1, ReusedEmbeddings: 1,
+	}
+	original := `# tour
+
+Open from noon.`
+	updated := `# tour
+
+Open from ten.`
+	tests := []testCase{
+		{"first build", input{"Open from noon."}, expected{first, original}},
+		{"restart", input{"Open from noon."}, expected{restart, original}},
+		{"same query and new snippet", input{"Open from ten."}, expected{edit, updated}},
+	}
+	path := t.TempDir()
+	for _, tc := range tests {
+		t.Log(tc.name)
+		cache, err := openPolicyCache(path, "constant-v1")
+		require.NoError(t, err)
+		keyword, err := search.NewBleveIndex(&policy.PolicyBleveAdapter{})
+		require.NoError(t, err)
+		docs := map[string]*policy.Policy{
+			"tour": {Id: "tour", FullContent: tc.input.content,
+				SyntheticQueries: []string{"Can I visit?"}},
+		}
+		index, stats, err := cachedPolicyCatalog(t.Context(), keyword, fixtureEmbedder{}, cache, docs)
+		require.NoError(t, err)
+		assert.Equal(t, tc.expected.stats, stats)
+		require.NoError(t, cache.Close())
+		got, err := index.Search(t.Context(), "appointment", 1)
+		require.NoError(t, err)
+		assert.Equal(t, []search.SearchResult{{
+			Id: "tour", Score: 0.6, Snippet: tc.expected.snippet,
+			SnippetLocation: &search.SnippetLocation{Start: 0},
+			Metadata: map[string]any{
+				"vector_raw": 1.0, "vector_normalized": 1.0, "vector_weighted": 0.6,
+			},
+		}}, got)
+		require.NoError(t, keyword.Close())
+	}
+}
+
+func TestArticleFingerprint(t *testing.T) {
+	doc := Article{Body: "Refunds are available."}
+	assert.Equal(t, sha256.Sum256([]byte(doc.Body)), ArticleChunks{}.Fingerprint(doc))
+}
 
 func TestPolicyCatalogChunkLimit(t *testing.T) {
 	type input struct {

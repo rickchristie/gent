@@ -2,6 +2,7 @@ package examples
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -61,6 +62,13 @@ func (ArticleChunks) Chunks(
 
 // docs:end search-adapter
 
+// docs:start search-fingerprint
+func (ArticleChunks) Fingerprint(article Article) [32]byte {
+	return sha256.Sum256([]byte(article.Body))
+}
+
+// docs:end search-fingerprint
+
 func articleSearch(ctx context.Context, embedder search.Embedder) ([]search.SearchResult, error) {
 	// docs:start search-article
 	index := search.NewFlatIndex(ArticleChunks{}, embedder)
@@ -108,6 +116,34 @@ func buildPolicyCatalog(
 	}
 	return index, vector.ChunkCount(), nil
 	// docs:end search-chunk-limit
+}
+
+func openPolicyCache(path, embeddingVersion string) (*search.FlatIndexCache, error) {
+	// docs:start search-cache-open
+	return search.OpenFlatIndexCache(search.FlatIndexCacheConfig{
+		Path:             path,
+		ChunkingVersion:  "policy-v1",
+		EmbeddingVersion: embeddingVersion,
+	})
+	// docs:end search-cache-open
+}
+
+func cachedPolicyCatalog(
+	ctx context.Context, keyword search.SearchIndex[*policy.Policy], embedder search.Embedder,
+	cache *search.FlatIndexCache, policies map[string]*policy.Policy,
+) (*search.FusedIndex[*policy.Policy], search.IndexingStats, error) {
+	// docs:start search-cache-swap
+	vector := search.NewFlatIndex(
+		&policy.PolicyChunkAdapter{}, embedder,
+		search.WithPersistentCache(cache),
+		search.WithMaxChunks(25000),
+	)
+	index := fusedSearch(keyword, vector)
+	if err := index.Swap(ctx, policies); err != nil {
+		return nil, search.IndexingStats{}, err
+	}
+	return index, vector.IndexingStats(), nil
+	// docs:end search-cache-swap
 }
 
 func policyTools(ctx context.Context, embedder search.Embedder) (gent.ToolChain, error) {
