@@ -2,9 +2,10 @@ package policy
 
 import (
 	"context"
-	"github.com/rickchristie/gent"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/search"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -105,6 +106,39 @@ func TestPolicyChunkAdapter_NoSyntheticQueries(t *testing.T) {
 	chunks, err := adapter.Chunks(p, &mockTokenCounter{}, 512)
 	require.NoError(t, err)
 	assert.Len(t, chunks, 1, "no synthetic queries → only content chunk")
+}
+
+func TestPolicyEmbeddingCapacity(t *testing.T) {
+	tc := search.TokenCounterFunc(utf8.RuneCountInString)
+	p := &Policy{
+		Id: "x", FullContent: "一二三四五六七八九", SyntheticQueries: []string{"abcdef"},
+	}
+	adapter := &PolicyChunkAdapter{}
+	chunks, err := adapter.Chunks(p, tc, 8)
+	require.NoError(t, err)
+	query := func(text string) search.Chunk {
+		return search.Chunk{
+			Text: text, Snippet: "# x",
+			Metadata: map[string]string{"h1": "x", "type": "synthetic_queries"},
+		}
+	}
+	heading, start, tail := 0, 5, 29
+	assert.Equal(t, []search.Chunk{
+		{Text: "# x", SnippetOffset: &heading},
+		{Text: "一二三四五六七八", SnippetOffset: &start},
+		{Text: "九", SnippetOffset: &tail},
+		query(`# x
+
+abc`),
+		query(`# x
+
+def`),
+	}, chunks)
+	chunks, err = adapter.Chunks(p, tc, 5)
+	assert.Nil(t, chunks)
+	assert.ErrorIs(t, err, search.ErrInputTooLong)
+	assert.EqualError(t, err, "search: embedding input exceeds model capacity: "+
+		"cannot fit source at byte 0 with required context in 5 tokens")
 }
 
 // ============================================================================

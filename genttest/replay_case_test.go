@@ -1,6 +1,7 @@
 package genttest_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/rickchristie/gent"
@@ -8,6 +9,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// Capture the fatal diagnostic without stopping the test that checks a rejected fixture.
+type rejectedFixture struct{ testing.TB }
+
+func (rejectedFixture) Fatalf(format string, args ...any) {
+	panic(fmt.Sprintf(format, args...))
+}
 
 func TestReplayCasesPreserveTargets(t *testing.T) {
 	type expected struct {
@@ -94,6 +102,21 @@ func TestReplayCasesPreserveTargets(t *testing.T) {
 			check(result, err, tc.want.view, c.WantView)
 			result, err = state.ApplyStoredBatch(c.Row.Document, &c.Row.Receipt, c.Reader)
 			check(result, err, tc.want.state, c.WantState)
+			// A stored prefix must reject the same row before exposing its cursor or outcome.
+			rows := append(c.Prefix.Rows(), c.Row)
+			want := fmt.Sprintf("genttest: replay run %q row %d batch %q: ",
+				c.RunId, len(rows), c.Row.Receipt.BatchId)
+			if tc.want.operation {
+				want += err.Error()
+			} else {
+				want += string(tc.want.state)
+				if result.Detail != "" {
+					want += ": " + result.Detail
+				}
+			}
+			assert.PanicsWithValue(t, want, func() {
+				genttest.FromStoredBatches(rejectedFixture{t}, c.Reader, c.RunId, rows)
+			})
 			afterView, err := wire.Marshal(view)
 			require.NoError(t, err)
 			assert.Equal(t, beforeView, afterView)

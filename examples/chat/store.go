@@ -148,7 +148,7 @@ func (writer *memoryRecorder) commit(ctx context.Context, batch *gent.SaveBatch,
 	return nil
 }
 
-// A file preview needs the run's access check. It does not need the list of saved batches.
+// The state and action routes can check the run ID without loading its batches.
 func (store *memoryStore) hasRun(runId string) bool {
 	store.mu.Lock()
 	defer store.mu.Unlock()

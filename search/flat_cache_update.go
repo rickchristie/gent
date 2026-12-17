@@ -25,8 +25,16 @@ type embeddingBatch struct {
 func (b *flatSwap[Doc]) prepareCached(ctx context.Context, docs map[string]Doc) error {
 	f, u := b.index, b.update
 	fingerprinter, canSkip := f.adapter.(DocumentFingerprinter[Doc])
-	u.next.chunking = sha256.Sum256(fmt.Appendf(nil, "%t %q", canSkip,
-		f.cache.config.ChunkingVersion))
+	// Changes to the target or display mode require new chunk records. Identical
+	// embedding inputs can still reuse their vectors.
+	settings := fmt.Appendf(nil, "%t %q", canSkip, f.cache.config.ChunkingVersion)
+	if counter, ok := f.embedder.(PassageCounter); ok {
+		settings = fmt.Appendf(settings, " target=%d", counter.OptimalChunkTokens())
+	}
+	if !f.snippetText {
+		settings = append(settings, " locations-only"...)
+	}
+	u.next.chunking = sha256.Sum256(settings)
 	compatible := u.previous != nil && u.next.model == u.previous.model
 	if u.previous != nil {
 		for id := range u.previous.documents {
@@ -66,7 +74,7 @@ func (b *flatSwap[Doc]) prepareCached(ctx context.Context, docs map[string]Doc) 
 		if err := b.countChunks(len(chunks)); err != nil {
 			return err
 		}
-		if err := u.prepareDocument(ctx, id, fingerprint, chunks, compatible); err != nil {
+		if err := b.prepareDocument(ctx, id, fingerprint, chunks, compatible); err != nil {
 			return err
 		}
 		// Without fingerprints the adapter must run. Identical output can still
@@ -101,16 +109,17 @@ func (b *flatSwap[Doc]) countChunks(n int) error {
 	return nil
 }
 
-func (u *cacheUpdate) prepareDocument(
+func (b *flatSwap[Doc]) prepareDocument(
 	ctx context.Context, id string, fingerprint cacheDigest, chunks []Chunk, compatible bool,
 ) error {
+	u := b.update
 	doc := &cachedDocument{fingerprint: fingerprint, chunks: make([]cachedChunk, len(chunks))}
 	batch := embeddingBatch{docID: id}
 	for i, chunk := range chunks {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		snippet, err := chunkSnippet(id, i, chunk)
+		snippet, err := b.index.chunkSnippet(id, i, chunk)
 		if err != nil {
 			return err
 		}

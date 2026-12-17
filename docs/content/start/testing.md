@@ -24,9 +24,6 @@ Use `run.Through(t, cursor)` for a stored event number at the end of a batch. On
 An unfinished prefix also represents a worker that exited after its last save. Store just its rows
 or add the snapshot to test either recovery path.
 
-Read `AcceptedTaskJSON(t)` for the task with attachment references. Open one file with
-`run.Files.Open(ctx, ref)`. Inspecting a prefix does not open a file.
-
 Use `HistoryMessage` for a selected history entry and `CommonEvent` for application data.
 A `ToolCall` can return content or a handled tool error. Set `Answer.Usage` to test token or
 cost totals. Use `Refusal` for a provider refusal, `Stop` for a recoverable pause, and
@@ -37,6 +34,40 @@ For streaming catch-up, insert `run.Prefix(32).Rows()` and publish
 `run.Suffix(31).AcceptedEvents(t)`. This redelivers the last stored batch. The client can check
 duplicates by run ID and event sequence number. For provisional Live events, use a real subscriber
 in your application configuration.
+
+## Check batches saved by your worker
+
+Read the run ID, accepted head and ordered batches from the same database transaction.
+Pass a `[]gent.StoredBatch` from the [SQL reader](/start/inspect-run/#read-a-page-from-sql)
+or your own reader. Use the indexed receipt columns. Building the receipt from the document
+would hide an incorrect database index.
+
+{{example:genttest-stored-batches}}
+
+`FromStoredBatches` checks every row in order from the first save. A gap, duplicate, wrong run,
+bad receipt or unreadable document fails the test. An empty slice gives a prefix at event zero.
+A missing tail can still form a valid prefix, so compare `Cursor()` with the stored head.
+
+The prefix keeps its own copy of the rows. You can use the same helpers as on a recording,
+including `RunStateSnapshotJSON(t)`, `Attachments(t)` and `RunViewDisplayJSON(t)`.
+For a conversation with several turns, `AcceptedTaskJSON(t)` and `Outcome(t)` refer to the
+current turn. An unfinished turn with no accepted pause has no outcome.
+
+## Find an accepted attachment
+
+Use `Attachments(t)` to get the file references for a download test. This example selects
+the PDF from the first accepted batch. A file returned by a later tool call is absent here.
+
+{{example:genttest-attachments}}
+
+Use `run.Attachments(t)` for the whole recording or `run.Through(t, cursor).Attachments(t)`
+for an event cursor. A prefix with no files returns `nil`. Each call returns fresh references
+and opens no files. The helper keeps the first reference for each file ID as it checks
+instructions, history, activity and outcomes in that order.
+
+Read `AcceptedTaskJSON(t)` for the task with its original part order and repeated references.
+Open one file with `run.Files.Open(ctx, ref)`. To test access to a saved file, see
+[Preview one saved file](/start/attachment-store/#preview-one-saved-file).
 
 ## Read an accepted outcome
 
@@ -61,6 +92,24 @@ damaged data, change only the document you insert. The recording stays intact.
 Both helpers also work on `run.Prefix(n)` and `run.Through(t, cursor)`. They return `nil`
 if that prefix has no accepted pause or completion. This includes an empty database and a
 worker failure before the outcome was saved.
+
+## Test an unusable answer
+
+Pass `genttest.OutcomeCase(t, fault)` to the code that reads a reply. Each case reports
+a successful turn and keeps its display text. Check that your application handles a failure
+from `Text()` instead of using the display text as the answer.
+
+{{example:genttest-outcome-case}}
+
+- `genttest.MissingAnswer` omits the typed value. `Text()` returns an error.
+- `genttest.UnknownAnswerCodec` lets the reader open the result. The reader lacks the codec
+  that `Text()` needs to decode the answer.
+- `genttest.WrongAnswerType` saves the integer `99`. `Text()` returns a type error.
+- `genttest.BlankAnswer` gives you two spaces from `Text()` with no error. Use it to test
+  your application's blank reply rule.
+
+`MissingAnswer` simulates an incomplete result in memory. `OpenOutcome` rejects a stored
+success without a typed value. Use `genttest.Record` for a real pause or refusal.
 
 ## Test one tool
 

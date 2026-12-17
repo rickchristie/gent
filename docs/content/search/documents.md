@@ -13,8 +13,8 @@ Use an existing embedder whose owner controls its lifetime:
 
 {{example:search-vector}}
 
-The chunk adapter splits documents within the embedder's token allowance. Search results retain
-source snippets. Vectors are not a replacement for original readable document content.
+The chunk adapter splits documents within the embedder's token allowance. By default, results
+include snippet text. Keep the original documents if you need to read the full content.
 
 ## Adapt your document type
 
@@ -22,6 +22,20 @@ Implement ChunkAdapter for your own documents. This adapter uses the model's tok
 splits Markdown or plain text:
 
 {{example:search-adapter}}
+
+Pass the counter itself so Gent can count the model prefix and special tokens. To add
+metadata, use `chunker.ChunkForEmbedding(article.Body, "Topic: returns\n", counter)`.
+Gent includes that exact prefix in each embedding. Byte offsets and snippets refer to the
+article body. If the topic varies by document, include it in your fingerprint.
+
+Gent splits at headings, paragraphs, lines, sentences and words. The preferred size comes
+from the model. Set `ChunkSize` to change it. For example, multilingual E5 small targets
+384 tokens. A single 420-token passage with no breaks fits its 512-token capacity.
+A longer passage that exceeds capacity splits at UTF-8 boundaries. Gent only adds overlap
+where it fits. If the required prefix and headings leave no room for a source character,
+Gent returns `search.ErrInputTooLong` with the source byte position.
+
+Use `Chunk` for general text splitting. It has no model capacity check.
 
 Give the adapter and an existing embedder to FlatIndex:
 
@@ -31,8 +45,9 @@ When `result.SnippetLocation` is present, use `location.Start` as a UTF-8 byte o
 For a Bleve hit, it points to a matched term in the field and array element identified by
 `location.Field` and `location.ArrayPositions`. For example, field `"tags"` and path
 `[]int{1, 0}` select `tags[1][0]`. Bleve selects the display highlight separately.
-For a vector match, the offset points to the chunk snippet in the adapter's canonical text.
-Choose the context on each side of that offset. When the location is absent, show the snippet.
+For a vector match, the offset points to the passage in the adapter's canonical text.
+Choose the context on each side of that offset. When the location is absent, you can show
+the snippet if the index supplies one.
 The application owns the shared embedder. Close it after all indexes and queries finish.
 
 ## Combine results
@@ -50,6 +65,28 @@ the `topK` limit. If `policy-10` and `policy-2` tie for the last place, `policy-
 `FlatIndex` uses the same order when it selects candidates for fusion.
 
 The search API also provides knee truncation and source-specific confidence settings.
+
+## Build snippets from current content
+
+If your service reads the latest Markdown after a search, turn off snippet text on both
+indexes. This example uses the same `fusedSearch` helper and the caller's embedder.
+
+{{example:search-locations}}
+
+Each hit has an empty `Snippet`. Scores, order and `SnippetLocation` stay the same. If you
+disable text on only one index, the winning source still supplies both fields. A match from
+that index has no text even if the other index has a snippet.
+
+- Bleve skips highlighting and the document ID fallback. Keep term vectors for locations.
+  Your adapter's mapping still controls which fields Bleve stores.
+- FlatIndex embeds `Chunk.Text` as usual. It keeps neither `Chunk.Snippet` nor the fallback
+  text with the vector. Your adapter can omit `Snippet` and set `SnippetOffset` to the byte
+  position in the original body. For a synthetic query with no source position, use `nil`.
+
+Check the source before slicing. For example, `PolicyChunkAdapter` adds an ID heading to
+the indexed Markdown, so its offsets include that heading. A keyword match can also point to
+a title or tag. If the source changed or the position is missing, use a safe excerpt from the
+current body. Check byte bounds and UTF-8 boundaries.
 
 ## Supply another index
 
@@ -90,13 +127,17 @@ leave sources at different versions. Build a new pair and publish it only after 
 ## Reuse embeddings across restarts
 
 Keep supplying the full catalog to `Swap`. To skip repeated work, open one cache at service
-startup. Use a private local directory for each catalog. The cache includes readable snippets.
+startup. Use a private local directory for each catalog. The cache has readable snippets by default.
 Give only one process access to the directory at a time.
 
 {{example:search-cache-open}}
 
 For a Gent ONNX model with no `PostProcess`, pass an empty `embeddingVersion`. Gent checks
 the loaded model and tokenizer bytes, document processing settings, token limit and dimension.
+The first `Swap` after upgrading from v0.20.0 rebuilds the vector cache automatically.
+Earlier vectors can represent only the beginning of the text in their cache key. Allow time
+for this initial rebuild. No manual cache deletion is necessary.
+
 For a custom embedder, set a stable version that identifies all of these inputs. For an ONNX
 model with a `PostProcess` function, include its implementation and settings in that version.
 A missing required version disables reuse and sets `CacheError`.
@@ -122,10 +163,15 @@ For the earlier `ArticleChunks` adapter, only the body affects its output.
 
 Include all derived fields that affect your chunks, such as category names and access scopes.
 Use field lengths or another unambiguous encoding when you hash several fields. Change
-`ChunkingVersion` after a change to your splitter, its settings or the fingerprint rules.
+`ChunkingVersion` after a change to your splitter, metadata prefix, target override, overlap
+or fingerprint rules. Gent detects changes to the built-in model's preferred size itself.
 Gent then prepares the documents again and reuses vectors for identical embedding inputs.
 Without a fingerprint, Gent calls the adapter on every swap and can still reuse those vectors.
 Changing fusion weights alone has no effect on the vector cache.
+
+Changing `WithFlatSnippetText` refreshes chunk records on the next `Swap` and reuses matching
+vectors. With text disabled, the new cache file omits snippet text. Check `CacheError` before
+assuming that a previous file with text has been replaced.
 
 ### Monitor the cache
 

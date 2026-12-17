@@ -41,9 +41,8 @@ type ModelInfo struct {
 	// Languages describes the model's language support (e.g., "100+ languages" or "English").
 	Languages string
 
-	// MaxTokenChunks is the model's absolute maximum input length in tokens. Inputs longer
-	// than this are truncated during embedding, losing information silently. This is a physical
-	// property of the model architecture and cannot be changed.
+	// MaxTokenChunks is the model's absolute input capacity, including prefixes and special
+	// tokens. Gent rejects longer inputs so a successful index cannot omit a passage's end.
 	//
 	// For most BERT-based models this is 512. For MiniLM it's 256. For nomic it's 8192.
 	// ChunkAdapters use this as the hard ceiling — no chunk should exceed this.

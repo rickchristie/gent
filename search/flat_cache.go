@@ -20,7 +20,8 @@ type DocumentFingerprinter[Doc any] interface {
 }
 
 // FlatIndexCacheConfig identifies a single catalog. Use a separate directory for each
-// catalog. The file contains readable snippets and vectors. Protect it like the source.
+// catalog. The file contains vectors and, by default, readable snippets. Protect it like
+// the source even when [WithFlatSnippetText] disables text.
 type FlatIndexCacheConfig struct {
 	// Path is a private local directory. Gent creates it if necessary.
 	Path string
@@ -153,8 +154,10 @@ func (c *FlatIndexCache) modelKey(embedder Embedder) (cacheDigest, error) {
 		return cacheDigest{}, errors.New(
 			"search: cache EmbeddingVersion required for custom embedder or PostProcess")
 	}
-	return sha256.Sum256(fmt.Appendf(nil, "%x %q %d %d", identity, c.config.EmbeddingVersion,
-		embedder.Dimensions(), embedder.MaxTokens())), nil
+	// Older entries can pair the hash of a complete input with a vector for its prefix.
+	// Invalidate vectors too, even for applications that wrap the ONNX embedder.
+	return sha256.Sum256(fmt.Appendf(nil, "full-input-v1 %x %q %d %d", identity,
+		c.config.EmbeddingVersion, embedder.Dimensions(), embedder.MaxTokens())), nil
 }
 
 func (c *FlatIndexCache) begin(ctx context.Context, embedder Embedder) (*cacheUpdate, error) {

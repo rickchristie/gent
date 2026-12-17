@@ -52,12 +52,8 @@ type ArticleChunks struct{}
 func (ArticleChunks) Chunks(
 	article Article, counter search.TokenCounter, maxTokens int,
 ) ([]search.Chunk, error) {
-	chunker := search.MarkdownChunker{
-		// Use the selected model's tokenizer and stay within its input allowance.
-		ChunkSize:  min(384, maxTokens),
-		TokenCount: counter.TokenCount,
-	}
-	return chunker.Chunk(article.Body), nil
+	chunker := search.MarkdownChunker{MaxTokens: maxTokens}
+	return chunker.ChunkForEmbedding(article.Body, "", counter)
 }
 
 // docs:end search-adapter
@@ -95,6 +91,28 @@ func fusedSearch(
 	)
 	// docs:end search-fused
 	return index
+}
+
+func policyLocations(
+	ctx context.Context, embedder search.Embedder, policies map[string]*policy.Policy, query string,
+) (hits []search.SearchResult, err error) {
+	// docs:start search-locations
+	keyword, err := search.NewBleveIndex(
+		&policy.PolicyBleveAdapter{}, search.WithBleveSnippetText(false),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, keyword.Close()) }()
+	vector := search.NewFlatIndex(
+		&policy.PolicyChunkAdapter{}, embedder, search.WithFlatSnippetText(false),
+	)
+	index := fusedSearch(keyword, vector)
+	// docs:end search-locations
+	if err := index.Swap(ctx, policies); err != nil {
+		return nil, err
+	}
+	return index.Search(ctx, query, 3)
 }
 
 var errInvalidCatalog = errors.New("invalid catalog")

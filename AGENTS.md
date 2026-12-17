@@ -120,6 +120,9 @@
   A compact RunStateSnapshot plus its tail restores execution but cannot replace the earlier archive
   for full troubleshooting. Unsaved live output and unexposed provider reasoning are outside this
   guarantee. Treat archive reconstruction as an implementation and test invariant.
+- **Embedding input.** Never silently truncate a query or passage. Count the complete model
+  input, including prefixes and special tokens. Split passages without losing source text or
+  positions. Reject oversized inputs before inference. Never reuse a possibly truncated vector.
 - **RunView display.** Use `CodecRegistry.MarshalRunViewDisplay(view)` to write explorer JSON
   directly from a recovered RunView. The display has its own `displayVersion`, starting at 1.
   Share repeated bodies across the task, history, and effective requests. Preserve each

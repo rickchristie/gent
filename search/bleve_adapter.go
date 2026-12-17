@@ -18,8 +18,8 @@ import (
 //
 // # Snippet Generation
 //
-// BleveIndex returns a display highlight and a separate source location for one matched term.
-// The document ID is used when no highlighted fragment is available.
+// By default, BleveIndex returns a highlight or the document ID. [WithBleveSnippetText]
+// controls this text. Keep term vectors for fields that need a source location.
 //
 // # Example for tools
 //

@@ -83,6 +83,25 @@ func newEmbedder() (search.Embedder, error) {
 The `gent model download <model-name>` command prints the exact `common.FindConfig` and
 `search.OnnxOptions` snippet for the downloaded model.
 
+### Keep the entire passage
+
+In a chunk adapter, pass the supplied counter directly to the chunker. This lets Gent count
+the model's passage prefix and special tokens together with the metadata and source text.
+
+```go
+chunker := search.MarkdownChunker{MaxTokens: maxTokens}
+return chunker.ChunkForEmbedding(markdown, "Policy: refunds\n", counter)
+```
+
+`ChunkSize` overrides the preferred size. An unbroken passage can exceed this target.
+The model capacity is a hard limit. The chunker splits longer passages on UTF-8 boundaries.
+If required context leaves no room, shorten the metadata or heading. Use `Chunk` for general
+text splitting without a model capacity check.
+
+The ONNX embedder rejects oversized passages and queries. Check
+`errors.Is(err, search.ErrInputTooLong)`. Batch errors identify the zero-based input index.
+An unsuccessful `FlatIndex.Add` or `Swap` leaves the published vectors intact.
+
 ### Limit catalog size before embedding
 
 Pass `search.WithMaxChunks(limit)` to `search.NewFlatIndex` to set a total chunk budget.
@@ -101,6 +120,8 @@ new vector index and call `Swap` with all current documents. The cache works wit
 A `DocumentFingerprinter` can skip chunking unchanged documents. Otherwise Gent prepares
 the chunks again. Both paths reuse vectors for equal embedding inputs under a compatible
 model. Inspect `index.IndexingStats()` for computation counts and cache errors.
+The first build after v0.20.0 recomputes vectors because old entries can omit input tokens.
+Change `ChunkingVersion` when your adapter changes its splitting, prefix or overlap rules.
 See [cache setup](../docs/content/search/documents.md#reuse-embeddings-across-restarts).
 
 ### Build context around a search match
@@ -118,8 +139,14 @@ backward and forward from that offset.
 - Fusion carries the location and display text from the same winning result. If sources have
   equal weighted scores for that document, the first source by name supplies both.
 
-When the index has no usable offset, callers can show the display snippet. A matched term
-can have a location even when Bleve has no stored text to highlight.
+By default, callers can show the snippet if there is no usable offset. A matched term can
+have a location even when Bleve has no stored text to highlight.
+
+If you read the current document to build an excerpt, pass `search.WithBleveSnippetText(false)`
+and `search.WithFlatSnippetText(false)` to the respective constructors. Bleve skips highlighting
+and the ID fallback. FlatIndex omits the snippet and its embedding text fallback from vectors
+and new cache files. Results keep the winning location and score with an empty `Snippet`.
+See the [example](../docs/content/search/documents.md#build-snippets-from-current-content).
 
 ### Post-processing Hook
 

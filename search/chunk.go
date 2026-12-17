@@ -17,9 +17,9 @@ type Chunk struct {
 	//   Full refunds are processed within 5-7 days...
 	Text string
 
-	// Snippet is the raw source text returned when this chunk matches. If empty, Text is
-	// used as the snippet. Generated embedding prefixes can remain in Text while Snippet
-	// preserves a contiguous source substring for location-based context expansion.
+	// Snippet is the raw source text returned when this chunk matches. By default, an empty
+	// Snippet falls back to Text. With [WithFlatSnippetText] set to false, adapters can
+	// omit Snippet even if Text contains generated prefixes or synthetic queries.
 	Snippet string
 
 	// Metadata contains structured information about the chunk's position in the document.
@@ -30,10 +30,10 @@ type Chunk struct {
 	// context mechanism is prepending heading ancestors to Text.
 	Metadata map[string]string
 
-	// SnippetOffset is the optional UTF-8 byte start offset of Snippet (or Text when Snippet
-	// is empty) within the adapter's canonical source text. Nil means unavailable.
-	// A non-nil position requires the snippet to equal the corresponding source substring.
-	// The adapter must provide a valid, non-negative position in its canonical source, or nil.
-	// FlatIndex cannot validate the position against the original source length.
+	// SnippetOffset is the optional UTF-8 byte start of the match in the adapter's canonical
+	// source. With snippet text enabled, Snippet (or its Text fallback) must match the
+	// source at this position. With text disabled, point to the original passage even if
+	// Text has a generated prefix. Use nil when there is no source position.
+	// FlatIndex rejects negative offsets but cannot check the source length.
 	SnippetOffset *int
 }

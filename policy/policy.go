@@ -137,7 +137,7 @@ func (a *PolicyBleveAdapter) Query(queryText string) (query.Query, error) {
 // PolicyChunkAdapter implements [search.ChunkAdapter] for [*Policy]. It converts policies
 // into chunks for semantic embedding:
 //  1. Primary content: prepends "# {Id}" heading to FullContent, then uses MarkdownChunker
-//  2. Synthetic queries: creates an additional chunk from SyntheticQueries joined by newline,
+//  2. Synthetic queries: creates extra chunks from SyntheticQueries joined by newline,
 //     enabling semantic search to match intent-phrased queries
 type PolicyChunkAdapter struct{}
 
@@ -158,32 +158,24 @@ func (a *PolicyChunkAdapter) Chunks(
 
 	// Primary content with policy ID as heading.
 	primary := fmt.Sprintf("# %s\n\n%s", p.Id, p.FullContent)
-	chunker := &search.MarkdownChunker{
-		ChunkSize: maxTokens, TokenCount: tc.TokenCount,
-	}
-	chunks := chunker.Chunk(primary)
-
-	// Additional chunk for synthetic queries — helps semantic search match on
-	// intent-phrased queries independently from policy body text.
-	// The Snippet is set to the first content chunk so search results show actual
-	// policy content rather than the synthetic query text.
-	if len(p.SyntheticQueries) > 0 {
-		sqText := fmt.Sprintf(
-			"# %s\n\n%s",
-			p.Id, strings.Join(p.SyntheticQueries, "\n"),
-		)
-		var snippet string
-		if len(chunks) > 0 {
-			snippet = chunks[0].Text
-		}
-		chunks = append(chunks, search.Chunk{
-			Text:    sqText,
-			Snippet: snippet,
-			Metadata: map[string]string{
-				"h1": p.Id, "type": "synthetic_queries",
-			},
-		})
+	chunker := &search.MarkdownChunker{MaxTokens: maxTokens}
+	chunks, err := chunker.ChunkForEmbedding(primary, "", tc)
+	if err != nil || len(p.SyntheticQueries) == 0 {
+		return chunks, err
 	}
 
-	return chunks, nil
+	// Keep the policy ID with every intent-phrased query. A query has no source location.
+	// Show the first policy passage when a query matches.
+	queries, err := chunker.ChunkForEmbedding(
+		strings.Join(p.SyntheticQueries, "\n"), "# "+p.Id+"\n\n", tc,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for i := range queries {
+		queries[i].Snippet = chunks[0].Text
+		queries[i].SnippetOffset = nil
+		queries[i].Metadata = map[string]string{"h1": p.Id, "type": "synthetic_queries"}
+	}
+	return append(chunks, queries...), nil
 }

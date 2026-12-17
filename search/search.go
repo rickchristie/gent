@@ -65,9 +65,10 @@ type SearchResult struct {
 	//     WeightedLinearFuser and weights summing to 1.0, output is in [0, 1].
 	Score float64
 
-	// Snippet is display context from the winning search source. FlatIndex returns the
-	// adapter's snippet or chunk text. BleveIndex returns a native highlighted fragment,
-	// or the document ID when no highlight is available.
+	// Snippet is display context from the winning search source. By default, FlatIndex
+	// returns the adapter's snippet or chunk text and BleveIndex returns a highlighted
+	// fragment or the document ID. [WithFlatSnippetText] and [WithBleveSnippetText] can
+	// leave it empty without changing SnippetLocation.
 	Snippet string
 
 	// SnippetLocation points to the start of a matched Bleve term or a FlatIndex chunk snippet.

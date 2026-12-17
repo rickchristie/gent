@@ -34,7 +34,7 @@ import (
 // heading lines, which matters when ancestor overhead eats into the chunk budget.
 //
 // Note: the ancestor prefix counts toward the chunk's token budget. For deeply nested
-// documents (4 heading levels), the prefix may be ~15-20 tokens, reducing the available
+// documents, the prefix may be ~15-20 tokens, reducing the available
 // space for content. The chunker accounts for this automatically when splitting.
 //
 // # Research Context
@@ -72,6 +72,7 @@ import (
 //	"\n## "   → second-level headings
 //	"\n### "  → third-level headings
 //	"\n#### " → fourth-level headings
+//	"\n##### " and "\n###### " → deeper headings
 //	"\n\n"    → paragraphs
 //	"\n"      → lines
 //	". "      → sentences (period)
@@ -81,7 +82,8 @@ import (
 type MarkdownChunker struct {
 	ChunkSize    int              // target chunk size in tokens
 	ChunkOverlap int              // token overlap between chunks (default: 0)
-	TokenCount   func(string) int // token counting function (nil = word count fallback)
+	TokenCount   func(string) int // Chunk only (nil = word count fallback)
+	MaxTokens    int              // optional lower ceiling or capacity for a plain TokenCounter
 }
 
 // Chunk splits text into chunks with Markdown heading ancestor tracking. Returns nil for
@@ -237,8 +239,7 @@ func (c *MarkdownChunker) parseSections(text string) []section {
 
 	// Build sections between headings.
 	var sections []section
-	headingStack := make([]string, 5) // index 1-4 for h1-h4
-	levelStack := make([]int, 5)
+	var headingStack [7]string // index 1-6 for h1-h6
 
 	// Content before the first heading (if any).
 	if headings[0].index > 0 {
@@ -252,12 +253,8 @@ func (c *MarkdownChunker) parseSections(text string) []section {
 
 	for i, h := range headings {
 		// Update heading stack: clear all levels >= current.
-		for lvl := h.level; lvl <= 4; lvl++ {
-			headingStack[lvl] = ""
-			levelStack[lvl] = 0
-		}
+		clear(headingStack[h.level:])
 		headingStack[h.level] = h.line
-		levelStack[h.level] = h.level
 
 		// Determine section content: from this heading to the next heading (or end).
 		start := h.index
@@ -290,13 +287,11 @@ func (c *MarkdownChunker) parseSections(text string) []section {
 	return sections
 }
 
-// headingLevel returns the Markdown heading level (1-4) or 0 if not a heading.
+// headingLevel returns the Markdown heading level (1-6) or 0 if not a heading.
 func headingLevel(line string) int {
-	for level := 4; level >= 1; level-- {
-		prefix := strings.Repeat("#", level) + " "
-		if strings.HasPrefix(line, prefix) {
-			return level
-		}
+	level := len(line) - len(strings.TrimLeft(line, "#"))
+	if level >= 1 && level <= 6 && level < len(line) && line[level] == ' ' {
+		return level
 	}
 	return 0
 }

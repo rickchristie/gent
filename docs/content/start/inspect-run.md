@@ -84,5 +84,7 @@ createRunExplorer(host, {kind: 'view', json: await response.text()}, {
 ```
 
 The application callback returns a `Promise<Blob>` for one authorized file. The explorer calls it
-only when the operator selects a preview. Omit the callback to show file metadata alone.
+only when the operator selects a preview. On the server, check access to the run and use
+`view.HasAttachment(id)` on its accepted archive before serving the file. Omit the callback
+to show file metadata alone.
 [Implement an AttachmentStore](/start/attachment-store/).

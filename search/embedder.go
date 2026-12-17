@@ -1,6 +1,13 @@
 package search
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrInputTooLong means the complete input does not fit the embedding model. Split a passage
+// or revise the query before retrying. Batch errors include the zero-based input index.
+var ErrInputTooLong = errors.New("search: embedding input exceeds model capacity")
 
 // TokenCounter counts how many tokens a text produces when tokenized by a specific model's
 // tokenizer. Token counts are model-specific — the same text produces different token counts
@@ -10,8 +17,19 @@ import "context"
 // tokenizer, not the neural network. ChunkAdapters use this to make token-aware chunking
 // decisions without the cost of embedding.
 type TokenCounter interface {
-	// TokenCount returns the number of tokens the text produces when tokenized.
+	// TokenCount counts the supplied text, including special tokens. The ONNX counter
+	// excludes padding and model prefixes. It returns -1 for invalid input and 0 after Close.
 	TokenCount(text string) int
+}
+
+// PassageCounter lets an embedder provide its preferred chunk size and count the exact input
+// to EmbedText. The ONNX embedder implements this interface. Custom embedders that add a
+// document prefix should implement it too. A prefix can change how the next word is tokenized.
+type PassageCounter interface {
+	TokenCounter
+	MaxTokens() int
+	OptimalChunkTokens() int
+	PassageTokenCount(text string) (int, error)
 }
 
 // TokenCounterFunc is an adapter that lets an ordinary function satisfy the
@@ -54,9 +72,8 @@ type Embedder interface {
 	// EmbedText in a loop because it batches tokenization and inference.
 	EmbedTextBatch(ctx context.Context, texts []string) ([][]float32, error)
 
-	// MaxTokens returns the model's maximum sequence length in tokens. Inputs longer than
-	// this are truncated during embedding. ChunkAdapters use this as the hard ceiling for
-	// chunk sizes.
+	// MaxTokens returns the model's maximum sequence length, including prefixes and special
+	// tokens. Return [ErrInputTooLong] for longer inputs. Never discard the end of an input.
 	MaxTokens() int
 
 	// Dimensions returns the output vector dimensionality. For multilingual-e5-small this

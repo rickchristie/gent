@@ -1173,6 +1173,13 @@ Check access to the run before opening a file. In a Gent read that supplies byte
 check the length and content digest before using those bytes. Surface missing or corrupt data at
 the dependent read. A successful metadata replay cannot establish that an external file exists.
 
+`RunView.HasAttachment(id)` checks the accepted archive for a typed reference with the same
+nonempty run ID and file ID. Check the latest checkpoint, all history entries including those
+removed from active context by compaction, and accepted activity. Include nested content, native
+files, tool replies and accepted execution or recovery evidence. Ignore application metadata,
+opaque values and file IDs in ordinary text. The check opens no files and leaves the view
+unchanged. The application controls access to the run and issues any download link.
+
 #### Locked reader behavior — approved separately on 2026-12-01
 
 Inspecting a run performs zero attachment reads. For v4 runs, History(), Instructions(),

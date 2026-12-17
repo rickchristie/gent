@@ -147,9 +147,6 @@ func (a *ToolChunkAdapter) Chunks(
 	if sq := tool.SyntheticQueries(); len(sq) > 0 {
 		fmt.Fprintf(&sb, "\n- Example queries: %s", strings.Join(sq, "; "))
 	}
-	text := sb.String()
-	chunker := &search.MarkdownChunker{
-		ChunkSize: maxTokens, TokenCount: tc.TokenCount,
-	}
-	return chunker.Chunk(text), nil
+	chunker := &search.MarkdownChunker{MaxTokens: maxTokens}
+	return chunker.ChunkForEmbedding(sb.String(), "", tc)
 }

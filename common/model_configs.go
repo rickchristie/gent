@@ -57,9 +57,9 @@ func init() {
 			ModelOverheadMB: 120, BestFor: "Lightweight English", // estimated
 		},
 		// --- all-MiniLM-L6-v2 ---
-		// CAUTION: The tokenizer config says max_length=512 but the model was trained with
-		// 256 tokens. MaxTokenChunks is set to 256 in ModelInfo. Inputs beyond 256 tokens
-		// produce embeddings that diverge from reference. The paraphrase-multilingual-
+		// The training limit is 256 tokens. Tokenizer exports can have different limits,
+		// including a 128-token cutoff. Use the 256-token limit from ModelInfo because
+		// longer inputs diverge from reference. The paraphrase-multilingual-
 		// MiniLM-L12-v2 variant has an even lower limit of 128 tokens.
 		{
 			Model: model("all-MiniLM-L6-v2"), ConfigName: "all-MiniLM-L6-v2",

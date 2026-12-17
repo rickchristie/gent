@@ -89,6 +89,8 @@ type Recorder = core.Recorder
 // It preserves original prompts, native and readable evidence, and compaction changes. It is an
 // inspection view; use RunState for execution restoration. A compact RunStateSnapshot cannot
 // replace earlier batches when the application needs the full archive.
+// After checking access to the run, use view.HasAttachment(id) to check for an accepted file
+// reference before opening the file or issuing a download link.
 type RunView = core.RunView
 
 // ErrEventGap means the expected saved cursor or consecutive event sequence does not match.

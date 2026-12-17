@@ -3,6 +3,7 @@ package toolchain
 import (
 	"context"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/search"
@@ -79,6 +80,23 @@ Retrieve billing ledger entries
 - Example queries: check payments; look up invoices`,
 			SnippetOffset: &zeroOffset,
 		},
+	}, chunks)
+}
+
+func TestToolEmbeddingCapacity(t *testing.T) {
+	tc := search.TokenCounterFunc(utf8.RuneCountInString)
+	tool := &testIndexableTool{
+		name: "x", description: "一二三四五六七八九十", syntheticQueries: []string{"abcdefghi"},
+	}
+	chunks, err := (&ToolChunkAdapter{}).Chunks(tool, tc, 8)
+	require.NoError(t, err)
+	source := func(text string, start int) search.Chunk {
+		return search.Chunk{Text: text, SnippetOffset: &start}
+	}
+	assert.Equal(t, []search.Chunk{
+		source("# x", 0), source("一二三四五六七八", 5), source("九十", 29),
+		source("-", 37), source("Example", 39), source("queries:", 47),
+		source("abcdefgh", 56), source("i", 64),
 	}, chunks)
 }
 

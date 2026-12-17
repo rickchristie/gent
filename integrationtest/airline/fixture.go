@@ -3,6 +3,7 @@ package airline
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -209,7 +210,11 @@ func (f *AirlineFixture) PolicySuggestionPrompt(
 	suggestions, err := f.policySearch.SuggestPolicies(
 		ctx, text, 3,
 	)
-	if err != nil || len(suggestions) == 0 {
+	if err != nil {
+		log.Printf("Airline policy suggestions failed: %v", err)
+		return ""
+	}
+	if len(suggestions) == 0 {
 		return ""
 	}
 	var sb strings.Builder

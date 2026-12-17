@@ -19,6 +19,7 @@ import (
 type BleveOption func(*bleveConfig)
 
 type bleveConfig struct {
+	snippetText                       bool
 	theoreticalMaxNormalization       bool
 	theoreticalMaxConfidenceThreshold float64
 	kneeTruncation                    bool
@@ -26,10 +27,19 @@ type bleveConfig struct {
 
 func defaultBleveConfig() bleveConfig {
 	return bleveConfig{
+		snippetText:                       true,
 		theoreticalMaxNormalization:       true,
 		theoreticalMaxConfidenceThreshold: 0.001,
 		kneeTruncation:                    true,
 	}
+}
+
+// WithBleveSnippetText controls display text for [BleveIndex]. By default, Search returns
+// a highlighted fragment or the document ID. Set false to skip highlighting and leave
+// [SearchResult.Snippet] empty. Term locations remain available for building fresh context.
+// The adapter's mapping still controls which fields Bleve stores.
+func WithBleveSnippetText(enabled bool) BleveOption {
+	return func(c *bleveConfig) { c.snippetText = enabled }
 }
 
 // WithTheoreticalMaxNormalization controls whether BleveIndex computes the theoretical
@@ -103,9 +113,9 @@ func WithKneeTruncation(enabled bool) BleveOption {
 //
 // # Snippet Generation
 //
-// BleveIndex preserves Bleve's native highlighted fragment, including its display formatting.
-// If no highlight is available, the document ID is returned as the snippet fallback.
-// Matched term locations supply a separate source offset for callers that build context.
+// By default, BleveIndex returns Bleve's native highlighted fragment, including its display
+// formatting, or the document ID if no highlight is available. [WithBleveSnippetText] can
+// disable both. Matched term locations supply a separate source offset for custom context.
 //
 // Safe for concurrent use via sync.RWMutex (wrapping Bleve's own thread safety for Swap).
 type BleveIndex[Doc any] struct {
@@ -116,8 +126,7 @@ type BleveIndex[Doc any] struct {
 }
 
 // NewBleveIndex creates a BleveIndex with the given adapter. The adapter's Mapping() is used
-// to initialize the in-memory Bleve index. Options configure normalization behavior; see
-// [WithTheoreticalMaxNormalization].
+// to initialize the in-memory Bleve index. Options control scoring, filtering and snippet text.
 func NewBleveIndex[Doc any](
 	adapter BleveAdapter[Doc], opts ...BleveOption,
 ) (*BleveIndex[Doc], error) {
@@ -150,7 +159,9 @@ func (b *BleveIndex[Doc]) Search(
 	}
 
 	req := bleve.NewSearchRequestOptions(q, topK, 0, false)
-	req.Highlight = bleve.NewHighlight()
+	if b.config.snippetText {
+		req.Highlight = bleve.NewHighlight()
+	}
 	req.IncludeLocations = true
 
 	var theoreticalMax float64
@@ -169,8 +180,11 @@ func (b *BleveIndex[Doc]) Search(
 	results := make([]SearchResult, 0, len(bleveResults.Hits))
 	for _, hit := range bleveResults.Hits {
 		r := SearchResult{
-			Id: hit.ID, Score: hit.Score, Snippet: extractSnippet(hit),
+			Id: hit.ID, Score: hit.Score,
 			SnippetLocation: matchedTermLocation(hit.Locations),
+		}
+		if b.config.snippetText {
+			r.Snippet = extractSnippet(hit)
 		}
 		if theoreticalMax > 0 {
 			r.Metadata = map[string]any{TheoreticalMaxKey: theoreticalMax}

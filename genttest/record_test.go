@@ -13,6 +13,7 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/genttest"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,9 +44,10 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 	assert.Equal(t, submission, run.SubmittedTaskJSON(t))
 	var accepted *gent.Task
 	require.NoError(t, codecs.Unmarshal(run.Prefix(1).AcceptedTaskJSON(t), &accepted))
-	ref := accepted.Messages[0].Parts[1].(*gent.AttachmentRef)
+	refs := run.Prefix(1).Attachments(t)
+	require.Equal(t, []*gent.AttachmentRef{tt.FileRef(run.RunId, "application/pdf", pdf)}, refs)
+	ref := refs[0]
 	assert.Equal(t, gent.NewTask(gent.TextPart("Check."), ref), accepted)
-	assert.Equal(t, run.RunId, ref.RunId)
 
 	page := run.Prefix(32)
 	assert.Equal(t, rows[:32], page.Rows())
@@ -107,6 +109,72 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 
 	rows[0].Document[0] = 0
 	assert.False(t, bytes.Equal(rows[0].Document, run.Rows()[0].Document))
+}
+
+func TestRecordedAttachmentPrefixes(t *testing.T) {
+	pdf, image, report := genttest.SamplePDF(), []byte("image"), []byte("report")
+	task := gent.NewTask(gent.TextPart("Compare."), gent.PDFPart(pdf), gent.PNGPart(image),
+		gent.BytesPart("application/octet-stream", pdf))
+	run := genttest.Record(t, genttest.Scenario{Task: task, Steps: genttest.Script{
+		genttest.ToolCall{Name: "lookup", Result: []gent.ContentPart{
+			gent.PDFPart(report), gent.PDFPart(pdf),
+		}},
+		genttest.Answer{Text: "The reports match."},
+	}})
+	require.NoError(t, run.Err)
+	reads := run.Files.Reads()
+	first := tt.FileRef(run.RunId, "application/pdf", pdf)
+	second := tt.FileRef(run.RunId, "image/png", image)
+	third := tt.FileRef(run.RunId, "application/pdf", report)
+	admission := run.Prefix(1)
+	type input struct{ prefix genttest.RunPrefix }
+	type expected struct{ files []*gent.AttachmentRef }
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	for _, tc := range []testCase{
+		{"empty", input{run.Prefix(0)}, expected{}},
+		{"upload", input{admission}, expected{[]*gent.AttachmentRef{first, second}}},
+		{"after tool", input{run.Through(t, run.Cursor())},
+			expected{[]*gent.AttachmentRef{first, second, third}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prefix := tc.input.prefix
+			got := prefix.Attachments(t)
+			require.Equal(t, tc.expected.files, got)
+			view := prefix.RunView(t)
+			for _, file := range got {
+				assert.True(t, view.HasAttachment(file.Id))
+				file.Id = "changed"
+			}
+			assert.Equal(t, tc.expected.files, prefix.Attachments(t))
+			assert.Equal(t, reads, run.Files.Reads())
+		})
+	}
+}
+
+func TestRecordedToolAttachmentAppearsOnlyAfterAcceptance(t *testing.T) {
+	pdf := genttest.SamplePDF()
+	upload := genttest.Record(t, genttest.Scenario{Task: gent.NewTask(gent.PDFPart(pdf))})
+	require.NoError(t, upload.Err)
+	refs := upload.Prefix(1).Attachments(t)
+	require.Len(t, refs, 1)
+	run := genttest.Record(t, genttest.Scenario{
+		Task: gent.NewTask(gent.TextPart(refs[0].Id)),
+		Steps: genttest.Script{
+			genttest.ToolCall{Name: "policy", Result: []gent.ContentPart{gent.PDFPart(pdf)}},
+			genttest.Stop{},
+		},
+	})
+	require.NoError(t, run.Err)
+	require.Equal(t, gent.ExecutionPaused, run.Result.Status)
+	reads := run.Files.Reads()
+	assert.Nil(t, run.Prefix(1).Attachments(t))
+	want := tt.FileRef(run.RunId, "application/pdf", pdf)
+	assert.Equal(t, []*gent.AttachmentRef{want}, run.Attachments(t))
+	assert.Equal(t, reads, run.Files.Reads())
 }
 
 func TestRowBatchOwnsDecodedValues(t *testing.T) {

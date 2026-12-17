@@ -9,9 +9,9 @@ package search
 // # Token-Aware Chunking
 //
 // The tokenCounter and maxTokens parameters enable token-aware chunking. tokenCounter returns
-// the exact token count for a text using the model's actual tokenizer (~12μs per call, no
-// neural network inference). maxTokens is the model's absolute maximum sequence length — any
-// chunk exceeding this will be silently truncated during embedding, losing information.
+// the token count for the supplied text. Pass it directly to [MarkdownChunker.ChunkForEmbedding]
+// so the model can include its passage prefix. The ONNX embedder rejects any input longer
+// than maxTokens with [ErrInputTooLong].
 //
 // # Recommended Default
 //
@@ -34,8 +34,8 @@ package search
 //	func (a *PolicyAdapter) Chunks(
 //	    policy Policy, tc TokenCounter, maxTokens int,
 //	) ([]Chunk, error) {
-//	    chunker := &search.MarkdownChunker{ChunkSize: 384, TokenCount: tc.TokenCount}
-//	    return chunker.Chunk(policy.Content), nil
+//	    chunker := &search.MarkdownChunker{MaxTokens: maxTokens}
+//	    return chunker.ChunkForEmbedding(policy.Content, "", tc)
 //	}
 type ChunkAdapter[Doc any] interface {
 	Chunks(doc Doc, tokenCounter TokenCounter, maxTokens int) ([]Chunk, error)

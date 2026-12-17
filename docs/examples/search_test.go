@@ -178,6 +178,20 @@ Tours start at noon.`, SnippetLocation: &search.SnippetLocation{Start: 0},
 	}
 }
 
+func TestPolicyLocations(t *testing.T) {
+	policies := map[string]*policy.Policy{
+		"tour": {Id: "tour", FullContent: "Tours start at noon."},
+	}
+	hits, err := policyLocations(t.Context(), fixtureEmbedder{}, policies, "appointment")
+	require.NoError(t, err)
+	assert.Equal(t, []search.SearchResult{{
+		Id: "tour", Score: 0.6, SnippetLocation: &search.SnippetLocation{Start: 0},
+		Metadata: map[string]any{
+			"vector_raw": 1.0, "vector_normalized": 1.0, "vector_weighted": 0.6,
+		},
+	}}, hits)
+}
+
 func TestSearchExamples(t *testing.T) {
 	ctx := context.Background()
 	embedder := fixtureEmbedder{}

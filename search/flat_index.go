@@ -19,8 +19,16 @@ var ErrChunkLimitExceeded = errors.New("search: chunk limit exceeded")
 type FlatOption func(*flatConfig)
 
 type flatConfig struct {
-	maxChunks int
-	cache     *FlatIndexCache
+	maxChunks   int
+	cache       *FlatIndexCache
+	snippetText bool
+}
+
+// WithFlatSnippetText controls the display text kept with each vector. By default,
+// [FlatIndex] uses [Chunk.Snippet] or falls back to [Chunk.Text]. Set false to omit both
+// from search results and the persistent cache. Embedding inputs and offsets stay the same.
+func WithFlatSnippetText(enabled bool) FlatOption {
+	return func(c *flatConfig) { c.snippetText = enabled }
 }
 
 // WithMaxChunks limits the total number of chunks in a [FlatIndex]. Swap checks the
@@ -73,17 +81,16 @@ type storedVector struct {
 //
 // Safe for concurrent use. Searches read the published vectors under a shared lock.
 type FlatIndex[Doc any] struct {
+	flatConfig
 	adapter  ChunkAdapter[Doc]
 	embedder Embedder
 	vectors  []storedVector
 	mu       sync.RWMutex
-	cache    *FlatIndexCache
 	stats    IndexingStats
 
 	// A bounded Add must keep its capacity until publication. Serialize increases
 	// separately so searches and counts can still read the index during embedding.
-	maxChunks int
-	writers   *semaphore.Weighted
+	writers *semaphore.Weighted
 }
 
 // NewFlatIndex creates a FlatIndex. By default, Swap embeds one document at a time
@@ -91,13 +98,11 @@ type FlatIndex[Doc any] struct {
 func NewFlatIndex[Doc any](
 	adapter ChunkAdapter[Doc], embedder Embedder, options ...FlatOption,
 ) *FlatIndex[Doc] {
-	config := flatConfig{maxChunks: -1}
+	config := flatConfig{maxChunks: -1, snippetText: true}
 	for _, option := range options {
 		option(&config)
 	}
-	f := &FlatIndex[Doc]{
-		adapter: adapter, embedder: embedder, maxChunks: config.maxChunks, cache: config.cache,
-	}
+	f := &FlatIndex[Doc]{flatConfig: config, adapter: adapter, embedder: embedder}
 	if f.maxChunks >= 0 {
 		f.writers = semaphore.NewWeighted(1)
 	}
@@ -114,9 +119,8 @@ func (f *FlatIndex[Doc]) ChunkCount() int {
 
 // Search returns the top-K most semantically similar documents to the query. Every stored
 // vector (every chunk of every document) is scored against the query — no document can be
-// missed. When a document has multiple chunks, only the best-matching chunk's score and
-// snippet are returned (max-score dedup per document ID). This means one result per document,
-// with the snippet showing which part of the document matched.
+// missed. When a document has multiple chunks, the best match supplies its score, location
+// and optional snippet. This gives one result per document.
 // Equal scores use ascending document ID order before the topK limit.
 func (f *FlatIndex[Doc]) Search(
 	ctx context.Context, query string, topK int,
@@ -231,7 +235,7 @@ func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
 		return fmt.Errorf("%w: maximum %d", ErrChunkLimitExceeded, f.maxChunks)
 	}
 
-	newVectors, texts, err := appendChunks(nil, id, chunks)
+	newVectors, texts, err := f.appendChunks(nil, id, chunks)
 	if err != nil {
 		return err
 	}
@@ -338,7 +342,7 @@ func (f *FlatIndex[Doc]) prepareSwap(
 		if f.maxChunks >= 0 && len(chunks) > f.maxChunks-start {
 			return nil, fmt.Errorf("%w: maximum %d", ErrChunkLimitExceeded, f.maxChunks)
 		}
-		vectors, texts, err := appendChunks(build.vectors, id, chunks)
+		vectors, texts, err := f.appendChunks(build.vectors, id, chunks)
 		if err != nil {
 			return nil, err
 		}
@@ -493,13 +497,13 @@ func cosineSimilarity(a, b []float32) (float64, error) {
 
 // Validate offsets before spending an embedding request. Capture snippets before the next
 // adapter call can reuse its buffers.
-func appendChunks(
+func (f *FlatIndex[Doc]) appendChunks(
 	vectors []storedVector, id string, chunks []Chunk,
 ) ([]storedVector, []string, error) {
 	vectors = slices.Grow(vectors, len(chunks))
 	texts := make([]string, len(chunks))
 	for i, chunk := range chunks {
-		snippet, err := chunkSnippet(id, i, chunk)
+		snippet, err := f.chunkSnippet(id, i, chunk)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -513,10 +517,14 @@ func appendChunks(
 	return vectors, texts, nil
 }
 
-func chunkSnippet(id string, i int, chunk Chunk) (string, error) {
+func (f *FlatIndex[Doc]) chunkSnippet(id string, i int, chunk Chunk) (string, error) {
 	if start := chunk.SnippetOffset; start != nil && *start < 0 {
 		return "", fmt.Errorf("search: document %q chunk %d has negative snippet offset %d",
 			id, i, *start)
+	}
+	// Drop text before storing the chunk. The embedding input can include synthetic queries.
+	if !f.snippetText {
+		return "", nil
 	}
 	if chunk.Snippet == "" {
 		return chunk.Text, nil

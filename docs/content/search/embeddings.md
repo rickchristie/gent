@@ -28,8 +28,23 @@ The caller must close the embedder after all queries and indexes have stopped us
 MaxConcurrency bounds active inference. NumThreads sets the ONNX session's thread use. TokenCounter
 and MarkdownChunker support token-aware document chunks.
 
+## Handle oversized inputs
+
+Gent disables the tokenizer's length cutoff and keeps the model's padding. `TokenCount`
+counts the supplied text with special tokens and excludes padding. The model adds its
+query or passage prefix during embedding. Use `MarkdownChunker.ChunkForEmbedding` with
+the actual embedder to prepare documents.
+
+`EmbedQuery`, `EmbedText` and `EmbedTextBatch` reject a complete input that exceeds the
+model capacity. Check `errors.Is(err, search.ErrInputTooLong)`. A batch error gives the
+zero-based input index and returns no vectors. Split the passage or revise the query.
+An unsuccessful `FlatIndex.Add` or `Swap` preserves the previous index. Gent also rejects
+invalid UTF-8 and embedded NUL bytes before passing text to the native tokenizer.
+
 ## Use another embedding service
 
 Implement Embedder's query, text, batch, dimension, token-count, and Close methods. Implementations
-must support concurrent calls. Query preparation can differ from document preparation. The tests use
+must support concurrent calls and reject oversized inputs. Implement `search.PassageCounter`
+if the service adds a document prefix. Count all tokens after combining the prefix with the
+text. Query preparation can differ from document preparation. The tests use
 a deterministic embedder for ranking contracts and configured local fixtures for ONNX.

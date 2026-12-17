@@ -32,9 +32,10 @@ type Scenario struct {
 type Row = gent.StoredBatch
 
 type archive struct {
-	codecs *gent.CodecRegistry
-	id     string
-	rows   []Row
+	codecs     *gent.CodecRegistry
+	id         string
+	rows       []Row
+	singleTask bool
 }
 
 // RecordedRun holds a real execution and its complete accepted prefix. Err records a scripted
@@ -73,7 +74,7 @@ func Record(t testing.TB, s Scenario) *RecordedRun {
 	if s.Codecs == nil {
 		s.Codecs = gent.NewCodecRegistry()
 	}
-	a := &archive{codecs: s.Codecs}
+	a := &archive{codecs: s.Codecs, singleTask: true}
 	submitted, err := s.Codecs.Marshal(s.Task)
 	check(t, err)
 	files := NewAttachmentStore()
@@ -143,6 +144,24 @@ type BatchRange struct {
 // RunPrefix is the run through a complete accepted batch. Zero batches have no saved state.
 type RunPrefix struct{ BatchRange }
 
+// FromStoredBatches checks a complete prefix read from application storage. Supply rows in
+// order from the first batch, with receipts from the database. A rejected or repeated row
+// fails the test. An empty slice represents a run before its first save.
+//
+// The prefix owns its rows so the test can reuse or change the database buffers. Compare
+// Cursor with the independently stored head to detect a missing tail.
+func FromStoredBatches(
+	t testing.TB, codecs *gent.CodecRegistry, runId string, rows []gent.StoredBatch,
+) RunPrefix {
+	t.Helper()
+	a := &archive{codecs: codecs, id: runId, rows: cloneRows(rows)}
+	prefix := RunPrefix{BatchRange{a, 0, len(rows)}}
+	// Validate before exposing even Cursor or Rows. The compact state checks each receipt
+	// without retaining the entire event archive.
+	prefix.replay(t, gent.NewRunState(runId))
+	return prefix
+}
+
 // Prefix selects the first n batches. Prefix(0) represents a database with no accepted rows.
 func (r *RecordedRun) Prefix(n int) RunPrefix {
 	r.checkCount(n)
@@ -180,8 +199,12 @@ func (r *RecordedRun) Through(t testing.TB, cursor int) RunPrefix {
 // Rows returns independently owned bytes so a test can change its database rows without
 // changing later expectations or another reader.
 func (r BatchRange) Rows() []Row {
-	rows := make([]Row, r.end-r.start)
-	for i, row := range r.a.rows[r.start:r.end] {
+	return cloneRows(r.a.rows[r.start:r.end])
+}
+
+func cloneRows(source []Row) []Row {
+	rows := make([]Row, len(source))
+	for i, row := range source {
 		rows[i] = Row{Document: bytes.Clone(row.Document), Receipt: row.Receipt}
 	}
 	return rows
@@ -201,13 +224,21 @@ type replayTarget interface {
 
 func (p RunPrefix) replay(t testing.TB, target replayTarget) {
 	t.Helper()
-	for _, row := range p.a.rows[:p.end] {
+	for i, row := range p.a.rows[:p.end] {
 		result, err := target.ApplyStoredBatch(row.Document, &row.Receipt, p.a.codecs)
-		check(t, err)
-		if result.Status != gent.ApplyApplied {
-			t.Fatalf("genttest: replay batch %s: %s: %s", row.Receipt.BatchId,
-				result.Status, result.Detail)
+		if err != nil {
+			t.Fatalf("genttest: replay run %q row %d batch %q: %v", p.a.id, i+1,
+				row.Receipt.BatchId, err)
 		}
+		if result.Status == gent.ApplyApplied {
+			continue
+		}
+		detail := string(result.Status)
+		if result.Detail != "" {
+			detail += ": " + result.Detail
+		}
+		t.Fatalf("genttest: replay run %q row %d batch %q: %s", p.a.id, i+1,
+			row.Receipt.BatchId, detail)
 	}
 }
 
@@ -217,6 +248,25 @@ func (p RunPrefix) RunView(t testing.TB) *gent.RunView {
 	view := gent.NewRunView(p.a.id)
 	p.replay(t, view)
 	return view
+}
+
+// Attachments returns one reference per accepted file ID, or nil if there are none.
+// It keeps the first reference in instructions, history, activity and outcome order.
+// Each call replays only this prefix and returns independent references without opening files.
+func (p RunPrefix) Attachments(t testing.TB) []*gent.AttachmentRef {
+	t.Helper()
+	if p.end == 0 {
+		return nil
+	}
+	var refs []*gent.AttachmentRef
+	seen := make(map[string]bool)
+	for ref := range core.RunAttachments(p.RunView(t)) {
+		if !seen[ref.Id] {
+			seen[ref.Id] = true
+			refs = append(refs, ref)
+		}
+	}
+	return refs
 }
 
 // RunState returns independent state suitable for Restore, or nil before the first save.
@@ -283,7 +333,7 @@ func (p RunPrefix) RunViewDisplayJSON(t testing.TB) []byte {
 	return data
 }
 
-// AcceptedTaskJSON returns the admitted task document with ordered attachment references.
+// AcceptedTaskJSON returns the current turn's admitted task with ordered attachment references.
 // No file is opened. A prefix before admission returns nil.
 func (p RunPrefix) AcceptedTaskJSON(t testing.TB) []byte {
 	t.Helper()
@@ -291,8 +341,14 @@ func (p RunPrefix) AcceptedTaskJSON(t testing.TB) []byte {
 		return nil
 	}
 	// Record admits one task. Only its first batch is needed at any later cursor.
-	admission := RunPrefix{BatchRange{p.a, 0, 1}}
-	checkpoint := admission.RunView(t).Checkpoint
+	// Stored batches can span multiple turns, so use the latest accepted checkpoint.
+	if p.a.singleTask {
+		p.end = 1
+	}
+	checkpoint := p.RunView(t).Checkpoint
+	if checkpoint == nil {
+		return nil
+	}
 	task, err := p.a.codecs.Decode(checkpoint.Contexts[0].Task)
 	check(t, err)
 	data, err := p.a.codecs.Marshal(task)

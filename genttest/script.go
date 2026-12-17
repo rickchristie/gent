@@ -1,5 +1,6 @@
 // Package genttest builds integration fixtures with Gent's real Runner, storage and replay.
-// Use Record for database tests, CallTool for one application tool and NewHarness for workers.
+// Use Record to create database rows and FromStoredBatches to check rows saved by the
+// application. Use CallTool for one application tool and NewHarness for workers.
 // Models run locally. Give application tools test clients for their external dependencies.
 package genttest
 

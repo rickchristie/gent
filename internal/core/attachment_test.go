@@ -320,6 +320,16 @@ func TestFileFailuresPreserveAcceptedTurn(t *testing.T) {
 			assert.Nil(t, result)
 			assert.Equal(t, old, recorder.batches[:prior])
 			assert.Equal(t, test.expected.acceptedBatches, len(recorder.batches)-prior)
+			// A failed Save can leave an uploaded file. Only an accepted admission counts,
+			// even if later execution failed before the model received the file.
+			view := NewRunView(handle.RunId())
+			for _, data := range recorder.batches {
+				applied, err := view.ApplyStoredBatch(data, nil, codecs)
+				require.NoError(t, err)
+				require.Equal(t, &ApplyStateResult{Status: ApplyApplied}, applied)
+			}
+			assert.Equal(t, test.expected.acceptedBatches > 0,
+				view.HasAttachment(fileID([]byte("document"))))
 			assert.Len(t, files.Reads(), test.expected.reads)
 			config.AttachmentStore, recorder.fail, config.Hooks, extra = files, false, nil, nil
 			recovered := NewRunState(handle.RunId())

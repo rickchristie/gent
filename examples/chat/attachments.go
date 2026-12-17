@@ -47,13 +47,26 @@ func (store *memoryStore) Open(_ context.Context, ref *gent.AttachmentRef) (io.R
 }
 
 func (app *application) handleAttachment(w http.ResponseWriter, r *http.Request) {
-	runId := r.URL.Query().Get("runId")
-	if !app.requireRun(w, runId) {
+	query := r.URL.Query()
+	runId, id := query.Get("runId"), query.Get("id")
+	// A hosted application must first check the authenticated user's access to this run.
+	data, exists := app.store.read(runId)
+	if !exists {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Conversation not found."})
 		return
 	}
-	// This local single-user example shares the run access check with the state endpoint.
-	// A hosted application must check the authenticated user's access to this specific run.
-	ref := &gent.AttachmentRef{RunId: runId, Id: r.URL.Query().Get("id")}
+	// Put can succeed before Save. Use the accepted archive to exclude unpublished files.
+	view, err := app.store.archive(runId, data)
+	if err != nil {
+		log.Printf("check attachment for run %s: %v", runId, err)
+		http.Error(w, "Cannot inspect saved data.", http.StatusInternalServerError)
+		return
+	}
+	if !view.HasAttachment(id) {
+		http.NotFound(w, r)
+		return
+	}
+	ref := &gent.AttachmentRef{RunId: view.RunId, Id: id}
 	src, err := app.store.Open(r.Context(), ref)
 	if errors.Is(err, fs.ErrNotExist) {
 		http.NotFound(w, r)

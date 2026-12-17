@@ -56,8 +56,20 @@ v4, the PDF appears as a reference in the `SaveBatch`, `RunStateSnapshot`, and `
 Inspecting the task, replaying saved batches, or opening the run inspector reads zero files.
 Use `codecs.MarshalRunViewDisplay(view)` to send these references to the explorer.
 [Inspect a saved run](/start/inspect-run/).
-For a preview, check the viewer's access to the run, then copy the selected `ref` to the writer
-`dst`.
+
+For a download request, first check the viewer's access to the run. Replay its accepted batches
+into `view`. Use `view.HasAttachment(id)` before you open a file or sign a download link. A file
+can exist in storage even if the batch that refers to it failed to save.
+
+{{example:attachment-check}}
+
+The check uses the run ID and file ID in typed references. It includes earlier messages after
+compaction. A file ID in text or application data does not count. This SQLite store needs only
+the two IDs to open the file. Use the authorized run ID from the view, even if the browser sends
+a different one.
+
+The check reads no files. A file can still be missing from storage. Handle that error when
+`copyAttachment` opens the selected file and copies it to the writer `dst`.
 
 {{example:attachment-preview}}
 

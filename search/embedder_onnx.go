@@ -5,6 +5,7 @@ package search
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -35,6 +36,7 @@ type onnxEmbedder struct {
 	queryPrefix    string
 	passagePrefix  string
 	maxSeqLen      int
+	targetTokens   int
 	hiddenDim      int // final output dimensionality (what Dimensions() returns)
 	modelDim       int // ONNX model's native hidden dim (for output tensor shape)
 	pooling        PoolingStrategy
@@ -102,8 +104,7 @@ func NewOnnxEmbedder(cfg common.ModelConfig, opts OnnxOptions) (Embedder, error)
 			"Run 'gent setup onnx' to install native libraries", ortInitErr)}
 	}
 
-	// Load tokenizer from bytes.
-	tk, err := tokenizers.FromBytes(tokenizerData)
+	tk, err := loadFullTokenizer(tokenizerData)
 	if err != nil {
 		return nil, fmt.Errorf("search: tokenizer load failed: %w", err)
 	}
@@ -119,6 +120,7 @@ func NewOnnxEmbedder(cfg common.ModelConfig, opts OnnxOptions) (Embedder, error)
 		queryPrefix:    cfg.QueryPrefix,
 		passagePrefix:  cfg.PassagePrefix,
 		maxSeqLen:      maxSeqLen,
+		targetTokens:   cfg.OptimalChunkTokens,
 		hiddenDim:      cfg.Dimensions,
 		modelDim:       modelDim,
 		pooling:        cfg.Pooling,
@@ -151,6 +153,24 @@ func NewOnnxEmbedder(cfg common.ModelConfig, opts OnnxOptions) (Embedder, error)
 	}
 
 	return e, nil
+}
+
+// A tokenizer can discard tokens before Gent sees the sequence, even below model capacity.
+// Disable only its length cutoff. Changing fixed padding can change valid ONNX results.
+func loadFullTokenizer(data []byte) (*tokenizers.Tokenizer, error) {
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(data, &config); err != nil {
+		return nil, err
+	}
+	if cutoff := config["truncation"]; cutoff != nil && string(cutoff) != "null" {
+		delete(config, "truncation")
+		full, err := json.Marshal(config)
+		if err != nil {
+			return nil, err
+		}
+		data = full
+	}
+	return tokenizers.FromBytes(data)
 }
 
 // loadData loads from a file path (preferred) or falls back to raw bytes.
@@ -191,24 +211,65 @@ func (e *onnxEmbedder) EmbedTextBatch(
 	return results, nil
 }
 
-func (e *onnxEmbedder) Dimensions() int { return e.hiddenDim }
-func (e *onnxEmbedder) MaxTokens() int  { return e.maxSeqLen }
+func (e *onnxEmbedder) Dimensions() int         { return e.hiddenDim }
+func (e *onnxEmbedder) MaxTokens() int          { return e.maxSeqLen }
+func (e *onnxEmbedder) OptimalChunkTokens() int { return e.targetTokens }
 
 // A function pointer cannot identify captured settings across restarts.
 func (e *onnxEmbedder) cacheIdentity() (cacheDigest, bool) {
 	return e.identity, e.postProcess != nil
 }
 
-// TokenCount returns the number of tokens the text produces when tokenized. This only runs
-// the tokenizer (~12μs), not ONNX inference (~15-200ms).
 func (e *onnxEmbedder) TokenCount(text string) int {
+	count, err := e.countTokens(text, false)
+	if err != nil {
+		return -1
+	}
+	return count
+}
+
+func (e *onnxEmbedder) PassageTokenCount(text string) (int, error) {
+	return e.countTokens(e.passagePrefix+text, true)
+}
+
+func (e *onnxEmbedder) countTokens(text string, passage bool) (int, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.closed {
-		return 0
+		if passage {
+			return 0, errors.New("search: embedder is closed")
+		}
+		return 0, nil
 	}
-	ids, _ := e.tokenizer.Encode(text, true)
-	return len(ids)
+	enc, err := e.tokenize(text, tokenizers.WithReturnAttentionMask())
+	if err != nil {
+		return 0, err
+	}
+	// The target counts active tokens. An oversized padded tensor must still be split.
+	if passage && len(enc.IDs) > e.maxSeqLen {
+		return len(enc.IDs), nil
+	}
+	count := 0
+	for _, active := range enc.AttentionMask {
+		if active != 0 {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// Callers hold the read lock so Close cannot release the native tokenizer during encoding.
+func (e *onnxEmbedder) tokenize(
+	text string, options ...tokenizers.EncodeOption,
+) (tokenizers.Encoding, error) {
+	if err := validateEmbeddingText(text); err != nil {
+		return tokenizers.Encoding{}, err
+	}
+	enc, err := e.tokenizer.EncodeWithOptionsErr(text, true, options...)
+	if err != nil {
+		return tokenizers.Encoding{}, fmt.Errorf("search: tokenize embedding input: %w", err)
+	}
+	return enc, nil
 }
 
 func (e *onnxEmbedder) Close() error {
@@ -313,20 +374,22 @@ func (e *onnxEmbedder) embed(ctx context.Context, text string) (embedding []floa
 		return nil, errors.New("search: embedder is closed")
 	}
 	// Tokenize.
-	enc := e.tokenizer.EncodeWithOptions(text, true,
+	enc, err := e.tokenize(text,
 		tokenizers.WithReturnAttentionMask(), tokenizers.WithReturnTypeIDs(),
 	)
+	if err != nil {
+		return nil, err
+	}
 	tokenIDs := enc.IDs
 	attentionMask := enc.AttentionMask
 	typeIDs := enc.TypeIDs
 
-	// Truncate to max sequence length.
+	// The tokenizer has seen the complete query or passage, including the model prefix.
+	// A truncated vector could otherwise be stored under the full text's cache key.
 	seqLen := len(tokenIDs)
 	if seqLen > e.maxSeqLen {
-		seqLen = e.maxSeqLen
-		tokenIDs = tokenIDs[:seqLen]
-		attentionMask = attentionMask[:seqLen]
-		typeIDs = typeIDs[:seqLen]
+		return nil, fmt.Errorf("%w: received %d tokens, maximum %d",
+			ErrInputTooLong, seqLen, e.maxSeqLen)
 	}
 
 	// Convert to int64 for ONNX.

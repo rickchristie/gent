@@ -31,8 +31,8 @@ type Fuser interface {
 // or set to false pass their scores through unchanged (correct for cosine similarity which
 // is already in [0, 1]).
 //
-// The snippet for each fused result comes from the source with the highest weighted
-// contribution for that document. Equal contributions use the first source by name.
+// The snippet and location both come from the source with the highest weighted contribution
+// for that document, even when its snippet is empty. Ties use the first source by name.
 //
 // Fuse sorts by descending fused score, then by ascending document ID in Go string order.
 // It applies topK after sorting so a tie at the cutoff always selects the same documents.

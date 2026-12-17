@@ -3,6 +3,7 @@ package ecommerce
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -203,7 +204,11 @@ func (f *EcommerceFixture) PolicySuggestionPrompt(
 	suggestions, err := f.policySearch.SuggestPolicies(
 		ctx, text, 3,
 	)
-	if err != nil || len(suggestions) == 0 {
+	if err != nil {
+		log.Printf("Ecommerce policy suggestions failed: %v", err)
+		return ""
+	}
+	if len(suggestions) == 0 {
 		return ""
 	}
 	var sb strings.Builder

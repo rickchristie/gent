@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 
 	"github.com/rickchristie/gent"
 )
@@ -64,6 +65,18 @@ func (files *SQLiteFiles) Open(ctx context.Context, ref *gent.AttachmentRef) (
 }
 
 // docs:end attachment-open
+
+// The handler supplies the replayed view for a run the viewer can access.
+func (files *SQLiteFiles) preview(ctx context.Context, view *gent.RunView, id string,
+	dst io.Writer) error {
+	// docs:start attachment-check
+	if !view.HasAttachment(id) {
+		return fs.ErrNotExist
+	}
+	ref := &gent.AttachmentRef{RunId: view.RunId, Id: id}
+	return copyAttachment(ctx, files, ref, dst)
+	// docs:end attachment-check
+}
 
 func copyAttachment(ctx context.Context, files gent.AttachmentStore, ref *gent.AttachmentRef,
 	dst io.Writer) error {

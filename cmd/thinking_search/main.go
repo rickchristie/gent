@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"regexp"
 	"strings"
@@ -54,6 +55,7 @@ func main() {
 				ctx, chunk.Text,
 			)
 			if err != nil {
+				log.Printf("Tool search failed for thinking block %d: %v", i+1, err)
 				continue
 			}
 			for rank, name := range toolNames.Names {

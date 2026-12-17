@@ -45,8 +45,11 @@ See [Save batches](/storage/save-batches/) for accepted savepoints and
 ## Inspect provider files
 
 Original prompts and effective requests expose ordered text and attachment references. Replaying
-a batch, opening a RunView, or reading an event performs zero file reads. For one preview, open
-the selected descriptor with the run's attachment store.
+a batch, opening a RunView, or reading an event performs zero file reads. After you check access
+to the run, call `view.HasAttachment(id)` on the replayed view. It checks the latest checkpoint,
+all history entries and accepted events, including tool results and provider file references.
+The check uses only metadata. An upload alone or a file ID in text does not count. Open the file
+with the run's attachment store and handle read errors.
 [Preview one saved file](/start/attachment-store/#preview-one-saved-file).
 
 To inspect the original native JSON for one model response, select its

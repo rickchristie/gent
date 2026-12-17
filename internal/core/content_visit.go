@@ -1,5 +1,10 @@
 package gent
 
+import (
+	"maps"
+	"slices"
+)
+
 // Visit only model content. Application metadata, private codec payloads, and native JSON use
 // their own contracts. One nested part can occur inside a cache, assistant group, or tool reply.
 func visitContent(parts []ContentPart, visit func(ContentPart)) {
@@ -26,14 +31,28 @@ func visitNativeFiles(native *ProviderContinuation, visit func(ContentPart)) {
 	if native == nil {
 		return
 	}
-	for _, item := range native.FileItems {
-		if item == nil {
-			continue
+	// Native files use sparse item indexes. Only multiple items need a sort to keep
+	// provider order. Avoid allocating an index for the common single-item response.
+	if len(native.FileItems) <= 1 {
+		for _, item := range native.FileItems {
+			visitNativeItem(item, visit)
 		}
-		if item.Exact != nil {
-			visit(item.Exact)
-		}
-		for _, ref := range item.Files {
+		return
+	}
+	for _, index := range slices.Sorted(maps.Keys(native.FileItems)) {
+		visitNativeItem(native.FileItems[index], visit)
+	}
+}
+
+func visitNativeItem(item *NativeFileItem, visit func(ContentPart)) {
+	if item == nil {
+		return
+	}
+	if item.Exact != nil {
+		visit(item.Exact)
+	}
+	for _, ref := range item.Files {
+		if ref != nil {
 			visit(ref)
 		}
 	}
@@ -48,47 +67,67 @@ func visitMessages(messages []*ModelMessage, visit func(ContentPart)) {
 	}
 }
 
-func (data *runStateData) visitRetainedParts(visit func(ContentPart)) {
-	if checkpoint := data.Checkpoint; checkpoint != nil {
-		for _, c := range checkpoint.Contexts {
-			visitMessages(c.Instructions, visit)
-		}
+func visitInstructions(checkpoint *Checkpoint, visit func(ContentPart)) {
+	for i := range checkpoint.Contexts {
+		visitMessages(checkpoint.Contexts[i].Instructions, visit)
 	}
-	for _, entry := range data.History.Entries {
-		for _, msg := range entry.Messages {
+}
+
+func visitHistoryEntry(entry *HistoryEntry, visit func(ContentPart)) {
+	for _, msg := range entry.Messages {
+		if msg != nil {
 			visitContent(msg.Parts, visit)
 			visitNativeFiles(msg.Continuation, visit)
 		}
 	}
-	if outcome := data.LastOutcome; outcome != nil && outcome.Result != nil {
-		visitContent(outcome.Result.Output, visit)
-		if refusal := outcome.Result.Refusal; refusal != nil {
-			visitContent(refusal.Content, visit)
-		}
+}
+
+func visitResultParts(parts []ContentPart, refusal *ModelRefusal, visit func(ContentPart)) {
+	visitContent(parts, visit)
+	if refusal != nil {
+		visitContent(refusal.Content, visit)
 	}
+}
+
+func visitOutcomeParts(outcome *SavedOutcome, visit func(ContentPart)) {
+	if outcome != nil && outcome.Result != nil {
+		visitResultParts(outcome.Result.Output, outcome.Result.Refusal, visit)
+	}
+}
+
+func (data *runStateData) visitRetainedParts(visit func(ContentPart)) {
+	if data.Checkpoint != nil {
+		visitInstructions(data.Checkpoint, visit)
+	}
+	for _, entry := range data.History.Entries {
+		visitHistoryEntry(entry, visit)
+	}
+	visitOutcomeParts(data.LastOutcome, visit)
 	// Only evidence retained for recovery is part of the next batch's addressing scope.
 	for _, event := range data.Evidence {
-		switch call := event.Payload.(type) {
-		case *BeforeModelCallEvent:
-			visitRequestParts(call.Request, visit)
-		case *AfterModelCallEvent:
-			visitRequestParts(call.Request, visit)
-			if call.Response != nil {
-				for _, choice := range call.Response.Choices {
-					if choice != nil {
-						visitContent(choice.Parts, visit)
-						if refusal := choice.Completion.Refusal; refusal != nil {
-							visitContent(refusal.Content, visit)
-						}
-						visitNativeFiles(choice.Continuation, visit)
-					}
-				}
-			}
-		case *StreamChunk:
-			visitContent(call.Content, visit)
-		case *OutputValidationEvent:
-			visitContent(call.Steering, visit)
+		visitModelEventParts(event.Payload, visit)
+	}
+}
+
+func visitModelEventParts(payload any, visit func(ContentPart)) {
+	switch call := payload.(type) {
+	case *BeforeModelCallEvent:
+		visitRequestParts(call.Request, visit)
+	case *AfterModelCallEvent:
+		visitRequestParts(call.Request, visit)
+		if call.Response == nil {
+			return
 		}
+		for _, choice := range call.Response.Choices {
+			if choice != nil {
+				visitResultParts(choice.Parts, choice.Completion.Refusal, visit)
+				visitNativeFiles(choice.Continuation, visit)
+			}
+		}
+	case *StreamChunk:
+		visitContent(call.Content, visit)
+	case *OutputValidationEvent:
+		visitContent(call.Steering, visit)
 	}
 }
 

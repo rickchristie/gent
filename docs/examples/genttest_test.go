@@ -166,6 +166,42 @@ func TestGetRunViewWithGenttest(t *testing.T) {
 	assert.Equal(t, want, policy)
 }
 
+func TestFromStoredBatchesWithGenttest(t *testing.T) {
+	run := genttest.Record(t, genttest.Scenario{
+		Steps: genttest.Script{genttest.Answer{Text: "Yes."}},
+	})
+	require.NoError(t, run.Err)
+	codecs := gent.NewCodecRegistry()
+	service := viewService{openAttachmentDB(t, filepath.Join(t.TempDir(), "runs.db")), codecs}
+	service.insertRows(t, run.RunId, run.SubmittedTaskJSON(t), run.Cursor(), run.Rows())
+	ctx := t.Context()
+	tx, err := service.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var runId string
+	var head int
+	err = tx.QueryRowContext(ctx, "SELECT id, head FROM runs WHERE id = ?", run.RunId).
+		Scan(&runId, &head)
+	require.NoError(t, err)
+	batches, err := batchReader(tx, runId)(ctx, 1, head, head)
+	require.NoError(t, err)
+	assert.Equal(t, run.Rows(), batches)
+
+	// docs:start genttest-stored-batches
+	accepted := genttest.FromStoredBatches(t, codecs, runId, batches)
+	require.Equal(t, head, accepted.Cursor())
+	view := accepted.RunView(t)
+	assert.Equal(t, runId, view.RunId)
+
+	outcome := accepted.Outcome(t)
+	require.NotNil(t, outcome)
+	answer, err := outcome.Text()
+	require.NoError(t, err)
+	assert.Equal(t, "Yes.", answer)
+	// docs:end genttest-stored-batches
+	assert.Equal(t, run.RunView(t), view)
+}
+
 func TestAcceptedOutcomeWithGenttest(t *testing.T) {
 	// docs:start genttest-outcome
 	run := genttest.Record(t, genttest.Scenario{
@@ -207,6 +243,21 @@ func TestAcceptedOutcomeWithGenttest(t *testing.T) {
 	text, err := opened.Text()
 	require.NoError(t, err)
 	assert.Equal(t, reply, text)
+}
+
+func TestWrongAnswerTypeWithGenttest(t *testing.T) {
+	// docs:start genttest-outcome-case
+	outcome := genttest.OutcomeCase(t, genttest.WrongAnswerType)
+	require.Equal(t, gent.TerminationSuccess, outcome.Result.TerminationReason)
+
+	reply, err := outcome.Text()
+	require.Error(t, err)
+	assert.Equal(t, "", reply)
+	// docs:end genttest-outcome-case
+
+	answer, err := output.DecodeAnswer[int](outcome)
+	require.NoError(t, err)
+	assert.Equal(t, 99, answer)
 }
 
 func TestGetRunViewReceiptMismatch(t *testing.T) {

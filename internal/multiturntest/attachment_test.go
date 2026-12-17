@@ -13,12 +13,61 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// Compact the file out before the first model call. Only the archive can still show it.
+func TestRunViewHasAttachmentAfterCompaction(t *testing.T) {
+	files, codecs := tt.Files(), gent.NewCodecRegistry()
+	recorder := &memoryRecorder{codecs: codecs}
+	model := tt.NewMockModel().AddResponse("Done.", 10, 2)
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{Runtime: tt.Runtime(model), Codecs: codecs, Recorder: recorder,
+			AttachmentStore: files, CompactionTrigger: eachIterationCompaction{},
+			CompactionStrategy: compaction.NewSlidingWindow(1)})
+	execCtx, err := runner.NewExecutionContext(t.Context(), "file archive")
+	require.NoError(t, err)
+	defer execCtx.Release()
+	body := []byte("previous report")
+	task := gent.NewTask(gent.PDFPart(body))
+	latest := gent.TextParts(gent.ChatMessageTypeHuman, "Ignore the old report.")
+	task.Messages = append(task.Messages, latest)
+	answer, result, err := runner.NewTurn(execCtx, task)
+	require.NoError(t, err)
+	require.Equal(t, gent.ExecutionFinished, result.Status)
+	assert.Equal(t, "Done.", answer)
+	assert.Equal(t, [][]*gent.ModelMessage{{latest}}, model.CapturedMessages)
+	assert.Equal(t, []gent.ExecutionPhase{gent.PhaseInitial, gent.PhaseCompactionCompleted,
+		gent.PhaseIterationReady, gent.PhaseTerminal}, recorder.phases)
+
+	view := gent.NewRunView(execCtx.RunId())
+	ref := tt.FileRef(view.RunId, "application/pdf", body)
+	assert.False(t, view.HasAttachment(ref.Id))
+	for _, data := range recorder.batches {
+		applied, err := view.ApplyStoredBatch(data, nil, codecs)
+		require.NoError(t, err)
+		require.Equal(t, &gent.ApplyStateResult{Status: gent.ApplyApplied}, applied)
+		assert.True(t, view.HasAttachment(ref.Id))
+	}
+	entry := view.History.Entries[0]
+	assert.Equal(t, []gent.ContentPart{ref}, entry.Messages[0].Parts)
+	_, active := execCtx.History().Entry(entry.Id)
+	assert.False(t, active)
+	archive, err := codecs.Marshal(view)
+	require.NoError(t, err)
+	var restored gent.RunView
+	require.NoError(t, codecs.Unmarshal(archive, &restored))
+	assert.True(t, restored.HasAttachment(ref.Id))
+	after, err := codecs.Marshal(&restored)
+	require.NoError(t, err)
+	assert.Equal(t, archive, after)
+	assert.Empty(t, files.Reads())
+}
 
 // A byte-valued output and the public event describe the same successful turn. Only the
 // consumer that asks for bytes should read them. Replay and Restore need no file service.
@@ -123,13 +172,15 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 		assert.Equal(t, 0, bytes.Count(archive, encoded), "file in saved RunView")
 		assert.Equal(t, 0, bytes.Count(diagnostic, encoded), "file in diagnostic JSON")
 		before := files.Reads()
-		items, err := responses[i].ReadItems(ctx, files)
-		require.NoError(t, err)
-		assert.Equal(t, []json.RawMessage{raw[i]}, items)
 		ref := tt.FileRef(handle.RunId(), "image/png", body)
 		if i == 2 {
 			ref = tt.FileRef(handle.RunId(), "application/json", raw[i])
 		}
+		assert.True(t, restored.HasAttachment(ref.Id))
+		assert.Equal(t, before, files.Reads())
+		items, err := responses[i].ReadItems(ctx, files)
+		require.NoError(t, err)
+		assert.Equal(t, []json.RawMessage{raw[i]}, items)
 		assert.Equal(t, append(before, [2]string{ref.RunId, ref.Id}), files.Reads())
 		_, err = responses[i].ReadItems(ctx, tt.Files())
 		key := [2]string{ref.RunId, ref.Id}

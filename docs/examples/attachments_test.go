@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"testing"
 	"testing/iotest"
@@ -14,6 +15,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/embed"
 	// docs:end attachment-driver
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,6 +75,42 @@ Report
 	reader, err := files.Open(ctx, &gent.AttachmentRef{RunId: "another-run", Id: ref.Id})
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	assert.Nil(t, reader)
+}
+
+func TestSQLiteAttachmentPreview(t *testing.T) {
+	ctx := t.Context()
+	files, err := NewSQLiteFiles(ctx, openAttachmentDB(t, filepath.Join(t.TempDir(), "files.db")))
+	require.NoError(t, err)
+	// docs:start genttest-attachments
+	body := genttest.SamplePDF()
+	run := genttest.Record(t, genttest.Scenario{Task: gent.NewTask(gent.PDFPart(body))})
+	require.NoError(t, run.Err)
+	refs := run.Prefix(1).Attachments(t)
+	require.Len(t, refs, 1)
+	ref := refs[0]
+	// docs:end genttest-attachments
+	require.NoError(t, files.Put(ctx, ref, bytes.NewReader(body)))
+
+	type input struct{ view *gent.RunView }
+	type expected struct {
+		err  error
+		body []byte
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	for _, tc := range []testCase{
+		{"before admission", input{run.Prefix(0).RunView(t)}, expected{err: fs.ErrNotExist}},
+		{"accepted file", input{run.Prefix(1).RunView(t)}, expected{body: body}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var preview bytes.Buffer
+			err := files.preview(ctx, tc.input.view, ref.Id, &preview)
+			assert.Equal(t, tc.expected, expected{err, preview.Bytes()})
+		})
+	}
 }
 
 func TestSQLiteAttachmentRetries(t *testing.T) {
