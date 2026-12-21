@@ -199,3 +199,41 @@ func TestIndexToolSearcher_IdAndGuidance(t *testing.T) {
 	assert.Equal(t, "hybrid", engine.Id())
 	assert.Equal(t, "Custom guidance", engine.SearchGuidance())
 }
+
+func TestToolSearchFingerprint(t *testing.T) {
+	type input struct{ tool testIndexableTool }
+	type expected struct{ same bool }
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	original := testIndexableTool{name: "rent", domain: "fees", description: "cost",
+		categories: []string{"first"}, keywords: []string{"second"}, syntheticQueries: []string{"last"}}
+	edit := func(change func(*testIndexableTool)) input {
+		tool := original
+		change(&tool)
+		return input{tool}
+	}
+	tests := []testCase{
+		{"unchanged", input{original}, expected{true}},
+		{"name", edit(func(x *testIndexableTool) { x.name = "visit" }), expected{}},
+		{"domain", edit(func(x *testIndexableTool) { x.domain = "schedule" }), expected{}},
+		{"description", edit(func(x *testIndexableTool) { x.description = "visit" }), expected{}},
+		{"category", edit(func(x *testIndexableTool) { x.categories = []string{"other"} }), expected{}},
+		{"keyword", edit(func(x *testIndexableTool) { x.keywords = []string{"other"} }), expected{}},
+		{"queries", edit(func(x *testIndexableTool) { x.syntheticQueries = nil }), expected{}},
+		{"list boundaries", edit(func(x *testIndexableTool) {
+			x.categories = nil
+			x.keywords = []string{"first", "second"}
+		}), expected{}},
+	}
+	for _, adapter := range []search.DocumentFingerprinter[gent.IndexableTool]{
+		&ToolBleveAdapter{}, &ToolChunkAdapter{},
+	} {
+		before := adapter.Fingerprint(&original)
+		for _, tc := range tests {
+			assert.Equal(t, tc.expected.same, adapter.Fingerprint(&tc.input.tool) == before, tc.name)
+		}
+	}
+}

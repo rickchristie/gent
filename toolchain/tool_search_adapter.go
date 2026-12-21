@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"strings"
 
@@ -28,6 +29,26 @@ import (
 //   - Synthetic queries match (1.5) — natural language intent
 //   - Description match (1.0) — general topic overlap
 type ToolBleveAdapter struct{}
+
+// Fingerprint covers all fields used by the lexical and semantic adapters.
+func (*ToolBleveAdapter) Fingerprint(tool gent.IndexableTool) [sha256.Size]byte {
+	return toolFingerprint(tool)
+}
+
+// Include both list counts and string lengths. A separator can occur in tool text.
+func toolFingerprint(tool gent.IndexableTool) [sha256.Size]byte {
+	h := sha256.New()
+	for _, value := range []string{tool.Name(), tool.Domain(), tool.Description()} {
+		fmt.Fprintf(h, "%d:%s", len(value), value)
+	}
+	for _, list := range [][]string{tool.Categories(), tool.Keywords(), tool.SyntheticQueries()} {
+		fmt.Fprintf(h, "%d:", len(list))
+		for _, value := range list {
+			fmt.Fprintf(h, "%d:%s", len(value), value)
+		}
+	}
+	return [sha256.Size]byte(h.Sum(nil))
+}
 
 func (a *ToolBleveAdapter) Mapping() mapping.IndexMapping {
 	keyword := bleve.NewKeywordFieldMapping()
@@ -129,6 +150,11 @@ func (a *ToolBleveAdapter) Query(queryText string) (query.Query, error) {
 // descriptions, keywords, or synthetic queries, so the chunker ensures no chunk exceeds
 // the model's maximum sequence length.
 type ToolChunkAdapter struct{}
+
+// Fingerprint includes example queries even when snippet text is disabled.
+func (*ToolChunkAdapter) Fingerprint(tool gent.IndexableTool) [sha256.Size]byte {
+	return toolFingerprint(tool)
+}
 
 func (a *ToolChunkAdapter) Chunks(
 	tool gent.IndexableTool, tc search.TokenCounter, maxTokens int,

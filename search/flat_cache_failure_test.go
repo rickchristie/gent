@@ -272,18 +272,18 @@ func FuzzFlatCacheFile(f *testing.F) {
 			"a": {chunks: []cachedChunk{{snippet: "present"}}},
 		},
 	}
-	require.NoError(f, writeCatalog(f.Context(), &buf, catalog, 1024))
-	f.Add(buf.Bytes()[:buf.Len()-sha256.Size])
+	require.NoError(f, writeRecords(f.Context(), &buf, catalog, 1024))
+	f.Add(buf.Bytes())
 	f.Add([]byte(cacheHeader))
 	f.Fuzz(func(t *testing.T, body []byte) {
-		got, err := decodeCatalog(t.Context(), body, cacheDigest{}, 1)
+		got, err := decodeCatalog(t.Context(), body, cacheDigest{}, 1, nil)
 		if err != nil || got == nil {
 			return
 		}
 		var data bytes.Buffer
-		require.NoError(t, writeCatalog(t.Context(), &data, got, len(body)+sha256.Size))
+		require.NoError(t, writeRecords(t.Context(), &data, got, len(body)))
 		raw := data.Bytes()
-		replay, err := decodeCatalog(t.Context(), raw[:len(raw)-sha256.Size], cacheDigest{}, 1)
+		replay, err := decodeCatalog(t.Context(), raw, cacheDigest{}, 1, nil)
 		require.NoError(t, err)
 		assert.Equal(t, got.documents, replay.documents)
 		assert.Equal(t, got.chunking, replay.chunking)

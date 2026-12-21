@@ -113,16 +113,24 @@ for the number of chunks in the published vector index. See the
 
 ### Reuse document embeddings
 
-Open one `FlatIndexCache` for the catalog. Pass `search.WithPersistentCache(cache)` to each
-new vector index and call `Swap` with all current documents. The cache works with
-`FusedIndex.Swap`. Only the vector index uses the file. The keyword index still rebuilds.
+Use `WithBlevePersistentCache(BleveCacheConfig{Path: words, IndexVersion: "v1"})` for
+native lexical storage. Open one `FlatIndexCache` for vectors and pass it to
+`WithPersistentCache(cache)`. Use private local directories. Close the Bleve index and cache
+when finished. In-memory indexes need no storage options.
 
-A `DocumentFingerprinter` can skip chunking unchanged documents. Otherwise Gent prepares
-the chunks again. Both paths reuse vectors for equal embedding inputs under a compatible
-model. Inspect `index.IndexingStats()` for computation counts and cache errors.
-The first build after v0.20.0 recomputes vectors because old entries can omit input tokens.
-Change `ChunkingVersion` when your adapter changes its splitting, prefix or overlap rules.
-See [cache setup](../docs/content/search/documents.md#reuse-embeddings-across-restarts).
+- `loaded, err := index.Load(ctx)` restores a compatible catalog without source documents
+  or inference. A fused load requires the same publication on every built-in source.
+- `index.Sync(ctx, docs)` reconciles the full catalog. Nil is an error. An empty map clears it.
+- `index.Add(ctx, id, doc)` and `index.Remove(id)` persist one change. A vector update
+  appends a checksummed record. Periodic compaction reclaims old records.
+
+After a partial failure, retry `Sync` with the full source. Each source can reuse its own
+successful work. A `DocumentFingerprinter` avoids unchanged conversions and chunking. A vector
+can serve identical embedding inputs. Read each source's `IndexingStats()` for the counts.
+If a query matches several indexed fields, Bleve uses field name order to select the first
+available highlight and the first matching location. Ranking uses a stable term order.
+The application decides when data is fresh and checks access before disclosing a result.
+See [setup and recovery](../docs/content/search/documents.md#reuse-embeddings-across-restarts).
 
 ### Build context around a search match
 

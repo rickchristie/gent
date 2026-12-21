@@ -82,13 +82,13 @@ Open from ten.`
 		t.Log(tc.name)
 		cache, err := openPolicyCache(path, "constant-v1")
 		require.NoError(t, err)
-		keyword, err := search.NewBleveIndex(&policy.PolicyBleveAdapter{})
+		keyword, err := openPolicyWords(filepath.Join(path, "words"))
 		require.NoError(t, err)
 		docs := map[string]*policy.Policy{
 			"tour": {Id: "tour", FullContent: tc.input.content,
 				SyntheticQueries: []string{"Can I visit?"}},
 		}
-		index, stats, err := cachedPolicyCatalog(t.Context(), keyword, fixtureEmbedder{}, cache, docs)
+		index, stats, err := persistentPolicyCatalog(t.Context(), keyword, fixtureEmbedder{}, cache, docs)
 		require.NoError(t, err)
 		assert.Equal(t, tc.expected.stats, stats)
 		require.NoError(t, cache.Close())
@@ -103,6 +103,45 @@ Open from ten.`
 		}}, got)
 		require.NoError(t, keyword.Close())
 	}
+}
+
+func TestRestorePolicies(t *testing.T) {
+	ctx := t.Context()
+	path := t.TempDir()
+	initial := &policy.Policy{Id: "tour", FullContent: "Open from noon."}
+	current := &policy.Policy{Id: "fee", FullContent: "The fee is ten."}
+	calls := 0
+	readAll := func(context.Context) (map[string]*policy.Policy, error) {
+		calls++
+		return map[string]*policy.Policy{"tour": initial}, nil
+	}
+	open := func() (*search.FusedIndex[*policy.Policy], func()) {
+		cache, err := openPolicyCache(filepath.Join(path, "vectors"), "constant-v1")
+		require.NoError(t, err)
+		words, err := openPolicyWords(filepath.Join(path, "words"))
+		require.NoError(t, err)
+		flat := search.NewFlatIndex(&policy.PolicyChunkAdapter{}, fixtureEmbedder{},
+			search.WithPersistentCache(cache))
+		return fusedSearch(words, flat), func() {
+			require.NoError(t, words.Close())
+			require.NoError(t, cache.Close())
+		}
+	}
+	index, closeIndex := open()
+	require.NoError(t, restorePolicies(ctx, index, readAll))
+	require.NoError(t, policyChanges(ctx, index, current, initial.Id))
+	before, err := index.Search(ctx, "appointment", 1)
+	require.NoError(t, err)
+	require.Len(t, before, 1)
+	assert.Equal(t, current.Id, before[0].Id)
+	closeIndex()
+	index, closeIndex = open()
+	defer closeIndex()
+	require.NoError(t, restorePolicies(ctx, index, readAll))
+	assert.Equal(t, 1, calls)
+	after, err := index.Search(ctx, "appointment", 1)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
 }
 
 func TestArticleFingerprint(t *testing.T) {

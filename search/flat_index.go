@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"sync"
-
-	"golang.org/x/sync/semaphore"
 )
 
 // ErrChunkLimitExceeded means the proposed index would contain more chunks than
@@ -88,9 +85,10 @@ type FlatIndex[Doc any] struct {
 	mu       sync.RWMutex
 	stats    IndexingStats
 
-	// A bounded Add must keep its capacity until publication. Serialize increases
-	// separately so searches and counts can still read the index during embedding.
-	writers *semaphore.Weighted
+	// Writers own the catalog. Searches use only the published vector slice.
+	writers  *indexWriter
+	local    *cachedCatalog
+	revision generation
 }
 
 // NewFlatIndex creates a FlatIndex. By default, Swap embeds one document at a time
@@ -103,8 +101,10 @@ func NewFlatIndex[Doc any](
 		option(&config)
 	}
 	f := &FlatIndex[Doc]{flatConfig: config, adapter: adapter, embedder: embedder}
-	if f.maxChunks >= 0 {
-		f.writers = semaphore.NewWeighted(1)
+	if f.cache != nil {
+		f.writers = f.cache.lock
+	} else {
+		f.writers = newIndexWriter()
 	}
 	return f
 }
@@ -209,210 +209,38 @@ func (f *FlatIndex[Doc]) Search(
 	return results, nil
 }
 
-// Add indexes a single document. The document is converted to chunks via the ChunkAdapter,
-// each chunk is embedded, and all resulting vectors are stored. If a document with the same
-// ID already exists, it is replaced. If this would exceed the chunk limit, Add returns
-// [ErrChunkLimitExceeded] before embedding and keeps the old document.
+// Load opens the last compatible catalog. It does no chunking or inference.
+func (f *FlatIndex[Doc]) Load(ctx context.Context) (bool, error) {
+	return loadIndex[Doc](ctx, f)
+}
+
+// Add inserts or replaces a document. It checks the new chunk count before embedding.
+// With a cache, a write failure returns an error and keeps the previous live document.
 func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if f.maxChunks >= 0 {
-		// Wait before chunking so queued writers do not retain prepared documents.
-		if err := f.writers.Acquire(ctx, 1); err != nil {
-			return err
-		}
-		defer f.writers.Release(1)
-	}
-	chunks, err := f.adapter.Chunks(doc, f.embedder, f.embedder.MaxTokens())
-	if err != nil {
-		return fmt.Errorf("search: chunk adapter failed: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if f.maxChunks >= 0 && !f.fitsReplacement(id, len(chunks)) {
-		return fmt.Errorf("%w: maximum %d", ErrChunkLimitExceeded, f.maxChunks)
-	}
-
-	newVectors, texts, err := f.appendChunks(nil, id, chunks)
-	if err != nil {
-		return err
-	}
-	if err := f.embed(ctx, newVectors, texts, ""); err != nil {
-		return err
-	}
-
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	f.removeLocked(id)
-	f.vectors = append(f.vectors, newVectors...)
-	return nil
+	return updateIndex(ctx, f, change[Doc]{op: addDocument, id: id, docs: map[string]Doc{id: doc}})
 }
 
-// Only scan for the old document if the new chunks do not fit in the free space.
-// Remove can only free space, so it need not wait for a pending Add.
-func (f *FlatIndex[Doc]) fitsReplacement(id string, count int) bool {
-	if count > f.maxChunks {
-		return false
-	}
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	free := f.maxChunks - len(f.vectors)
-	if count <= free {
-		return true
-	}
-	for i := range f.vectors {
-		if f.vectors[i].docID != id {
-			continue
-		}
-		free++
-		if count <= free {
-			return true
-		}
-	}
-	return false
-}
-
-// Remove deletes all vectors for a document ID.
+// Remove deletes all chunks for one ID, including its cached fingerprint.
 func (f *FlatIndex[Doc]) Remove(id string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.removeLocked(id)
-	return nil
+	return updateIndex(context.Background(), f, change[Doc]{op: removeDocument, id: id})
 }
 
-// Swap atomically replaces the entire index. [WithPersistentCache] can reuse chunks and
-// embeddings from a previous Swap. [WithMaxChunks] counts all chunks before embedding
-// any document. It stops early on overflow and returns [ErrChunkLimitExceeded].
+// Swap replaces all documents. As before, a cache failure permits an in-memory
+// replacement and is visible in [FlatIndex.IndexingStats]. Use Sync for a required write.
 func (f *FlatIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
-	build, err := f.prepareSwap(ctx, docs)
-	if err != nil {
-		return err
-	}
-	return build.finish(ctx)
+	return updateIndex(ctx, f, change[Doc]{op: swapCatalog, docs: docs})
 }
 
-// Each pending batch covers the next consecutive group of vectors in document order.
-// Keep only the embedding texts and the result fields, never the adapter's metadata.
-type flatSwap[Doc any] struct {
-	index   *FlatIndex[Doc]
-	vectors []storedVector
-	pending [][]string
-	update  *cacheUpdate
-	stats   IndexingStats
+// Sync reconciles the complete non-nil catalog. It reuses identical embedding inputs
+// and skips chunking unchanged documents when the adapter implements [DocumentFingerprinter].
+func (f *FlatIndex[Doc]) Sync(ctx context.Context, docs map[string]Doc) error {
+	if docs == nil {
+		return errNilCatalog
+	}
+	return updateIndex(ctx, f, change[Doc]{op: syncCatalog, docs: docs})
 }
 
-func (f *FlatIndex[Doc]) prepareSwap(
-	ctx context.Context, docs map[string]Doc,
-) (*flatSwap[Doc], error) {
-	build := &flatSwap[Doc]{index: f}
-	build.stats.TotalDocuments = len(docs)
-	if f.cache != nil {
-		update, err := f.cache.begin(ctx, f.embedder)
-		if err != nil {
-			return nil, err
-		}
-		build.stats.CacheError = update.warning
-		if update.next != nil {
-			build.update = update
-			return build, build.prepareCached(ctx, docs)
-		}
-	}
-	build.stats.ProcessedDocuments = len(docs)
-	for id, doc := range docs {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		chunks, err := f.adapter.Chunks(doc, f.embedder, f.embedder.MaxTokens())
-		if err != nil {
-			return nil, fmt.Errorf("search: chunk adapter failed for %s: %w", id, err)
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if len(chunks) == 0 {
-			continue
-		}
-		start := len(build.vectors)
-		if f.maxChunks >= 0 && len(chunks) > f.maxChunks-start {
-			return nil, fmt.Errorf("%w: maximum %d", ErrChunkLimitExceeded, f.maxChunks)
-		}
-		vectors, texts, err := f.appendChunks(build.vectors, id, chunks)
-		if err != nil {
-			return nil, err
-		}
-		build.vectors = vectors
-		if f.maxChunks >= 0 {
-			build.pending = append(build.pending, texts)
-			continue
-		}
-		if err := f.embed(ctx, vectors[start:], texts, " for "+id); err != nil {
-			return nil, err
-		}
-	}
-	build.stats.TotalChunks = len(build.vectors)
-	build.stats.ComputedEmbeddings = len(build.vectors)
-	return build, ctx.Err()
-}
-
-func (b *flatSwap[Doc]) finish(ctx context.Context) error {
-	f := b.index
-	if b.update != nil {
-		if err := b.embedMissing(ctx); err != nil {
-			return err
-		}
-	}
-	start := 0
-	for i, texts := range b.pending {
-		end := start + len(texts)
-		vectors := b.vectors[start:end]
-		if err := f.embed(ctx, vectors, texts, " for "+vectors[0].docID); err != nil {
-			return err
-		}
-		b.pending[i] = nil
-		start = end
-	}
-
-	// A replacement has its own budget. It can build alongside Add but must wait
-	// for Add to publish before it changes the available space.
-	if f.maxChunks >= 0 {
-		if err := f.writers.Acquire(ctx, 1); err != nil {
-			return err
-		}
-		defer f.writers.Release(1)
-	}
-	if b.update != nil {
-		if err := f.cache.publish(ctx, b.update.next); err != nil {
-			b.stats.CacheError = errors.Join(b.stats.CacheError, err)
-		}
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	f.vectors = b.vectors
-	f.stats = b.stats
-	return nil
-}
-
-func (f *FlatIndex[Doc]) embed(
-	ctx context.Context, vectors []storedVector, texts []string, where string,
-) error {
-	embeddings, err := f.embedBatch(ctx, texts, where)
-	if err != nil {
-		return err
-	}
-	for i := range vectors {
-		vectors[i].vector = embeddings[i]
-	}
-	return nil
-}
+func (f *FlatIndex[Doc]) writerLock() *indexWriter { return f.writers }
 
 func (f *FlatIndex[Doc]) embedBatch(
 	ctx context.Context, texts []string, where string,
@@ -497,26 +325,6 @@ func cosineSimilarity(a, b []float32) (float64, error) {
 
 // Validate offsets before spending an embedding request. Capture snippets before the next
 // adapter call can reuse its buffers.
-func (f *FlatIndex[Doc]) appendChunks(
-	vectors []storedVector, id string, chunks []Chunk,
-) ([]storedVector, []string, error) {
-	vectors = slices.Grow(vectors, len(chunks))
-	texts := make([]string, len(chunks))
-	for i, chunk := range chunks {
-		snippet, err := f.chunkSnippet(id, i, chunk)
-		if err != nil {
-			return nil, nil, err
-		}
-		texts[i] = chunk.Text
-		vectors = append(vectors, storedVector{
-			docID:         id,
-			snippet:       snippet,
-			snippetOffset: copyIntPtr(chunk.SnippetOffset),
-		})
-	}
-	return vectors, texts, nil
-}
-
 func (f *FlatIndex[Doc]) chunkSnippet(id string, i int, chunk Chunk) (string, error) {
 	if start := chunk.SnippetOffset; start != nil && *start < 0 {
 		return "", fmt.Errorf("search: document %q chunk %d has negative snippet offset %d",

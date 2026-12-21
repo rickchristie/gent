@@ -1,5 +1,6 @@
-SearchIndex supports Search, Add, Remove, and Swap. Adding an existing ID replaces that document.
-Swap replaces the complete catalog. Each adapter owns the document-to-index mapping.
+Use `Add` and `Remove` for individual changes. Give `Sync` the complete catalog to repair missed
+updates. Use `Load` to start from disk without reading source documents. All three built-in
+indexes support these operations. In-memory indexing remains the default.
 
 ## Search keywords
 
@@ -94,9 +95,17 @@ Implement `SearchIndex[Doc]` for another store. Implement ChunkAdapter for vecto
 BleveAdapter for keyword fields and queries. A custom Fuser combines named source results. Keep
 concurrent updates and reads safe. Close owned resources after their users finish.
 
+The original `SearchIndex` interface is unchanged. Implement `SyncIndex[Doc]` for incremental
+updates. Otherwise `FusedIndex.Sync` calls your `Swap`. Implement `LoadableIndex` to check and
+restore your own saved catalog. Without it, a fused load returns false. A custom index must
+verify its own consistency. Gent can compare publication IDs only for its built-in sources.
+
 ## Replace the catalog
 
-Use the existing `ctx` and `index`:
+Use `Swap` to replace all documents. When you know that most documents are unchanged, prefer
+`Sync`. An empty map clears the catalog. `Sync` rejects a nil map to prevent accidental deletion.
+A page of documents is not a complete catalog. Passing one page to either operation removes
+all IDs that are absent from the page.
 
 {{example:search-update}}
 
@@ -112,76 +121,120 @@ keyword index and the vector index as shown above. The application defines `errI
 
 {{example:search-chunk-limit}}
 
-With a limit, `Swap` counts cached and new chunks. It keeps pending inputs until the catalog
+With a limit, Gent counts cached and new chunks. It keeps pending inputs until the catalog
 passes the check and stops as soon as the count exceeds the limit. Documents need no temporary
 chunk field. An explicit zero allows only an empty index. Use a nonnegative limit. Without
-a limit or a cache, Gent embeds one document at a time.
+a limit or a cache, `Swap` embeds one document at a time.
 
 `ChunkCount()` reads the published index. A rejected replacement leaves its count and results
 unchanged. `Add` excludes chunks for the ID it replaces. `Remove` frees that space.
 
-`FusedIndex.Swap` checks all directly registered, capped vector indexes before it updates any
-source. Each limit applies to one index. Other failures, such as an embedding error, can still
-leave sources at different versions. Build a new pair and publish it only after `Swap` succeeds.
+`FusedIndex` checks each directly registered vector index with a limit before the first
+embedding or publication. Each limit applies to its own source.
 
 ## Reuse embeddings across restarts
 
-Keep supplying the full catalog to `Swap`. To skip repeated work, open one cache at service
-startup. Use a private local directory for each catalog. The cache has readable snippets by default.
-Give only one process access to the directory at a time.
+Use one private local directory per index and one writer process per directory. The files can
+contain sensitive source text even when snippets are disabled. Open one vector cache handle
+at service startup. Give it to each vector index that uses the same catalog.
 
 {{example:search-cache-open}}
 
-For a Gent ONNX model with no `PostProcess`, pass an empty `embeddingVersion`. Gent checks
-the loaded model and tokenizer bytes, document processing settings, token limit and dimension.
-The first `Swap` after upgrading from v0.20.0 rebuilds the vector cache automatically.
-Earlier vectors can represent only the beginning of the text in their cache key. Allow time
-for this initial rebuild. No manual cache deletion is necessary.
+For a Gent ONNX model without `PostProcess`, pass an empty `embeddingVersion`. Gent checks the
+model and tokenizer bytes, processing settings, token limit and dimensions. For a custom model,
+supply a stable version for all those inputs. Include any `PostProcess` function and settings.
+Without a required version, `Load` and `Sync` return an error. `Swap` can still build in memory.
 
-For a custom embedder, set a stable version that identifies all of these inputs. For an ONNX
-model with a `PostProcess` function, include its implementation and settings in that version.
-A missing required version disables reuse and sets `CacheError`.
+### Keep the keyword index on disk
 
-Reuse the handle when you build each new vector index. Here `keyword` is a new Bleve index.
-After a successful swap, publish the pair and the statistics together. Earlier indexes can
-still serve their readers. Call `cache.Close()` when the service stops building indexes.
+Open a native Bleve index for the same documents. The constructor reserves the directory.
+A second writer gets an error. Gent checks the mapping, including analyzers and indexed fields.
+Change `IndexVersion` when conversion or fingerprint rules change. Query boosts, fusion weights
+and highlighting do not invalidate the stored index.
 
-{{example:search-cache-swap}}
+{{example:search-cache-words}}
 
-For a policy with one paragraph and one synthetic query, the first build computes two
-embeddings. Restart with the same policy and `ReusedDocuments` is 1. Gent skips chunking,
-tokenization and document inference. Change the paragraph and Gent computes one embedding.
-The query chunk still has the same input, so it gets the new snippet and keeps its vector.
-Omit a policy from the next catalog to remove it. Search still embeds each search query.
+Combine `keyword` and `vector` with the earlier `fusedSearch` helper. Use the same fused index
+for every update. When the service stops, finish all reads and updates. Check errors from
+`keyword.Close()` and `cache.Close()`. The embedder has its own lifetime.
+
+### Start without a source query
+
+On startup, the example calls `readAll` only on a cache miss. If loading fails, it returns the
+error to the service. Log the cause. A complete `Sync` can rebuild damaged files. Correct a
+storage or capacity problem first.
+
+{{example:search-cache-load}}
+
+A true result means the saved sources agree. Even an empty catalog can load successfully.
+No document conversion, tokenization or embedding runs on this path. Model construction and
+each search query can still cost time. A true result says nothing about later database edits.
+Apply pending changes before serving if your application requires current results. Always
+check access to the current document before disclosing it.
+
+A missing index, incompatible settings or different publication IDs give `false, nil`.
+A damaged file or exceeded limit gives `false` and an error. Earlier vector files from
+v0.21.0 can supply compatible vectors on the first full `Sync`, but omitted individual changes.
+They cannot establish readiness on their own. Gent recomputes v0.20.0 vectors because an
+older embedding could omit part of its input.
+
+### Apply individual changes
+
+Read the latest document from your source. In this example one policy changed and another
+was removed. Both calls also update persistent storage when configured.
+
+{{example:search-cache-events}}
+
+The writer serializes updates. Searches can use the last publication during conversion and
+embedding. A search can wait during publication. Use a context with a deadline for work
+that can wait on another writer. A native transaction already in progress can finish.
+
+### Reconcile the full catalog
+
+Use the same setup on an initial build and for periodic reconciliation. Here `policies`
+contains every current policy. Call `index.Sync(ctx, policies)` again on the same index
+after a missed update.
+
+{{example:search-cache-sync}}
+
+A policy with one paragraph and one synthetic query needs two embeddings on the first build.
+Change the paragraph and Gent computes one embedding. The query keeps its vector and gets
+the new snippet. A repeat with the same policies skips all adapter conversions, chunking,
+document inference and cache writes when fingerprints match.
+
+There is no transaction across the two engines. A write can succeed for one source and fail
+for another. A failed update identifies the source. Retry `Sync` with the latest full catalog.
+A successful retry of just one ID cannot certify other IDs after a partial write. Only a full
+reconciliation gives the sources a common publication ID again.
 
 ### Define what changes a document
 
-`PolicyChunkAdapter` fingerprints the ID, full content and ordered synthetic queries.
-For the earlier `ArticleChunks` adapter, only the body affects its output.
+The built-in policy and tool adapters implement `DocumentFingerprinter`. A policy's ID,
+full text and keywords affect lexical indexing. Its ID, full text and ordered synthetic
+queries affect vector indexing. Only the body affects the earlier `ArticleChunks` adapter.
 
 {{example:search-fingerprint}}
 
-Include all derived fields that affect your chunks, such as category names and access scopes.
-Use field lengths or another unambiguous encoding when you hash several fields. Change
-`ChunkingVersion` after a change to your splitter, metadata prefix, target override, overlap
-or fingerprint rules. Gent detects changes to the built-in model's preferred size itself.
-Gent then prepares the documents again and reuses vectors for identical embedding inputs.
-Without a fingerprint, Gent calls the adapter on every swap and can still reuse those vectors.
-Changing fusion weights alone has no effect on the vector cache.
+Include every derived field that affects indexed text, order, snippets or offsets. Use field
+lengths or another unambiguous encoding. Without a fingerprint, `Sync` processes each supplied
+document and can still reuse vectors for identical inputs. Change `ChunkingVersion` if you
+change splitting, prefixes, overlap or fingerprint rules. A change to `WithFlatSnippetText`
+also requires new chunk records. Matching embedding inputs can still reuse their vectors.
 
-Changing `WithFlatSnippetText` refreshes chunk records on the next `Swap` and reuses matching
-vectors. With text disabled, the new cache file omits snippet text. Check `CacheError` before
-assuming that a previous file with text has been replaced.
+### Monitor storage and work
 
-### Monitor the cache
+Read `IndexingStats()` on each source. `TotalDocuments` counts the published catalog.
+`ProcessedDocuments` counts adapter calls. `RemovedDocuments` counts deleted IDs.
+`ComputedEmbeddings` counts new vectors. Reuse includes identical inputs in the same build.
+After a successful startup load, all documents and embeddings count as reused.
 
-Read `vector.IndexingStats()` after each successful swap. `ProcessedDocuments` counts adapter
-calls. `ComputedEmbeddings` counts distinct misses. Reuse includes identical text in the same
-build. A rejected swap leaves the previous statistics and vectors in place. `Add` and `Remove`
-affect only the live index. The next `Swap` uses the complete catalog you supply.
+Bleve commits each batch with its fingerprints. The vector cache writes a checksummed change
+log and syncs it to disk before returning. Gent compacts it during later updates. Old records
+can remain on disk until compaction. Keep space for both the old file and a replacement.
+`MaxBytes` limits each vector file to 256 MiB by default. The chunk limit applies separately.
+A crash during a write can require a rebuild from the source catalog.
 
-Log `stats.CacheError` when it is non-nil. An unreadable file causes a rebuild. A write
-failure leaves the new index usable in memory. The next swap retries the write. Gent replaces
-the file only when the catalog changes or a retry is due. The replacement contains only
-current documents and vectors. Allow space for the old file and the replacement during a
-write. `MaxBytes` limits each file to 256 MiB by default. The chunk limit applies separately.
+`Sync`, `Add` and `Remove` return a required write failure directly. `FlatIndex.Swap` retains
+its earlier behavior. A cache write failure can leave a usable in-memory replacement.
+Check `stats.CacheError` and retry the write. A successful rebuild can also report the original
+cache read error in that field.

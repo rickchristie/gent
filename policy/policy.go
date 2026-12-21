@@ -101,6 +101,16 @@ func (a *PolicyBleveAdapter) Mapping() mapping.IndexMapping {
 	return indexMapping
 }
 
+// Fingerprint covers only lexical fields. Synthetic queries affect vector chunks alone.
+func (*PolicyBleveAdapter) Fingerprint(p *Policy) [sha256.Size]byte {
+	h := sha256.New()
+	fmt.Fprintf(h, "%d:%s%d:%s", len(p.Id), p.Id, len(p.FullContent), p.FullContent)
+	for _, keyword := range p.Keywords {
+		fmt.Fprintf(h, "%d:%s", len(keyword), keyword)
+	}
+	return [sha256.Size]byte(h.Sum(nil))
+}
+
 func (a *PolicyBleveAdapter) Convert(p *Policy) (any, error) {
 	return map[string]string{
 		"id":          p.Id,

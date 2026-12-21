@@ -7,11 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"math"
-	"os"
-	"path/filepath"
 )
 
 // This is disposable search data, separate from Gent's durable run documents.
@@ -27,38 +24,10 @@ var (
 	errCacheDamaged = errors.New("search: damaged flat index cache")
 )
 
-func (c *FlatIndexCache) write(ctx context.Context, catalog *cachedCatalog) (err error) {
-	path := filepath.Join(c.config.Path, cacheFileName)
-	tmp := path + ".tmp"
-	// The directory has one writer. Reclaim the reserved temporary name after a
-	// crash. Exclusive creation prevents following a link or overwriting the cache.
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("search: clean interrupted cache write: %w", err)
-	}
-	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return fmt.Errorf("search: create cache: %w", err)
-	}
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("search: publish cache: %w", errors.Join(err, os.Remove(tmp)))
-		}
-	}()
-	err = writeCatalog(ctx, file, catalog, c.config.MaxBytes)
-	if err == nil {
-		err = file.Sync()
-	}
-	if err = errors.Join(err, file.Close(), ctx.Err()); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
 // Write bounded blocks so saving an index does not require a second copy of all vectors.
-func writeCatalog(ctx context.Context, dst io.Writer, catalog *cachedCatalog, limit int) error {
-	digest := sha256.New()
-	out := bufio.NewWriterSize(io.MultiWriter(dst, digest), 64<<10)
-	left := limit - sha256.Size
+func writeRecords(ctx context.Context, dst io.Writer, catalog *cachedCatalog, limit int) error {
+	out := bufio.NewWriterSize(dst, min(64<<10, 1024+len(catalog.vectors)*2048))
+	left := limit
 	write := func(block []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -109,71 +78,19 @@ func writeCatalog(ctx context.Context, dst io.Writer, catalog *cachedCatalog, li
 			}
 		}
 	}
-	if err := out.Flush(); err != nil {
-		return err
-	}
-	_, err := dst.Write(digest.Sum(nil))
-	return err
-}
-
-func (c *FlatIndexCache) read(
-	ctx context.Context, model cacheDigest, dimensions int,
-) (catalog *cachedCatalog, err error) {
-	path := filepath.Join(c.config.Path, cacheFileName)
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("search: inspect cache: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("search: flat index cache is not a regular file")
-	}
-	if info.Size() > int64(c.config.MaxBytes) {
-		return nil, errCacheSize
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("search: read cache: %w", err)
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-
-	// Verify the checksum before trusting lengths or allocating decoded storage.
-	data := make([]byte, int(info.Size()))
-	digest := sha256.New()
-	n := len(data) - sha256.Size
-	if n < len(cacheHeader)+2*sha256.Size {
-		return nil, errCacheDamaged
-	}
-	for start := 0; start < n; {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		end := start + min(n-start, 64<<10)
-		block := data[start:end]
-		if _, err := io.ReadFull(file, block); err != nil {
-			return nil, fmt.Errorf("search: read cache: %w", err)
-		}
-		digest.Write(block)
-		start = end
-	}
-	if _, err := io.ReadFull(file, data[n:]); err != nil {
-		return nil, fmt.Errorf("search: read checksum: %w", err)
-	}
-	if !bytes.Equal(data[n:], digest.Sum(nil)) {
-		return nil, errCacheDamaged
-	}
-	return decodeCatalog(ctx, data[:n], model, dimensions)
+	return out.Flush()
 }
 
 func decodeCatalog(
-	ctx context.Context, data []byte, model cacheDigest, dimensions int,
+	ctx context.Context, data []byte, model cacheDigest, dimensions int, base *cachedCatalog,
 ) (*cachedCatalog, error) {
 	if !bytes.HasPrefix(data, []byte(cacheHeader)) {
 		return nil, errCacheDamaged
 	}
 	r := cacheReader{data: data[len(cacheHeader):]}
+	if len(r.data) < 2*sha256.Size+1 {
+		return nil, errCacheDamaged
+	}
 	if r.digest() != model {
 		return nil, nil
 	}
@@ -214,7 +131,8 @@ func decodeCatalog(
 			key := r.digest()
 			offset := r.number()
 			snippet := r.text()
-			if r.invalid || catalog.vectors[key] == nil || offset > math.MaxInt+1 {
+			known := catalog.vectors[key] != nil || (base != nil && base.vectors[key] != nil)
+			if r.invalid || !known || offset > math.MaxInt+1 {
 				return nil, errCacheDamaged
 			}
 			doc.chunks[i] = cachedChunk{input: key, snippet: snippet}

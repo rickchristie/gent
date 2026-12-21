@@ -3,6 +3,7 @@ package search
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -19,6 +20,7 @@ import (
 type BleveOption func(*bleveConfig)
 
 type bleveConfig struct {
+	cache                             *BleveCacheConfig
 	snippetText                       bool
 	theoreticalMaxNormalization       bool
 	theoreticalMaxConfidenceThreshold float64
@@ -117,16 +119,23 @@ func WithKneeTruncation(enabled bool) BleveOption {
 // formatting, or the document ID if no highlight is available. [WithBleveSnippetText] can
 // disable both. Matched term locations supply a separate source offset for custom context.
 //
-// Safe for concurrent use via sync.RWMutex (wrapping Bleve's own thread safety for Swap).
+// Safe for concurrent use. Writers prepare batches independently of searches.
 type BleveIndex[Doc any] struct {
-	adapter BleveAdapter[Doc]
-	index   bleve.Index
-	config  bleveConfig
-	mu      sync.RWMutex // protects index replacement in Swap
+	adapter      BleveAdapter[Doc]
+	index        bleve.Index
+	config       bleveConfig
+	mu           sync.RWMutex // protects the live index and its statistics
+	writers      *indexWriter
+	store        *bleveStore
+	fingerprints map[string]cacheDigest
+	revision     generation
+	stats        IndexingStats
+	closed       bool
 }
 
 // NewBleveIndex creates a BleveIndex with the given adapter. The adapter's Mapping() is used
-// to initialize the in-memory Bleve index. Options control scoring, filtering and snippet text.
+// to initialize the index. With [WithBlevePersistentCache], the constructor reserves the
+// directory. Load or the first update opens the catalog with the caller's context.
 func NewBleveIndex[Doc any](
 	adapter BleveAdapter[Doc], opts ...BleveOption,
 ) (*BleveIndex[Doc], error) {
@@ -138,7 +147,16 @@ func NewBleveIndex[Doc any](
 	if err != nil {
 		return nil, fmt.Errorf("search: bleve index creation failed: %w", err)
 	}
-	return &BleveIndex[Doc]{adapter: adapter, index: idx, config: cfg}, nil
+	b := &BleveIndex[Doc]{adapter: adapter, index: idx, config: cfg, writers: newIndexWriter(),
+		fingerprints: make(map[string]cacheDigest)}
+	if cfg.cache != nil {
+		_, hasFingerprint := adapter.(DocumentFingerprinter[Doc])
+		b.store, err = openBleveStore(*cfg.cache, idx.Mapping(), hasFingerprint)
+		if err != nil {
+			return nil, errors.Join(err, idx.Close())
+		}
+	}
+	return b, nil
 }
 
 // Search returns the top-K most relevant documents for the query. The adapter's Query() builds
@@ -213,62 +231,61 @@ func (b *BleveIndex[Doc]) Search(
 	return results, nil
 }
 
-// Add indexes a single document. The adapter's Convert() transforms the domain document into
-// Bleve's format. If a document with the same ID exists, Bleve replaces it.
+// Load opens the compatible native index and its document fingerprints.
+func (b *BleveIndex[Doc]) Load(ctx context.Context) (bool, error) {
+	return loadIndex[Doc](ctx, b)
+}
+
+// Add replaces one document, unless its fingerprint is unchanged.
 func (b *BleveIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
-	bleveDoc, err := b.adapter.Convert(doc)
-	if err != nil {
-		return fmt.Errorf("search: bleve adapter convert failed: %w", err)
-	}
-
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	return b.index.Index(id, bleveDoc)
+	return updateIndex(ctx, b, change[Doc]{op: addDocument, id: id, docs: map[string]Doc{id: doc}})
 }
 
-// Remove deletes a document by ID.
+// Remove deletes the document and its fingerprint together.
 func (b *BleveIndex[Doc]) Remove(id string) error {
+	return updateIndex(context.Background(), b, change[Doc]{op: removeDocument, id: id})
+}
+
+// Swap atomically replaces the entire catalog, converting each document again.
+func (b *BleveIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
+	return updateIndex(ctx, b, change[Doc]{op: swapCatalog, docs: docs})
+}
+
+// Sync reconciles the complete non-nil catalog in one native batch. Unchanged
+// documents need no conversion when the adapter implements [DocumentFingerprinter].
+func (b *BleveIndex[Doc]) Sync(ctx context.Context, docs map[string]Doc) error {
+	if docs == nil {
+		return errNilCatalog
+	}
+	return updateIndex(ctx, b, change[Doc]{op: syncCatalog, docs: docs})
+}
+
+// IndexingStats returns the work for the last published catalog.
+func (b *BleveIndex[Doc]) IndexingStats() IndexingStats {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return b.index.Delete(id)
+	return b.stats
 }
 
-// Swap atomically replaces the entire index. A new Bleve index is built from the provided
-// documents, then swapped in. The old index is closed.
-func (b *BleveIndex[Doc]) Swap(ctx context.Context, docs map[string]Doc) error {
-	newIdx, err := bleve.NewMemOnly(b.adapter.Mapping())
-	if err != nil {
-		return fmt.Errorf("search: bleve index creation failed: %w", err)
-	}
-
-	for id, doc := range docs {
-		bleveDoc, err := b.adapter.Convert(doc)
-		if err != nil {
-			newIdx.Close()
-			return fmt.Errorf("search: bleve adapter convert failed for %s: %w", id, err)
-		}
-		if err := newIdx.Index(id, bleveDoc); err != nil {
-			newIdx.Close()
-			return fmt.Errorf("search: bleve index failed for %s: %w", id, err)
-		}
-	}
-
-	b.mu.Lock()
-	old := b.index
-	b.index = newIdx
-	b.mu.Unlock()
-
-	return old.Close()
-}
-
-// Close closes the underlying Bleve index.
+// Close closes Bleve and releases the private directory for its next owner.
 func (b *BleveIndex[Doc]) Close() error {
+	if err := b.writers.Acquire(context.Background(), 1); err != nil {
+		return err
+	}
+	defer b.writers.Release(1)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.index.Close()
+	if b.closed {
+		return nil
+	}
+	b.closed = true
+	err := b.index.Close()
+	if b.store != nil {
+		err = errors.Join(err, b.store.close())
+	}
+	return err
 }
 
-// BM25 constants matching Bleve's defaults (search/util.go).
 const (
 	bm25K1 = 1.2
 )
@@ -335,7 +352,9 @@ func (b *BleveIndex[Doc]) computeTheoreticalMaxLocked(
 	var maxPossible float64
 	n := float64(totalDocs)
 
-	for term := range termSet {
+	// Add in a stable order. A different sum can change the normalized score
+	// of the same policy across two searches or after a restart.
+	for _, term := range slices.Sorted(maps.Keys(termSet)) {
 		var termContrib float64
 		for _, field := range fields {
 			tfr, err := reader.TermFieldReader(
@@ -365,8 +384,10 @@ func (b *BleveIndex[Doc]) computeTheoreticalMaxLocked(
 // extractSnippet returns the first highlighted fragment from Bleve results, or the document
 // ID as fallback when no highlights are available.
 func extractSnippet(hit *blevesearch.DocumentMatch) string {
-	for _, fragments := range hit.Fragments {
-		for _, fragment := range fragments {
+	// When a keyword and the body both match, use the same field order as
+	// matchedTermLocation. Map order can otherwise change the displayed text.
+	for _, field := range slices.Sorted(maps.Keys(hit.Fragments)) {
+		for _, fragment := range hit.Fragments[field] {
 			trimmed := strings.TrimSpace(fragment)
 			if trimmed != "" {
 				return trimmed

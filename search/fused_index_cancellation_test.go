@@ -115,8 +115,10 @@ func TestFusedIndexCanceledLockWait(t *testing.T) {
 	var tests []testCase
 	for _, holder := range []string{"add", "swap", "search"} {
 		for _, operation := range []string{"search", "add", "swap"} {
-			if holder == "search" && operation == "search" {
-				continue // Readers must run together; a separate test checks this case.
+			if operation == "search" {
+				// Preparation permits searches. Separate tests check readers
+				// during preparation, during publication, and alongside other readers.
+				continue
 			}
 			for _, cancel := range []string{"before", "waiting", "expired", "deadline"} {
 				err := context.Canceled

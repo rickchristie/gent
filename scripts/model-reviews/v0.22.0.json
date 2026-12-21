@@ -1,0 +1,125 @@
+{
+  "release": "v0.22.0",
+  "checkedOn": "2026-12-21",
+  "providers": {
+    "OpenAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "gpt-6-luna",
+      "imageModel": "gpt-6-luna",
+      "comparison": [
+        "The v0.21.0 trace recorded 64 Luna requests. It has no billed token counts.",
+        "The account lists the following candidates. Rates are synchronous USD per million",
+        "input, cached input and output tokens. Batch and background prices do not apply.",
+        "The GPT-5.4 mini default costs $0.75/$0.075/$4.50. GPT-4o mini costs $0.15/$0.075/$0.60.",
+        "GPT-5.4 nano costs $0.20/$0.02/$1.25. GPT-5.6 Luna costs $0.20/$0.02/$1.20.",
+        "GPT-6 Luna costs $0.10/$0.01/$0.50 through 272K input tokens and $0.20/$0.02/$0.75",
+        "above that threshold. Standard cache writes cost $0.125 and $0.25 respectively.",
+        "The account does not list GPT-5 nano. GPT-6 Luna has the lowest short rates here.",
+        "Responses image generation is an extra tool charge. GPT Image 2.6 Flare and Sunburst",
+        "cost $8/$2/$30 per million image tokens. The trace omits the image token counts."
+      ],
+      "coverage": [
+        "Run text, vision, native and programmatic tools, structured output, concurrent streams,",
+        "cancellation, recovery, both chat tasks and the browser on the account's GPT-6 Luna.",
+        "Keep Luna as the Responses host for JPEG generation, validation and correction.",
+        "A standalone image endpoint would bypass the model's tool and continuation logic.",
+        "All these paths passed on Luna in v0.21.0."
+      ],
+      "sources": [
+        "https://developers.openai.com/api/docs/models",
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+        "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+        "https://developers.openai.com/api/docs/models/gpt-5.4-nano",
+        "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+        "https://developers.openai.com/api/docs/guides/tools-image-generation",
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst"
+      ]
+    },
+    "Anthropic": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "claude-haiku-5-5",
+      "cases": {
+        "TestLiveProviderToolJSON": {
+          "model": "claude-haiku-4-5-20251001",
+          "reason": "Haiku 5.5 requested two lookups in one response. This test requires one."
+        },
+        "chat-airline": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Keep adaptive thinking across the policy hook's changes to the system prefix."
+        },
+        "chat-ecommerce": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Haiku rejected the saved thinking signature after the system prefix changed."
+        }
+      },
+      "comparison": [
+        "The v0.21.0 trace recorded 34 Haiku 5.5, six Haiku 4.5 and 16 Sonnet 4.6 calls.",
+        "The account lists all five candidates. Standard streaming rates below are USD per",
+        "million input, cache-read and output tokens. The trace omits actual billed usage.",
+        "Haiku 5.5 costs $0.10/$0.01/$0.50 up to 100K input tokens, then $0.50/$0.05/$2.50.",
+        "Five-minute cache writes cost $0.125 or $0.625. Haiku 4.5 costs $1/$0.10/$5.",
+        "The Sonnet 4.6 default costs $3/$0.30/$15. Sonnet 5 costs $2/$0.20/$10.",
+        "Sonnet 5.5 costs $2/$0.10/$10. Haiku 5.5 is cheapest at both prompt lengths."
+      ],
+      "coverage": [
+        "Keep Haiku 5.5 with default sampling for vision, native and programmatic tools, JSON,",
+        "concurrency, cancellation and recovery. Anthropic has no image generator in this gate.",
+        "Keep Haiku 4.5 for the single lookup and JSON validation correction. Haiku 5.5 made",
+        "two lookups. Forcing tool selection would change what this test covers.",
+        "Both chat tasks change the system prefix after thinking and check temperature 1.",
+        "Haiku 4.5 lacks adaptive thinking. Haiku 5.5 rejected the changed prefix.",
+        "Sonnet 5.5 checks that prefix too. Sonnet 5 rejects explicit sampling controls.",
+        "Keep Sonnet 4.6 on these tasks. Both passed with that model in v0.21.0."
+      ],
+      "sources": [
+        "https://platform.claude.com/docs/en/models/overview",
+        "https://platform.claude.com/docs/en/about-claude/pricing",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide",
+        "https://platform.claude.com/docs/en/build-with-claude/thinking",
+        "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks",
+        "https://platform.claude.com/docs/en/models/sonnet-5/overview",
+        "https://platform.claude.com/docs/en/models/haiku-4-5/overview",
+        "https://platform.claude.com/docs/en/models/sonnet-4-6/overview"
+      ]
+    },
+    "xAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "grok-4.3",
+      "imageModel": "grok-4.7",
+      "pins": {
+        "grok-4.3": "Six streaming scenarios exercise the baseline model and its stream behavior.",
+        "grok-4.20-0309-reasoning": "Check the reasoning stream from the dated 4.20 model.",
+        "grok-4.7": "Keep the airline and billing regression runs on their original tool planner."
+      },
+      "comparison": [
+        "The v0.21.0 trace counted 63 Grok 4.3 calls, 29 Grok 4.7 and one 4.20 reasoning call.",
+        "Compare synchronous USD per million input, cached input and output tokens.",
+        "Grok 4.3 and dated 4.20 reasoning cost $1.25/$0.20/$2.50. Grok 4.5 costs $2/$0.30/$6.",
+        "Grok 4.6 and 4.7 cost $2/$0.50/$6. The account lists no cheaper text model than 4.3.",
+        "From 200K input tokens, 4.3 costs $2.50/$0.40/$5 and 4.7 costs $4/$1/$12.",
+        "The native Grok Imagine Image 2.0 tool costs $0.01 per input image plus $0.04 to",
+        "$0.08 per output. The traces omit billed token counts, quality and resolution."
+      ],
+      "coverage": [
+        "Use the Grok 4.3 default for vision, tools, structured output, concurrency and recovery.",
+        "Keep 4.7 for JPEG correction and its image edit tag. The standalone $0.02 image API",
+        "cannot exercise this tool. Preserve all three pinned streams and scenario models.",
+        "All selected IDs are available in the account and passed their cases in v0.21.0."
+      ],
+      "sources": [
+        "https://docs.grok.com/developers/models",
+        "https://docs.grok.com/developers/models/grok-4.3",
+        "https://docs.grok.com/developers/models/grok-4.20-reasoning",
+        "https://docs.grok.com/developers/tools/image-generation",
+        "https://docs.grok.com/developers/pricing"
+      ]
+    }
+  }
+}

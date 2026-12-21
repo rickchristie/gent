@@ -146,22 +146,63 @@ func openPolicyCache(path, embeddingVersion string) (*search.FlatIndexCache, err
 	// docs:end search-cache-open
 }
 
-func cachedPolicyCatalog(
+func openPolicyWords(path string) (*search.BleveIndex[*policy.Policy], error) {
+	// docs:start search-cache-words
+	return search.NewBleveIndex(&policy.PolicyBleveAdapter{},
+		search.WithBlevePersistentCache(search.BleveCacheConfig{
+			Path: path, IndexVersion: "policy-v1",
+		}),
+	)
+	// docs:end search-cache-words
+}
+
+// readAll returns a complete snapshot. Callers decide when a previously saved
+// catalog is fresh enough to serve before the next reconciliation.
+func restorePolicies(ctx context.Context, index *search.FusedIndex[*policy.Policy],
+	readAll func(context.Context) (map[string]*policy.Policy, error),
+) error {
+	// docs:start search-cache-load
+	loaded, err := index.Load(ctx)
+	if err != nil {
+		return fmt.Errorf("load policy indexes: %w", err)
+	}
+	if loaded {
+		return nil
+	}
+	docs, err := readAll(ctx)
+	if err != nil {
+		return err
+	}
+	return index.Sync(ctx, docs)
+	// docs:end search-cache-load
+}
+
+func policyChanges(ctx context.Context, index *search.FusedIndex[*policy.Policy],
+	current *policy.Policy, removedId string) error {
+	// docs:start search-cache-events
+	if err := index.Add(ctx, current.Id, current); err != nil {
+		return err
+	}
+	return index.Remove(removedId)
+	// docs:end search-cache-events
+}
+
+func persistentPolicyCatalog(
 	ctx context.Context, keyword search.SearchIndex[*policy.Policy], embedder search.Embedder,
 	cache *search.FlatIndexCache, policies map[string]*policy.Policy,
 ) (*search.FusedIndex[*policy.Policy], search.IndexingStats, error) {
-	// docs:start search-cache-swap
+	// docs:start search-cache-sync
 	vector := search.NewFlatIndex(
 		&policy.PolicyChunkAdapter{}, embedder,
 		search.WithPersistentCache(cache),
 		search.WithMaxChunks(25000),
 	)
 	index := fusedSearch(keyword, vector)
-	if err := index.Swap(ctx, policies); err != nil {
+	if err := index.Sync(ctx, policies); err != nil {
 		return nil, search.IndexingStats{}, err
 	}
 	return index, vector.IndexingStats(), nil
-	// docs:end search-cache-swap
+	// docs:end search-cache-sync
 }
 
 func policyTools(ctx context.Context, embedder search.Embedder) (gent.ToolChain, error) {

@@ -7,14 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"golang.org/x/sync/semaphore"
 )
 
-// DocumentFingerprinter lets a [ChunkAdapter] skip chunking unchanged documents.
+// DocumentFingerprinter lets [BleveAdapter] and [ChunkAdapter] skip unchanged documents.
 // Include every field that affects text, snippet, order or offset, including derived
 // fields such as category names. Use a stable digest with unambiguous field boundaries.
-// Without this method, Swap still reuses vectors for identical embedding inputs.
+// Without this method, Sync processes each document and still reuses identical vectors.
 type DocumentFingerprinter[Doc any] interface {
 	Fingerprint(doc Doc) [sha256.Size]byte
 }
@@ -38,8 +36,9 @@ type FlatIndexCacheConfig struct {
 	MaxBytes int
 }
 
-// IndexingStats describes the last successful [FlatIndex.Swap]. Add and Remove only
-// change the live index. They do not change the cache or these statistics.
+// IndexingStats describes a successful update or Load. Totals include the whole
+// published catalog. Reused counts include documents and chunks outside a single
+// update. A successful Load counts everything as reused. Bleve has no chunk counts.
 type IndexingStats struct {
 	TotalDocuments     int
 	ReusedDocuments    int
@@ -53,19 +52,20 @@ type IndexingStats struct {
 	ReusedEmbeddings   int
 	ComputedEmbeddings int
 
-	// CacheError reports a cache read, identity or persistence failure. The published
-	// index is usable. An empty directory or model change is a normal cache miss.
+	// CacheError reports a cache failure during a successful rebuild or Swap.
+	// A missing file or model change is a normal miss. Load and required writes
+	// return failures directly and keep the previous publication statistics.
 	CacheError error
 }
 
-// IndexingStats returns the statistics published with the most recent successful Swap.
+// IndexingStats returns the statistics for the last published catalog.
 func (f *FlatIndex[Doc]) IndexingStats() IndexingStats {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.stats
 }
 
-// WithPersistentCache enables incremental [FlatIndex.Swap], also through [FusedIndex].
+// WithPersistentCache persists FlatIndex updates, including those through [FusedIndex].
 // Each Swap still takes the complete current catalog. Reuse the same handle when building
 // a new index while an earlier generation serves searches.
 func WithPersistentCache(cache *FlatIndexCache) FlatOption {
@@ -75,17 +75,18 @@ func WithPersistentCache(cache *FlatIndexCache) FlatOption {
 	return func(c *flatConfig) { c.cache = cache }
 }
 
-// FlatIndexCache shares an immutable catalog across builds. Use one handle per directory.
-// Only disk I/O and publication need exclusive access. Embedding and searches do not.
+// FlatIndexCache serializes builds sharing one local directory. Use one handle and
+// one writer process per directory. Searches read independently published vectors.
 type FlatIndexCache struct {
 	config FlatIndexCacheConfig
-	lock   *semaphore.Weighted
+	lock   *indexWriter
 	latest *cachedCatalog
 	dirty  bool
 	closed bool
+	file   cachePosition
 }
 
-// OpenFlatIndexCache opens the cache directory. The first Swap reads the file with
+// OpenFlatIndexCache opens the cache directory. The first operation reads the file with
 // the caller's context. A missing or damaged file can always be rebuilt from documents.
 func OpenFlatIndexCache(config FlatIndexCacheConfig) (*FlatIndexCache, error) {
 	if config.Path == "" || config.ChunkingVersion == "" {
@@ -105,7 +106,7 @@ func OpenFlatIndexCache(config FlatIndexCacheConfig) (*FlatIndexCache, error) {
 		return nil, fmt.Errorf("search: open cache directory: %w", err)
 	}
 	config.Path = path
-	return &FlatIndexCache{config: config, lock: semaphore.NewWeighted(1)}, nil
+	return &FlatIndexCache{config: config, lock: newIndexWriter()}, nil
 }
 
 // Close releases the shared catalog. Published indexes keep their vectors. Further
@@ -125,6 +126,9 @@ type cacheDigest = [sha256.Size]byte
 // Keep chunking separate from embedding. A new splitter can still produce a known
 // passage. A different tokenizer can change both boundaries and vector values.
 type cachedCatalog struct {
+	revision  generation
+	refs      map[cacheDigest]int
+	chunks    int
 	model     cacheDigest
 	chunking  cacheDigest
 	documents map[string]*cachedDocument
@@ -158,53 +162,4 @@ func (c *FlatIndexCache) modelKey(embedder Embedder) (cacheDigest, error) {
 	// Invalidate vectors too, even for applications that wrap the ONNX embedder.
 	return sha256.Sum256(fmt.Appendf(nil, "full-input-v1 %x %q %d %d", identity,
 		c.config.EmbeddingVersion, embedder.Dimensions(), embedder.MaxTokens())), nil
-}
-
-func (c *FlatIndexCache) begin(ctx context.Context, embedder Embedder) (*cacheUpdate, error) {
-	model, err := c.modelKey(embedder)
-	if err != nil {
-		return &cacheUpdate{warning: err}, ctx.Err()
-	}
-	if err := c.lock.Acquire(ctx, 1); err != nil {
-		return nil, err
-	}
-	defer c.lock.Release(1)
-	if c.closed {
-		return &cacheUpdate{warning: errCacheClosed}, nil
-	}
-	var warning error
-	if c.latest == nil {
-		c.latest, warning = c.read(ctx, model, embedder.Dimensions())
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-	}
-	return &cacheUpdate{
-		previous: c.latest, warning: warning,
-		next: &cachedCatalog{
-			model: model, documents: make(map[string]*cachedDocument),
-			vectors: make(map[cacheDigest][]float32),
-		},
-	}, nil
-}
-
-func (c *FlatIndexCache) publish(ctx context.Context, next *cachedCatalog) error {
-	if err := c.lock.Acquire(ctx, 1); err != nil {
-		return err
-	}
-	defer c.lock.Release(1)
-	if c.closed {
-		return errCacheClosed
-	}
-	if next == c.latest && !c.dirty {
-		return nil
-	}
-	err := c.write(ctx, next)
-	if err != nil && ctx.Err() != nil {
-		return ctx.Err()
-	}
-	// Keep a usable in-memory catalog on disk failure. An unchanged refresh must
-	// retry the write, even when every document was a hit.
-	c.latest, c.dirty = next, err != nil
-	return err
 }

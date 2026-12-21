@@ -560,3 +560,29 @@ func TestPolicyChunkAdapterFingerprint(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyLexicalFingerprint(t *testing.T) {
+	type input struct{ doc Policy }
+	type expected struct{ same bool }
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	doc := Policy{Id: "rent", FullContent: "terms", Keywords: []string{"cost", "fee"}}
+	tests := []testCase{
+		{"same", input{doc}, expected{true}},
+		{"other source", input{Policy{Id: "rent", FullContent: "terms", Keywords: doc.Keywords,
+			Description: "long", SyntheticQueries: []string{"price"}}}, expected{true}},
+		{"boundary", input{Policy{Id: "ren", FullContent: "tterms", Keywords: doc.Keywords}}, expected{}},
+		{"new content", input{Policy{Id: "rent", FullContent: "new", Keywords: doc.Keywords}},
+			expected{}},
+		{"new keywords", input{Policy{Id: "rent", FullContent: "terms",
+			Keywords: []string{"cos", "tfee"}}}, expected{}},
+	}
+	adapter := &PolicyBleveAdapter{}
+	first := adapter.Fingerprint(&doc)
+	for _, tc := range tests {
+		assert.Equal(t, tc.expected.same, adapter.Fingerprint(&tc.input.doc) == first, tc.name)
+	}
+}

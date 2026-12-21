@@ -6,6 +6,7 @@ require (
 	cloud.google.com/go/auth v0.18.2
 	github.com/blevesearch/bleve/v2 v2.5.7
 	github.com/daulet/tokenizers v1.26.0
+	github.com/gofrs/flock v0.13.0
 	github.com/golang/snappy v0.0.4
 	github.com/grafana/sobek v0.0.0-20260219184149-bdae4a158e94
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
@@ -43,10 +44,12 @@ require (
 	github.com/googleapis/enterprise-certificate-proxy v0.3.11 // indirect
 	github.com/googleapis/gax-go/v2 v2.17.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
+	github.com/kr/text v0.2.0 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
+	github.com/rogpeppe/go-internal v1.14.1 // indirect
 	go.etcd.io/bbolt v1.4.0 // indirect
 	golang.org/x/sys v0.40.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
