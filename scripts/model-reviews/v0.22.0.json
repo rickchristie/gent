@@ -7,11 +7,23 @@
       "configuredImageModel": "",
       "model": "gpt-6-luna",
       "imageModel": "gpt-6-luna",
+      "cases": {
+        "TestLiveProviderUnfinishedResume": {
+          "model": "gpt-4.1-mini",
+          "reason": "Reach the accepted tool result before testing cancellation and restore."
+        },
+        "TestLiveProviderToolJSON": {
+          "model": "gpt-4.1-mini",
+          "reason": "Complete one lookup and both JSON rounds under the 2,048-token limit."
+        }
+      },
       "comparison": [
         "The v0.21.0 trace recorded 64 Luna requests. It has no billed token counts.",
         "The account lists the following candidates. Rates are synchronous USD per million",
         "input, cached input and output tokens. Batch and background prices do not apply.",
         "The GPT-5.4 mini default costs $0.75/$0.075/$4.50. GPT-4o mini costs $0.15/$0.075/$0.60.",
+        "GPT-4.1 mini costs $0.40/$0.10/$1.60. The short lookup has little reusable input.",
+        "GPT-4.1 mini and GPT-4o mini retire on January 14, 2027. Review again before reuse.",
         "GPT-5.4 nano costs $0.20/$0.02/$1.25. GPT-5.6 Luna costs $0.20/$0.02/$1.20.",
         "GPT-6 Luna costs $0.10/$0.01/$0.50 through 272K input tokens and $0.20/$0.02/$0.75",
         "above that threshold. Standard cache writes cost $0.125 and $0.25 respectively.",
@@ -21,10 +33,17 @@
       ],
       "coverage": [
         "Run text, vision, native and programmatic tools, structured output, concurrent streams,",
-        "cancellation, recovery, both chat tasks and the browser on the account's GPT-6 Luna.",
+        "cancellation, multi-turn recovery, both chat tasks and the browser on GPT-6 Luna.",
         "Keep Luna as the Responses host for JPEG generation, validation and correction.",
         "A standalone image endpoint would bypass the model's tool and continuation logic.",
-        "All these paths passed on Luna in v0.21.0."
+        "The first v0.22.0 gate failed before cancellation at the accepted tool result.",
+        "The GPT-6 Luna diagnostic returned incomplete with max_output_tokens four times",
+        "without a tool call. Both ToolJSON modes reported the same reason. The ordinary",
+        "multi-turn test passed on Luna at the same limit without the lookup schema.",
+        "GPT-4o mini made two lookups. GPT-5.6 Luna and GPT-5.4 nano missed cancellation.",
+        "GPT-4.1 mini and GPT-5.4 mini each passed resume and both ToolJSON modes with",
+        "three requests per case. Use the cheaper GPT-4.1 mini for these two groups.",
+        "Keep all prompts, token limits, iteration limits, deadlines and checks unchanged."
       ],
       "sources": [
         "https://developers.openai.com/api/docs/models",
@@ -34,6 +53,8 @@
         "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
         "https://developers.openai.com/api/docs/models/gpt-5.4-nano",
         "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+        "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+        "https://developers.openai.com/api/docs/deprecations",
         "https://developers.openai.com/api/docs/guides/tools-image-generation",
         "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
         "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst"
