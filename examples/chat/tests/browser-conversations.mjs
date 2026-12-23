@@ -17,9 +17,13 @@ export async function checkConversations(page, url, expect, shots) {
     if (done) await expect(page.locator('#status')).toHaveText('Turn complete', {timeout: 20000});
     return new URL(page.url()).searchParams.get('run');
   };
+  await expect(page.locator('#scenario')).toHaveValue('airline');
   await page.locator('#prompt').fill('Remember Harbor.');
-  await page.locator('#conversation-list a').first().click();
+  // Let the other scenario finish loading before we restore the draft.
+  await page.getByText('TechGear · Saved', {exact: true}).first().click();
+  await expect(page.locator('#scenario')).toHaveValue('ecommerce');
   await page.locator('#new-chat').click();
+  await expect(page.locator('#scenario')).toHaveValue('airline');
   await expect(page.locator('#prompt')).toHaveValue('Remember Harbor.');
   const original = await submit('Remember Harbor.');
   await page.locator('#new-chat').click();

@@ -1,5 +1,5 @@
-import {Action, ExecutionStatus, Frame, emptyState, resetState, receive,
-  chatMessages} from './state.js';
+import {Action, ContentType, Delivery, ExecutionStatus, Frame, emptyState, resetState,
+  receive, chatMessages} from './state.js';
 import {byId} from './ui.js';
 import {createChat} from './chat.js';
 import {createInspector} from './inspector.js';
@@ -49,13 +49,16 @@ function clearConversation() {
 
 async function selectConversation(runId, push = true) {
   if (resetting) return;
-  drafts.set(state.runId, byId('prompt').value);
+  drafts.set(state.runId, {prompt: byId('prompt').value, scenario: byId('scenario').value});
   request.invalidate();
   const current = ++selection;
   stream?.close(); stream = undefined;
   state = emptyState(); state.runId = runId;
   archiveHead = 0; submitting = Boolean(runId);
-  byId('prompt').value = drafts.get(runId) || '';
+  const draft = drafts.get(runId);
+  byId('prompt').value = draft?.prompt || '';
+  // The server owns each saved conversation's scenario. A new draft has only the local choice.
+  if (!runId && draft?.scenario) byId('scenario').value = draft.scenario;
   resizePrompt(); notice(''); render();
   const url = runId ? `/?run=${encodeURIComponent(runId)}` : '/';
   if (push && location.search !== new URL(url, location.href).search) {
@@ -84,6 +87,7 @@ function connect(runId) {
   history.replaceState(null, '', `/?run=${encodeURIComponent(runId)}`);
   const connection = new EventSource(`/api/events?runId=${encodeURIComponent(runId)}`);
   stream = connection;
+  let previewAttempt;
   connection.onmessage = event => {
     if (stream !== connection) return;
     const frame = JSON.parse(event.data);
@@ -102,7 +106,18 @@ function connect(runId) {
         notice('There is no unfinished task. The last completed answer is still available.');
       }
     } else if (frame.kind === Frame.Event) {
-      receive(state, frame.delivery, frame.event);
+      const {delivery, event} = frame;
+      receive(state, delivery, event);
+      // A short answer can arrive and be accepted before the next animation frame. Show the
+      // first live text immediately, then group later updates to keep long streams responsive.
+      if (delivery === Delivery.Live && event.attemptId !== previewAttempt &&
+          event.runId === state.runId && event.eventSequenceNumber > state.head &&
+          event.items?.some(item => item.kind === 'assistant' &&
+            item.type !== ContentType.Accepted && item.text?.trim())) {
+        previewAttempt = event.attemptId;
+        render();
+        return;
+      }
     } else if (frame.kind === Frame.Idle) {
       connect(runId); return;
     }

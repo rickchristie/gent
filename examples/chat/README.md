@@ -104,9 +104,12 @@ Choose a scenario on the empty chat page:
 
 The starter button copies the integration scenario's full task into the composer. It does not send
 it until you select Send. A conversation keeps its scenario after refresh, restore, and NewTurn.
-Select **New chat** to choose another scenario. **Investigate and compare** adds related checks to
-the same task: compare flights and fees before changing a booking, or reconcile payment records and
-follow the failed-refund path. Both variants ask for brief progress updates.
+Select **New chat** to choose another scenario. If you switch to a saved chat and back, the
+browser restores your unsent draft with its selected scenario until you reload the page.
+
+**Investigate and compare** adds checks to the same task. Compare flights and fees before changing
+a booking, or reconcile payment records and follow the failed-refund path. Both variants ask for
+brief progress updates.
 
 The server and automated integration tests use the same `NewChatConfig` functions in
 [integrationtest/airline](../../integrationtest/airline/chat.go) and
@@ -275,7 +278,8 @@ and restore results are checked before the server continues.
 
 Two normal Subscriber registrations receive Live and Accepted evidence. The browser deduplicates
 accepted events by RunId and EventSequenceNumber, and previews by RunId, AttemptId, and
-EventSequenceNumber.
+EventSequenceNumber. The chat renders the first live assistant text of an attempt immediately.
+A short answer can reach acceptance within one animation frame. Later chunks share frame updates.
 It advances its accepted cursor only through consecutive accepted events. Complete native messages
 replace their own deltas. Accepted output has a separate identity and never overwrites its source.
 Source identities select which candidates the chat hides after acceptance. The inspector keeps

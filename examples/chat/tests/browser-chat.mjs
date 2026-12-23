@@ -37,6 +37,49 @@ export async function watchLivePreview(page) {
   };
 }
 
+// Deliver an entire response before the next animation frame. Use a fresh page so the
+// controlled delivery order cannot affect the normal HTTP streaming and recovery checks.
+export async function checkFastAnswer(browser, url, expect, saved) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    const head = saved.events.findIndex(event => event.items?.some(item =>
+      item.type === 'final_answer_candidate' && item.delta));
+    assert.ok(head > 0);
+    const events = saved.events.slice(head);
+    const first = events[0].items.find(item => item.type === 'final_answer_candidate');
+    const state = {runId: saved.runId, scenario: saved.scenario, active: true,
+      events: saved.events.slice(0, head), head};
+    await page.route('**/api/state?*', route => route.fulfill({json: state}));
+    await page.addInitScript(() => {
+      window.EventSource = class {
+        constructor() { window.chatStream = this; }
+        close() {}
+      };
+    });
+    await page.goto(url + '/?run=' + encodeURIComponent(saved.runId));
+    await expect(page.locator('#status')).toHaveText('Working');
+    const preview = await page.evaluate(events => {
+      const deliver = (delivery, event) => window.chatStream.onmessage(new MessageEvent('message',
+        {data: JSON.stringify({kind: 'event', delivery, event})}));
+      for (const event of events) deliver('live', event);
+      const visible = [...document.querySelectorAll('.message[data-delivery="live"]')]
+        .map(node => [node.id, node.querySelector('.message-body').textContent.trim()]);
+      for (const event of events) deliver('accepted', event);
+      return visible;
+    }, events);
+    assert.deepEqual(preview, [['message-' + first.id, first.text.trim()]]);
+    const answer = page.locator('.message[data-type="final_answer"]');
+    await expect(answer).toHaveCount(1);
+    await expect(answer).toHaveAttribute('data-delivery', 'accepted');
+    await expect(page.locator('.message[data-delivery="live"]')).toHaveCount(0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
 // Drive the same accepted/live projection and renderer as SSE. The fixture supplies parallel
 // starts and results in a different order, so grouping cannot depend on completion order.
 export async function checkChatTranscript(browser, url, expect, shots, errors) {

@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {checkAdditionalEvidence, checkChronology, checkFullscreen,
   checkRawTabs, checkRequestPaging} from './browser-chronology.mjs';
 import {checkToolGroups} from './browser-tool-groups.mjs';
-import {checkChatTranscript, watchLivePreview} from './browser-chat.mjs';
+import {checkChatTranscript, checkFastAnswer, watchLivePreview} from './browser-chat.mjs';
 import {checkDisclosureHierarchy} from './browser-disclosures.mjs';
 import {checkConversations} from './browser-conversations.mjs';
 import {saveRunEvidence, checkAcceptedChat, checkSavedTools} from './browser-evidence.mjs';
@@ -150,6 +150,7 @@ try {
   await expect(answers).toHaveCount(1);
   const firstSaved = await saveRunEvidence(page.request, url, runId, shots, `${provider}-first`);
   await checkAcceptedChat(page, expect, firstSaved, [first]);
+  if (!live) await checkFastAnswer(browser, url, expect, firstSaved.state);
   if (!live) await expect(answers.locator('.message-body')).toHaveText(
     'I found John Smith (C001), using john.smith@email.com.');
   await expect(page.locator('.message[data-type="final_answer_candidate"]')).toHaveCount(0);
