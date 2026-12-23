@@ -173,10 +173,9 @@ Apply pending changes before serving if your application requires current result
 check access to the current document before disclosing it.
 
 A missing index, incompatible settings or different publication IDs give `false, nil`.
-A damaged file or exceeded limit gives `false` and an error. Earlier vector files from
-v0.21.0 can supply compatible vectors on the first full `Sync`, but omitted individual changes.
-They cannot establish readiness on their own. Gent recomputes v0.20.0 vectors because an
-older embedding could omit part of its input.
+A damaged file or exceeded limit gives `false` and an error. Gent only reads a complete journal.
+For a vector file written before Gent v0.22.0, use `Sync` with the full catalog. This recomputes
+every vector before publishing the new index. A partial update cannot repair the old file.
 
 ### Apply individual changes
 

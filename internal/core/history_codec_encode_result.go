@@ -29,7 +29,6 @@ type valueEncoder struct {
 	buffers      map[string]json.RawMessage
 	typeNames    map[reflect.Type]string
 	declarations map[reflect.Type]string
-	aliases      map[reflect.Type]codecIdentity
 	cloning      bool
 	clone        *cloneBatchBases
 	texts        *runTexts
@@ -96,9 +95,7 @@ func (encoder *valueEncoder) valueExpected(
 func (encoder *valueEncoder) documentValue(value any) (encodingValue, error) {
 	switch value.(type) {
 	case SaveBatch, *SaveBatch:
-		if err := encoder.useBatchBasis(batchTextBasis(value)); err != nil {
-			return encodingValue{}, err
-		}
+		encoder.texts = newRunTexts(batchTextBasis(value))
 	case RunView, *RunView, runStateData:
 		encoder.texts = newRunTexts(&runTextBasis{})
 	}

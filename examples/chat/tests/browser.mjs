@@ -257,10 +257,9 @@ try {
   await standalone.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin: url});
   const savedView = await (await page.request.get(`${url}/api/inspect?runId=${runId}` +
     '&kind=view&path=capture')).json();
-  // Test-only variants edit individual occurrences. Give them an unversioned logical copy.
+  // Use the expanded version 1 document to edit individual occurrences in test variants.
   // File import, raw export, and the running chat still use the exact Go display document.
   const logical = readRunData({kind: 'view', json: savedView.decoded}).source;
-  delete logical.displayVersion;
   const variantJSON = JSON.stringify(logical);
   if (!live) await checkDisclosureHierarchy(browser, url, expect, variantJSON, shots, errors);
   await standalone.locator('#file').setInputFiles({name: 'recovered-view.json',
@@ -283,7 +282,7 @@ try {
   await standalone.locator('#file').setInputFiles({name: 'invalid.json',
     mimeType: 'application/json', buffer: Buffer.from('{}')});
   await expect(standalone.locator('#notice')).toHaveText(
-    'Pass RunView display JSON or recovered RunState JSON.');
+    'Missing RunView display version.');
   if (standaloneTools.length) await expect(standalone.locator('.ge-detail h5').first())
     .toHaveText(standaloneTools.at(-1).Name);
   // Instance state and lifecycle stay local. Unsafe content must stay text in both instances.

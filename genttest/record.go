@@ -29,14 +29,10 @@ type Scenario struct {
 	Limits     []gent.Limit
 }
 
-// Row is the stored batch returned by a gent.BatchReader. Use row.Batch(t, codecs) to
-// decode a fresh copy of the document without trusting the indexed receipt.
-type Row = gent.StoredBatch
-
 type archive struct {
 	codecs     *gent.CodecRegistry
 	id         string
-	rows       []Row
+	rows       []gent.StoredBatch
 	singleTask bool
 }
 
@@ -59,7 +55,7 @@ func (a *archive) Save(_ context.Context, batch *gent.SaveBatch,
 	if err != nil {
 		return err
 	}
-	a.rows = append(a.rows, Row{Document: data, Receipt: batch.Receipt()})
+	a.rows = append(a.rows, gent.StoredBatch{Document: data, Receipt: batch.Receipt()})
 	return nil
 }
 
@@ -203,14 +199,14 @@ func (r *RecordedRun) Through(t testing.TB, cursor int) RunPrefix {
 
 // Rows returns independently owned bytes so a test can change its database rows without
 // changing later expectations or another reader.
-func (r BatchRange) Rows() []Row {
+func (r BatchRange) Rows() []gent.StoredBatch {
 	return cloneRows(r.a.rows[r.start:r.end])
 }
 
-func cloneRows(source []Row) []Row {
-	rows := make([]Row, len(source))
+func cloneRows(source []gent.StoredBatch) []gent.StoredBatch {
+	rows := make([]gent.StoredBatch, len(source))
 	for i, row := range source {
-		rows[i] = Row{Document: bytes.Clone(row.Document), Receipt: row.Receipt}
+		rows[i] = gent.StoredBatch{Document: bytes.Clone(row.Document), Receipt: row.Receipt}
 	}
 	return rows
 }

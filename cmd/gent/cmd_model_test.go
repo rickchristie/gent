@@ -68,7 +68,7 @@ func TestPrintConfigs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			model := FindModel(tt.input.modelName)
+			model := common.FindModel(tt.input.modelName)
 			require.NotNil(t, model)
 
 			var buf bytes.Buffer
@@ -142,7 +142,7 @@ func TestPrintSetupNextSteps(t *testing.T) {
 	printSetupNextSteps(&buf)
 
 	assert.Equal(t, expectedValue.output, buf.String())
-	assert.NotNil(t, FindModel("multilingual-e5-small"))
+	assert.NotNil(t, common.FindModel("multilingual-e5-small"))
 }
 
 func expectedModelListOutput() string {
@@ -151,7 +151,7 @@ func expectedModelListOutput() string {
 	fmt.Fprintln(&b)
 	fmt.Fprintf(&b, "  %-28s %-8s %-8s %-18s %s\n",
 		"NAME", "PARAMS", "SIZE", "LANGUAGES", "NOTES")
-	for _, m := range Registry {
+	for _, m := range common.ModelRegistry {
 		notes := m.Notes
 		if notes == "" {
 			notes = "-"
@@ -227,7 +227,7 @@ func expectedUnknownModelOutput(name string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Unknown model: %s\n\n", name)
 	fmt.Fprintln(&b, "Available models:")
-	for _, m := range Registry {
+	for _, m := range common.ModelRegistry {
 		fmt.Fprintf(&b, "  %s\n", m.Name)
 	}
 	return b.String()

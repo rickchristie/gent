@@ -6,8 +6,8 @@ It uses Gent's Runner, recorder contract, codecs and replay rules. It needs no p
 Insert the fixture's rows into your test database. Each row contains the complete document and
 the batch receipt with its inclusive event range. Store the submitted task on your run row.
 This example reads 37 real saves in two [SQL pages](/start/inspect-run/#read-a-page-from-sql)
-and checks the complete explorer response. `genttest.Row` is an alias for `gent.StoredBatch`,
-so your test reader can return a page directly from `run.Rows()`.
+and checks the complete explorer response. The `run.Rows()` method returns `[]gent.StoredBatch`.
+Your test reader can return a page from this slice directly.
 
 {{example:genttest-get-run-view}}
 

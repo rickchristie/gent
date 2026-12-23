@@ -10,7 +10,7 @@ Replay accepted batches or load a saved RunView in Go. Call `codecs.MarshalRunVi
 on the same registry. Send the returned JSON to the authorized operator. Use `json.Marshal(state)`
 for a recovered RunState. File references need no store access until the operator opens a preview.
 
-The explorer reads display version 1 and the earlier unversioned diagnostic layout. Version 1
+The explorer requires display version 1 for a RunView. This version
 stores shared values in an optional `displayValues` array. Each `{"$":i}` uses an earlier
 definition in the array, or any definition from the root. A literal object whose only name is
 `$` or `~` is wrapped as `{"~":object}`. The reader links shared objects in place. Logical field

@@ -21,7 +21,7 @@ import (
 type testStore struct {
 	mu       sync.Mutex
 	codecs   *gent.CodecRegistry
-	rows     []genttest.Row
+	rows     []gent.StoredBatch
 	snapshot []byte
 }
 
@@ -52,7 +52,7 @@ func (s *testStore) Save(_ context.Context, batch *gent.SaveBatch,
 			return err
 		}
 	}
-	s.rows = append(s.rows, genttest.Row{Document: data, Receipt: batch.Receipt()})
+	s.rows = append(s.rows, gent.StoredBatch{Document: data, Receipt: batch.Receipt()})
 	return nil
 }
 
@@ -247,7 +247,7 @@ func TestGateAllowsConcurrentReadsAndStop(t *testing.T) {
 	assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionBusy}, result)
 	view := gent.NewRunView(execCtx.RunId())
 	store.mu.Lock()
-	rows := append([]genttest.Row(nil), store.rows...)
+	rows := append([]gent.StoredBatch(nil), store.rows...)
 	store.mu.Unlock()
 	require.NotEmpty(t, rows)
 	for _, row := range rows {

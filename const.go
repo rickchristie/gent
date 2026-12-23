@@ -71,13 +71,6 @@ const ModelAnthropicClaude45Sonnet = core.ModelAnthropicClaude45Sonnet
 
 const ModelAnthropicClaude45Haiku = core.ModelAnthropicClaude45Haiku
 
-// Claude 4.x Series (Legacy)
-const ModelAnthropicClaude41Opus = core.ModelAnthropicClaude41Opus
-
-const ModelAnthropicClaude4Opus = core.ModelAnthropicClaude4Opus
-
-const ModelAnthropicClaude4Sonnet = core.ModelAnthropicClaude4Sonnet
-
 // Gemini 4 Series
 const ModelGoogleGemini4Argon = core.ModelGoogleGemini4Argon
 

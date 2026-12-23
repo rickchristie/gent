@@ -22,9 +22,9 @@ import (
 // Keep the source run fixed. Generating new identities or timestamps changes both the JSON
 // size and the compression result, even when the same twelve turns complete.
 func BenchmarkRunViewDisplay(b *testing.B) {
-	wire, err := os.ReadFile("testdata/storage/v4-display-12.json")
+	wire, err := os.ReadFile("testdata/storage/v5-display-12.json")
 	require.NoError(b, err)
-	require.Equal(b, "938d11275296aa44c1d3c1df3ff82496c8e161977099f69be5f18b168b8cae0b",
+	require.Equal(b, "975d3eae4f2a56e880be6198beac08915fb0bbbac199f494d4606978095a0e1a",
 		fmt.Sprintf("%x", sha256.Sum256(wire)))
 	codecs := gent.NewCodecRegistry()
 	var view gent.RunView
@@ -84,13 +84,12 @@ func TestCloneKeepsLiveAndDetachedFormsOfOneBatch(t *testing.T) {
 	}
 }
 
-// Load a queued upload without an execution context. The original task is a stable input
-// for both the dispatcher and the mixed v4 layout check below.
+// A worker can receive a queued task before it creates an execution context.
 func fixedUpload(t *testing.T) *gent.Task {
 	t.Helper()
-	data, err := os.ReadFile("testdata/storage/v4-global-task.json")
+	data, err := os.ReadFile("testdata/storage/v5-global-task.json")
 	require.NoError(t, err)
-	require.Equal(t, "2d28f02c26dded623c1b081c202d7b7e605e049c998d5937849ebb45876ae6d0",
+	require.Equal(t, "d78151c809d2d3be81c9c330d2d9212ce33a912802b8c6fc1c0104ff5dd21e1b",
 		fmt.Sprintf("%x", sha256.Sum256(data)))
 	var task *gent.Task
 	require.NoError(t, gent.NewCodecRegistry().Unmarshal(data, &task))
@@ -100,7 +99,7 @@ func fixedUpload(t *testing.T) *gent.Task {
 func TestFixedGlobalAttachment(t *testing.T) {
 	task := fixedUpload(t)
 	body := []byte("%PDF-fixture")
-	ref := tt.FileRef(t, "e48d3ffc-d0bd-46e6-90f1-3349c5b4cc92", "application/pdf", body)
+	ref := tt.FileRef(t, "c5c3214d-cb03-4c4a-ac16-c6b4ef97e62a", "application/pdf", body)
 	require.Equal(t, gent.NewTask(gent.TextPart("Read the PDF."), ref), task)
 	ctx, files := t.Context(), tt.Files()
 	require.NoError(t, files.Put(ctx, ref, bytes.NewReader(body)))
@@ -116,11 +115,11 @@ func TestFixedGlobalAttachment(t *testing.T) {
 	assert.Equal(t, []gent.AttachmentRef{*ref}, files.Writes())
 }
 
-// The fixed v4 archive contains references to two distinct files. Restoring a typed image
+// The fixed v5 archive contains references to two distinct files. Restoring a typed image
 // result or reading its native evidence must fetch only the referenced image.
 func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
-	const name = "testdata/storage/v4-files.zip"
-	const digest = "883f8e3e30cbabe96faa2ec44ebe55c303aeffaa5e666ff483fc7e00d3b93570"
+	const name = "testdata/storage/v5-files.zip"
+	const digest = "dc7c91c5f6b2ae7f0a83195566b84296d42f75c264df2f2b838e136b8e936d6c"
 	data, err := os.ReadFile(name)
 	require.NoError(t, err)
 	require.Equal(t, digest, fmt.Sprintf("%x", sha256.Sum256(data)))
@@ -128,12 +127,9 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 	require.NoError(t, err)
 	run := string(fixtureFile(t, fixture, "run"))
 	image := fixtureFile(t, fixture, "output.png")
-	legacy := func(mime string, data []byte) *gent.AttachmentRef {
-		digest := fmt.Sprintf("%x", sha256.Sum256(data))
-		return &gent.AttachmentRef{Id: digest, SHA256: digest, MIMEType: mime, SizeBytes: len(data)}
-	}
-	imageRef := legacy("image/png", image)
-	pdf := legacy("application/pdf", fixtureFile(t, fixture, "input.pdf"))
+	imageRef := tt.FileRef(t, "12954064-77cd-4ecd-9121-5e7ca6c3bb12", "image/png", image)
+	pdf := tt.FileRef(t, "c5c3214d-cb03-4c4a-ac16-c6b4ef97e62a", "application/pdf",
+		fixtureFile(t, fixture, "input.pdf"))
 	task := gent.NewTask(gent.TextPart("Read the PDF."), pdf)
 	type input struct {
 		path string
@@ -164,30 +160,10 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 			defer loaded.Context.Release()
 			saved, err := loaded.Context.Task()
 			require.NoError(t, err)
-			// Compare the public metadata. The private namespace remains in the original
-			// receipts checked above.
-			assertSameJSON := func(want, got any) {
-				expected, err := json.Marshal(want)
-				require.NoError(t, err)
-				actual, err := json.Marshal(got)
-				require.NoError(t, err)
-				assert.JSONEq(t, string(expected), string(actual))
-			}
-			assertSameJSON(task, saved)
+			assert.Equal(t, task, saved)
+			assert.Equal(t, fixedUpload(t), saved)
 			assert.True(t, view.HasAttachment(pdf.Id))
-			// A subsequent turn can add a UUID to a run with a digest-keyed PDF.
-			// The same table must preserve both sets of declarations in either order.
-			queued := fixedUpload(t)
-			for _, pair := range [][]*gent.Task{{saved, queued}, {queued, saved}} {
-				data, err := codecs.Marshal(pair)
-				require.NoError(t, err)
-				var got []*gent.Task
-				require.NoError(t, codecs.Unmarshal(data, &got))
-				assert.Equal(t, pair, got)
-				clone, err := codecs.Clone(pair)
-				require.NoError(t, err)
-				assert.Equal(t, pair, clone)
-			}
+			assert.True(t, view.HasAttachment(imageRef.Id))
 			var native []*gent.ProviderContinuation
 			for _, event := range view.Activity {
 				if call, ok := event.Payload.(*gent.AfterModelCallEvent); ok {
@@ -201,7 +177,7 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 			value, result, err := runner.GetLastTurnResult(loaded.Context)
 			require.NoError(t, err)
 			assert.Equal(t, []gent.BinaryContent{{MIMEType: "image/png", Data: image}}, value)
-			assertSameJSON([]gent.ContentPart{imageRef}, result.Output)
+			assert.Equal(t, []gent.ContentPart{imageRef}, result.Output)
 			got, err := native[0].ReadItems(ctx, files)
 			require.NoError(t, err)
 			assert.Equal(t, []json.RawMessage{fixtureFile(t, fixture, "native.json")}, got)
@@ -210,8 +186,8 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 	}
 }
 
-// Load original receipts from the released v4 writer, apply a new tail to an old archive, and run
-// the saved task. Each path gets its own state because successful Restore transfers ownership.
+// Apply a fresh tail to a fixed archive and run the saved task. Each path gets its own
+// state because successful Restore transfers ownership.
 func TestFixedRunReceiptsAndContinuation(t *testing.T) {
 	type input struct{ name string }
 	type expected struct{ digest string }
@@ -220,8 +196,8 @@ func TestFixedRunReceiptsAndContinuation(t *testing.T) {
 		expected expected
 	}
 	for _, test := range []testCase{
-		{input{"v4.zip"},
-			expected{"ff0fa9cfd4584eb8e0879c326c3cd2b76dab689ad5aab4d74ff9ad22d76e95d8"}},
+		{input{"v5.zip"},
+			expected{"150ca75fd60edd2f6114d51f771e3419877fcbfe6cc8eb303159df434b4cc17d"}},
 	} {
 		t.Run(test.input.name, func(t *testing.T) {
 			data, err := os.ReadFile("testdata/storage/" + test.input.name)

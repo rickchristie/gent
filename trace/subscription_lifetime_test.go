@@ -12,18 +12,21 @@ import (
 func TestUnsubscribeKeepsOtherSubscriber(t *testing.T) {
 	seq := newTestSequencer(t, "run", Config{})
 	defer seq.Close()
-	first, unsubscribe := seq.SubscribeWithConfig(SubscribeConfig{BufferSize: 1})
-	defer unsubscribe()
+	first, err := seq.SubscribeWithLimits(gent.DeliveryConfig{MaxEvents: 1})
+	if !assert.NoError(t, err) {
+		return
+	}
+	defer first.Close()
 	second, err := seq.SubscribeWithLimits(gent.DeliveryConfig{MaxEvents: 1})
 	if !assert.NoError(t, err) {
 		return
 	}
 	defer second.Close()
 	recordTestValue(t, seq, "common", &gent.CommonEvent{})
-	event := receiveLive(t, first)
+	event := receiveLive(t, first.Events())
 	assert.Equal(t, event, receiveLive(t, second.Events()))
 
-	unsubscribe()
+	first.Close()
 	recordTestValue(t, seq, "common", &gent.CommonEvent{})
 	replayed, err := seq.EventsAfter(event.EventSequenceNumber)
 	assert.NoError(t, err)
@@ -58,7 +61,11 @@ func TestSubscriptionCloseAndUnsubscribe(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			seq := newTestSequencer(t, "run", Config{})
-			ch, unsubscribe := seq.SubscribeWithConfig(SubscribeConfig{BufferSize: tc.input.bufferSize})
+			sub, err := seq.SubscribeWithLimits(gent.DeliveryConfig{MaxEvents: tc.input.bufferSize})
+			if !assert.NoError(t, err) {
+				return
+			}
+			ch, unsubscribe := sub.Events(), sub.Close
 			defer unsubscribe()
 			for i := 0; i < tc.input.events; i++ {
 				recordTestValue(t, seq, "common", &gent.CommonEvent{})

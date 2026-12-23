@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestReleasedManagedRunRecovery(t *testing.T) {
+func TestFixedManagedRunRecovery(t *testing.T) {
 	type input struct {
 		capture string
 		start   int
@@ -25,16 +25,16 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 		sequence int
 		visits   int
 		recovery int
-		tokens   int
+		usage    gent.ModelUsage
 	}
 	type testCase struct {
 		name     string
 		input    input
 		expected expected
 	}
-	data, err := os.ReadFile("testdata/storage/v4-managed.zip")
+	data, err := os.ReadFile("testdata/storage/v5-managed.zip")
 	require.NoError(t, err)
-	const digest = "639d0b1be3f2b45bd08fd1713b1f81b11bd0469c895f789997baddf079b24bbd"
+	const digest = "6aaa58baf444c49dcded84e395fad73ba5367d42c2d306cbebf82512d59478db"
 	require.Equal(t, digest, fmt.Sprintf("%x", sha256.Sum256(data)))
 	fixtures, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)
@@ -46,9 +46,9 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 	var first gent.SaveBatch
 	require.NoError(t, gent.NewCodecRegistry().Unmarshal(lines[0], &first))
 	turnID := first.Events[0].TurnId
-	toolReady := expected{"state3", 7, 1, 1, 0}
-	paused := expected{"state10", 16, 2, 0, 0}
-	finished := expected{"state11", 26, 3, 0, 4}
+	toolReady := expected{"state3", 7, 1, 1, gent.ModelUsage{}}
+	paused := expected{"state10", 16, 2, 0, gent.ModelUsage{}}
+	finished := expected{"state11", 26, 3, 0, gent.ModelUsage{InputTokens: 3, OutputTokens: 1}}
 	for _, test := range []testCase{
 		{"unfinished external operation", input{"state3", 3, 3}, toolReady},
 		{"paused from batches", input{"", 0, 10}, paused},
@@ -77,11 +77,13 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 			oldState := fixtureFile(t, fixtures, test.expected.state)
 			assert.Equal(t, fixtureState(t, codecs, oldState), state)
 			assert.Equal(t, test.expected.sequence, state.LastAppliedEventSequenceNumber())
-			// The released writer stored aggregate usage without provider identities.
-			assert.Equal(t, test.expected.tokens, state.Stats().GetCounter(gent.SCTotalTokens))
-			assert.Empty(t, state.Stats().Models())
-			assert.Nil(t, gent.ModelUsages(state.Stats()))
-			assert.Nil(t, gent.TurnModelUsages(state.Stats()))
+			// The matrix adapter supplies no identifiers. Its first response has zero tokens.
+			usage := test.expected.usage
+			tokens := usage.InputTokens + usage.OutputTokens
+			assert.Equal(t, tokens, state.Stats().GetCounter(gent.SCTotalTokens))
+			assert.Equal(t, []gent.StatModel{{}}, state.Stats().Models())
+			assert.Equal(t, []gent.ModelUsage{usage}, gent.ModelUsages(state.Stats()))
+			assert.Equal(t, []gent.ModelUsage{usage}, gent.TurnModelUsages(state.Stats()))
 			restored, err := runner.Restore(context.Background(), state)
 			require.NoError(t, err)
 			require.Equal(t, gent.RestoreReady, restored.Status, restored.Detail)
@@ -122,23 +124,22 @@ func TestReleasedManagedRunRecovery(t *testing.T) {
 			assert.Equal(t, done, result)
 			wantWork.Models, wantWork.Recovery = 1, test.expected.recovery
 			assert.Equal(t, wantWork, external.work())
-			// A fresh writer appended this tail after the released v4 head. Both generations
-			// of receipts must participate in normal replay through the new terminal save.
+			// Replay the complete tail against the fixed prefix, including its original receipts.
 			require.NotEmpty(t, store.batches)
 			replayed := fixtureState(t, codecs, oldState)
 			for _, batch := range store.batches {
 				applyFixtureBatch(t, codecs, batch, replayed.Apply, gent.ApplyApplied)
 			}
 			assert.Equal(t, fixtureState(t, codecs, store.states[len(store.states)-1]), replayed)
-			// The matrix adapter supplies neither identifier. Only the new response belongs
-			// to this pair. Assigning old usage to it would count the wrong model.
 			assert.Equal(t, []gent.StatModel{{}}, replayed.Stats().Models())
-			usage := gent.ModelUsage{InputTokens: 3, OutputTokens: 1}
+			turn := gent.ModelUsage{InputTokens: 3, OutputTokens: 1}
+			usage.InputTokens += turn.InputTokens
+			usage.OutputTokens += turn.OutputTokens
 			assert.Equal(t, []gent.ModelUsage{usage}, gent.ModelUsages(replayed.Stats()))
-			assert.Equal(t, []gent.ModelUsage{usage}, gent.TurnModelUsages(replayed.Stats()))
+			assert.Equal(t, []gent.ModelUsage{turn}, gent.TurnModelUsages(replayed.Stats()))
 			assert.Equal(t, usage, gent.UsageFor(replayed.Stats(), "", ""))
-			assert.Equal(t, 4, replayed.Stats().GetCounter(gent.TotalTokensFor("", "")))
-			assert.Equal(t, test.expected.tokens+4, replayed.Stats().GetCounter(gent.SCTotalTokens))
+			assert.Equal(t, tokens+4, replayed.Stats().GetCounter(gent.TotalTokensFor("", "")))
+			assert.Equal(t, tokens+4, replayed.Stats().GetCounter(gent.SCTotalTokens))
 		})
 	}
 }

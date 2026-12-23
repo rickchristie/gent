@@ -95,7 +95,8 @@ const checkpoint = {contexts: [{contextId: 'root', turnOpen: true,
   instructions: [{Role: 'system', Parts: [{Text: 'Use tools'}]}]}]};
 for (const kind of ['view', 'state']) {
   test(`${kind}: saved origin, selection order, and source paths`, () => {
-    const input = kind === 'view' ? {runId: 'run', lastAppliedEventSequenceNumber: 8,
+    const input = kind === 'view' ? {displayVersion: 1, runId: 'run',
+      lastAppliedEventSequenceNumber: 8,
       history, checkpoint} : {RunId: 'run', EventSequenceNumber: 8, History: history,
       Checkpoint: checkpoint};
     const json = JSON.stringify(input);
@@ -131,7 +132,7 @@ for (const scenario of [
   {name: 'null document', input: {kind: 'state', json: 'null'},
     expected: 'Pass RunView display JSON or recovered RunState JSON.'},
   {name: 'raw codec bytes are not diagnostic JSON',
-    input: {kind: 'state', json: '{"schemaVersion":7,"digest":"x","state":{}}'},
+    input: {kind: 'state', json: '{"schemaVersion":8,"digest":"x","state":{}}'},
     expected: 'Pass RunView display JSON or recovered RunState JSON.'},
 ]) {
   test(scenario.name, () => {
@@ -155,6 +156,7 @@ test('display v1 links repeated items and preserves literal reference-shaped obj
 });
 
 for (const [name, data, message] of [
+  ['missing version', {displayVersion: undefined}, 'Missing RunView display version.'],
   ['unknown version', {displayVersion: 2}, 'Unsupported RunView display version 2.'],
   ['missing definition', {history: {$: 1}}, 'Invalid RunView display reference.'],
   ['self reference', {displayValues: [{$: 0}]}, 'Invalid RunView display reference.'],

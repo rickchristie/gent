@@ -80,7 +80,7 @@ For a new file, the store is required even when the Runner has no Recorder. If t
 or the write fails, Gent returns an error before it admits the task or calls the model.
 
 When you use a [Recorder](/storage/save-batches/), save each complete batch as usual. In storage
-v4, the PDF appears as a reference in the `SaveBatch`, `RunStateSnapshot`, and `RunView`.
+v5, the PDF appears as a reference in the `SaveBatch`, `RunStateSnapshot`, and `RunView`.
 
 ## Preview one saved file
 
@@ -106,9 +106,8 @@ The check reads no files. A file can still be missing from storage. Handle that 
 {{example:attachment-preview}}
 
 Keep the files while any retained run or archive refers to them, including after compaction.
-Give a restored worker access to the same files after a Gent upgrade. Earlier v4 archives can
-still contain digest keys. If you used a per-run store, bind its original namespace to the worker
-for those historical reads. Gent keeps the original receipts.
+Give a restored worker access to the same store. Gent uses the UUID as the file key.
+A change to the file location must preserve access through that key. See
 [Storage compatibility](/storage/codecs/#upgrade-gent-with-saved-runs).
 
 ## Try it locally

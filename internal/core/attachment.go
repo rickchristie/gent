@@ -23,10 +23,7 @@ type AttachmentRef struct {
 	// MIMEType describes the contents of this file.
 	MIMEType string `json:"mimeType"`
 	// SizeBytes is the exact length of the original file.
-	SizeBytes int `json:"sizeBytes" gent:"int64"`
-
-	// Only released run-scoped v4 receipts need their original storage namespace.
-	legacyRun string
+	SizeBytes int `json:"sizeBytes"`
 }
 
 func (*AttachmentRef) isContentPart() {}
@@ -46,13 +43,9 @@ func fileDigest(data []byte) string {
 }
 
 func (ref *AttachmentRef) validate() error {
-	if ref.legacyRun == "" {
-		id, err := uuid.Parse(ref.Id)
-		if err != nil || id.Version() != 4 || id.Variant() != uuid.RFC4122 || id.String() != ref.Id {
-			return fmt.Errorf("gent: invalid attachment UUID %q", ref.Id)
-		}
-	} else if ref.Id != ref.SHA256 {
-		return fmt.Errorf("gent: invalid historical attachment ID %q", ref.Id)
+	id, err := uuid.Parse(ref.Id)
+	if err != nil || id.Version() != 4 || id.Variant() != uuid.RFC4122 || id.String() != ref.Id {
+		return fmt.Errorf("gent: invalid attachment UUID %q", ref.Id)
 	}
 	if !validContentID(ref.SHA256) {
 		return fmt.Errorf("gent: invalid attachment SHA-256 %q", ref.SHA256)

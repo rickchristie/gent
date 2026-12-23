@@ -36,7 +36,6 @@ type executionRun struct {
 	root                    *ExecutionContext
 	components              map[string]CheckpointState
 	extensions              map[string]SavedCheckpointState
-	retainedInline          map[string]bool
 	files                   runFileIndex
 }
 
@@ -117,7 +116,6 @@ func (execCtx *ExecutionContext) stopRecording(err error) error {
 }
 
 // Task returns the original accepted task. Its ordered file references need no store reads.
-// A released v4 task can contain inline bytes carried forward by its writer.
 func (execCtx *ExecutionContext) Task() (*Task, error) {
 	execCtx.mu.RLock()
 	saved := execCtx.savedTask
@@ -128,7 +126,7 @@ func (execCtx *ExecutionContext) Task() (*Task, error) {
 // History returns a read-only view of accepted history. Entries and payloads must not be changed.
 // Later appends use new selection slices, so the retained view stays valid. It contains only
 // retained execution history. Replay the stored batches into RunView to inspect the full archive.
-// Both views expose new-format file references without reading the underlying files.
+// Both views expose file references without reading the underlying files.
 func (execCtx *ExecutionContext) History() HistorySnapshot {
 	execCtx.run.mu.RLock()
 	defer execCtx.run.mu.RUnlock()

@@ -123,7 +123,7 @@ type Event interface {
 //   - ContextId: Opaque identity for the publishing context
 type BaseEvent struct {
 	// EventSequenceNumber is populated for accepted observation; mutable hooks see zero.
-	EventSequenceNumber int `gent:"uint64"`
+	EventSequenceNumber int `gent:"position"`
 	AttemptId           string
 	// EventName identifies this event type.
 	// Framework events use "gent:" prefix (e.g., "gent:iteration:before").

@@ -7,7 +7,7 @@ import "fmt"
 // A compact state must not retain the full chain of earlier summaries and replacements.
 type historySource struct {
 	ContextId string
-	Order     int `gent:"uint64"`
+	Order     int `gent:"position"`
 }
 
 func sourceForEntry(entry *HistoryEntry) historySource {

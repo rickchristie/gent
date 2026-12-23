@@ -148,11 +148,10 @@ func (t *StatThresholdTrigger) ShouldCompact(
 	if err != nil {
 		return false, err
 	}
-	// The checkpoint stores int64 values to preserve its released v4 representation.
-	var baseline map[string]int64
+	var baseline map[string]int
 	if ok {
 		var valid bool
-		baseline, valid = saved.(map[string]int64)
+		baseline, valid = saved.(map[string]int)
 		if !valid {
 			return false, fmt.Errorf("gent: invalid compaction baseline %T", saved)
 		}
@@ -177,19 +176,19 @@ func (t *StatThresholdTrigger) ShouldCompact(
 
 func (t *StatThresholdTrigger) counterExceeded(
 	stats *gent.ExecutionStats,
-	ct *counterThreshold, baseline map[string]int64,
+	ct *counterThreshold, baseline map[string]int,
 ) bool {
 	switch ct.matchMode {
 	case gent.LimitExactKey:
 		current := stats.GetCounter(ct.key)
-		last := int(baseline[string(ct.key)])
+		last := baseline[string(ct.key)]
 		return current-last >= ct.delta
 	case gent.LimitKeyPrefix:
 		prefix := string(ct.key)
 		for key, current := range stats.Counters() {
 			if len(key) >= len(prefix) &&
 				key[:len(prefix)] == prefix {
-				last := int(baseline[key])
+				last := baseline[key]
 				if current-last >= ct.delta {
 					return true
 				}
@@ -223,7 +222,7 @@ func (t *StatThresholdTrigger) gaugeExceeded(
 // NotifyCompacted implements gent.CompactionTrigger.
 // Snapshots ALL counter values for delta tracking.
 func (t *StatThresholdTrigger) NotifyCompacted(execCtx *gent.ExecutionContext) error {
-	baseline := map[string]int64{}
+	baseline := map[string]int{}
 	for _, threshold := range t.counterThresholds {
 		for key, value := range execCtx.Stats().Counters() {
 			matches := key == string(threshold.key)
@@ -231,7 +230,7 @@ func (t *StatThresholdTrigger) NotifyCompacted(execCtx *gent.ExecutionContext) e
 				matches = strings.HasPrefix(key, string(threshold.key))
 			}
 			if matches {
-				baseline[key] = int64(value)
+				baseline[key] = value
 			}
 		}
 	}

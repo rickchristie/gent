@@ -17,7 +17,7 @@ export async function checkAttachmentPreview(page, expect) {
           mimeType: mime, sizeBytes: i === 0 ? png.size + 1 : png.size}));
       const history = {revision: 1, entries: [{id: 'task', order: 1, contextId: 'root',
         Origin: 'user_input', Messages: [{Role: 'human', Parts: [{Text: 'Review.'}, ...refs]}]}]};
-      const source = kind === 'view' ? {runId: 'preview-run', history} :
+      const source = kind === 'view' ? {displayVersion: 1, runId: 'preview-run', history} :
         {RunId: 'preview-run', History: history};
       const input = {kind, json: JSON.stringify(source)};
       const host = document.createElement('section');

@@ -51,7 +51,6 @@ type tableLayoutKey struct {
 	hasItems     bool
 	hasContent   bool
 	hasSources   bool
-	optional     string
 }
 
 type tableLiteralMemory struct {
@@ -261,17 +260,6 @@ func (builder *tableBuilder) envelope(value encodingValue) (int, error) {
 
 func (builder *tableBuilder) fields(name string, values map[string]encodingValue) (int, error) {
 	key := tableLayoutKey{kind: tableFieldsLayout, name: name}
-	// Index each v4 layout separately when old and new records share a document.
-	switch name {
-	case gentWirePrefix + "AttachmentRef":
-		if _, present := values["SHA256"]; present {
-			key.optional = "SHA256"
-		}
-	case gentWirePrefix + "ProviderContinuation":
-		if _, present := values["FileItems"]; present {
-			key.optional = "FileItems"
-		}
-	}
 	id, err := builder.layout(key, func() []tableBuildField {
 		names := make([]string, 0, len(values))
 		for name := range values {

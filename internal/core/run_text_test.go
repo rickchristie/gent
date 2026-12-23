@@ -52,7 +52,7 @@ func TestRunTextTailRequiresItsAcceptedDefinition(t *testing.T) {
 	require.NoError(t, json.Unmarshal(batches[0], &document))
 	document.Data = bytes.Replace(document.Data, []byte("Review the changing plan."),
 		[]byte("Change the original bytes."), 1)
-	document.Digest = v4Digest(document.Data)
+	document.Digest = documentDigest(document.Data)
 	changed, err := json.Marshal(document)
 	require.NoError(t, err)
 	assert.EqualError(t, codecs.Unmarshal(changed, &batch),
@@ -68,7 +68,7 @@ func TestRunTextTailRequiresItsAcceptedDefinition(t *testing.T) {
 	require.NoError(t, err)
 	document.Data, err = json.Marshal(body)
 	require.NoError(t, err)
-	document.Digest = v4Digest(document.Data)
+	document.Digest = documentDigest(document.Data)
 	changed, err = json.Marshal(document)
 	require.NoError(t, err)
 	assert.EqualError(t, codecs.Unmarshal(changed, &batch),

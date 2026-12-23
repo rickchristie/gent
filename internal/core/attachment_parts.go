@@ -38,23 +38,17 @@ func (p *attachmentPass) part(part ContentPart) (ContentPart, bool, error) {
 	switch v := part.(type) {
 	case BinaryContent:
 		if !p.expand {
-			if len(p.retainedInline) != 0 && p.retainedInline[fileDigest(v.Data)] {
-				return v, false, nil
-			}
 			ref, err := p.put(v)
 			return ref, true, err
 		}
 	case *BinaryContent:
 		if !p.expand {
-			if len(p.retainedInline) != 0 && p.retainedInline[fileDigest(v.Data)] {
-				return v, false, nil
-			}
 			ref, err := p.put(*v)
 			return ref, true, err
 		}
 	case *AttachmentRef:
 		if !p.expand {
-			if err := p.check(v); err != nil {
+			if err := v.validate(); err != nil {
 				return nil, false, err
 			}
 			// Hooks, custom loops, and tools can introduce a reference directly. Verify it
@@ -139,7 +133,6 @@ func (p *attachmentPass) request(request *ModelCallRequest) (*ModelCallRequest, 
 }
 
 func (p *attachmentPass) task(input *Task) (*Task, error) {
-	p.retainedInline = nil
 	task := *input
 	var err error
 	task.Instructions, _, err = projectItems(input.Instructions, p.messageParts)

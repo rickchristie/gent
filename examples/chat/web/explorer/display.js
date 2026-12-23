@@ -3,7 +3,7 @@ import {copyNumberField} from './numbers.js';
 // Display v1 references a child-first table. Link each physical node once. A history record
 // used by three events stays one object, with all three logical paths available to the UI.
 export function readDisplay(source) {
-  if (!Object.hasOwn(source, 'displayVersion')) return source;
+  if (!Object.hasOwn(source, 'displayVersion')) throw new Error('Missing RunView display version.');
   if (source.displayVersion !== 1) {
     throw new Error(`Unsupported RunView display version ${source.displayVersion}.`);
   }

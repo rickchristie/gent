@@ -26,7 +26,7 @@ func (f *FlatIndex[Doc]) restore(ctx context.Context) (generation, bool, error) 
 	if err != nil {
 		return none, false, err
 	}
-	if catalog == nil || catalog.revision == none {
+	if catalog == nil {
 		return none, false, nil
 	}
 	if catalog.chunking != f.chunkKey() {
@@ -169,8 +169,7 @@ func (c *cachedCatalog) materialize(ctx context.Context) ([]storedVector, error)
 // changed ID only needs an in-place slice edit after its journal record is durable.
 func (b *flatBuild[Doc]) prepareVectors(ctx context.Context) error {
 	changes := len(b.patch.documents) + len(b.removed)
-	// A legacy cache has no revision. Two unset IDs cannot prove that this
-	// index already has the cached vectors, even when every fingerprint matches.
+	// A fresh index has no published generation, even if its cache holds every vector.
 	published := b.index.revision != (generation{}) && b.index.revision == b.base.revision
 	if !b.rebuild && published && changes <= 1 {
 		return ctx.Err()

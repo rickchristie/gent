@@ -57,11 +57,13 @@ func TestStoredCallPositionFitsNativeInt(t *testing.T) {
 	codecs := NewCodecRegistry()
 	beyond := uint64(math.MaxInt) + 1
 	for _, test := range []testCase{
+		{"negative ID", input{"-1"},
+			expected{err: "gent.ContextRuntime.NextToolCall: gent: negative position -1"}},
 		{"last ID", input{fmt.Sprint(math.MaxInt)},
 			expected{ContextRuntime{NextToolCall: math.MaxInt}, ""}},
 		{"overflow", input{fmt.Sprint(beyond)}, expected{err: fmt.Sprintf(
-			"%sContextRuntime.NextToolCall: gent: %d exceeds the maximum int %d",
-			gentWirePrefix, beyond, math.MaxInt)}},
+			"%sContextRuntime.NextToolCall: json: cannot unmarshal number %d into Go value of type int",
+			gentWirePrefix, beyond)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			component, err := codecs.Encode(ContextRuntime{})
@@ -69,6 +71,8 @@ func TestStoredCallPositionFitsNativeInt(t *testing.T) {
 			var fields map[string]EncodedValue
 			require.NoError(t, json.Unmarshal(component.Data, &fields))
 			call := fields["NextToolCall"]
+			assert.Equal(t, "/int", call.Type)
+			assert.Equal(t, "/int", call.DeclaredType)
 			call.Data = json.RawMessage(test.in.number)
 			fields["NextToolCall"] = call
 			component.Data, err = json.Marshal(fields)
@@ -85,13 +89,13 @@ func TestStoredCallPositionFitsNativeInt(t *testing.T) {
 	}
 }
 
-func TestRuntimeCountersKeepReleasedValues(t *testing.T) {
+func TestRuntimeCountersUseNativeInt(t *testing.T) {
 	type input struct {
 		counts map[string]int
 		custom bool
 	}
 	type expected struct {
-		counts map[string]int64
+		counts map[string]int
 	}
 	type testCase struct {
 		name string
@@ -101,18 +105,18 @@ func TestRuntimeCountersKeepReleasedValues(t *testing.T) {
 	const large = 1<<53 + 1
 	tests := []testCase{
 		{"nil", input{}, expected{}},
-		{"empty", input{counts: map[string]int{}}, expected{map[string]int64{}}},
+		{"empty", input{counts: map[string]int{}}, expected{map[string]int{}}},
 		{"large", input{counts: map[string]int{"used": large}},
-			expected{map[string]int64{"used": large}}},
-		{"registered v4 map", input{map[string]int{"used": large}, true},
-			expected{map[string]int64{"used": large}}},
+			expected{map[string]int{"used": large}}},
+		{"registered counter map", input{map[string]int{"used": large}, true},
+			expected{map[string]int{"used": large}}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			codecs := NewCodecRegistry()
 			if test.in.custom {
-				codec := concreteErrorCodec[map[string]int64]{"test/counters"}
-				require.NoError(t, codecs.Register(map[string]int64{}, codec))
+				codec := concreteErrorCodec[map[string]int]{"test/counters"}
+				require.NoError(t, codecs.Register(map[string]int{}, codec))
 			}
 			value := ContextRuntime{Counters: test.in.counts, TurnCounterBaselines: test.in.counts}
 			component, err := codecs.Encode(value)
@@ -121,7 +125,7 @@ func TestRuntimeCountersKeepReleasedValues(t *testing.T) {
 			require.NoError(t, json.Unmarshal(component.Data, &fields))
 			want, err := codecs.Encode(test.want.counts)
 			require.NoError(t, err)
-			want.DeclaredType = "map[/string]/int64"
+			want.DeclaredType = "map[/string]/int"
 			assert.Equal(t, want, fields["Counters"])
 			assert.Equal(t, want, fields["TurnCounterBaselines"])
 

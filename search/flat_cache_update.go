@@ -102,8 +102,7 @@ func (b *flatBuild[Doc]) begin(ctx context.Context, complete bool) error {
 				b.stats.CacheError = err
 			}
 			b.base = cache.latest
-			if !complete && cache.file.exists &&
-				(cache.latest == nil || cache.latest.revision == (generation{})) {
+			if !complete && cache.file.exists && cache.latest == nil {
 				return errRequireSync
 			}
 		}

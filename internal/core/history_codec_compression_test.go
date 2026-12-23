@@ -91,7 +91,7 @@ func compressedTestDocument(t *testing.T, compressed []byte) []byte {
 	payload, err := json.Marshal(base64.StdEncoding.EncodeToString(compressed))
 	assert.NoError(t, err)
 	data, err := json.Marshal(savedDocument{FormatVersion: savedDocumentVersion,
-		Data: payload, Digest: v4Digest(payload)})
+		Data: payload, Digest: documentDigest(payload)})
 	assert.NoError(t, err)
 	return data
 }

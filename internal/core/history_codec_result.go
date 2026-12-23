@@ -3,7 +3,6 @@ package gent
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 )
 
 // A decoder belongs to one read. Its status distinguishes saved-data conditions from a custom
@@ -47,7 +46,6 @@ func (status valueDecodeStatus) incompatibleReason() ApplyFailureReason {
 
 type valueDecoder struct {
 	*CodecRegistry
-	aliases       map[reflect.Type]codecIdentity
 	status        valueDecodeStatus
 	documentRead  bool
 	batchDocument bool

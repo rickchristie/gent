@@ -207,7 +207,7 @@ type ToolSpec[I any] struct {
 	parameters                        *schema.Schema
 	output                            map[string]any
 	strict                            bool
-	input                             toolInputCodec
+	input                             *codecIdentity
 	errorInstructions                 string
 	recover                           ToolRecoveryFunc[I]
 }

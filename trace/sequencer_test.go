@@ -189,37 +189,6 @@ func TestSequencer_RedactionMissingIdsAndUTF8Truncation(t *testing.T) {
 	assert.True(t, ok, "unmarshalable redactor output should become PayloadCaptureError map")
 }
 
-func TestSequencer_BoundedSubscriptionOverflow(t *testing.T) {
-	type expected struct {
-		received []int
-		overflow OverflowInfo
-	}
-
-	seq := newTestSequencer(t, "run", Config{})
-	overflowCh := make(chan OverflowInfo, 1)
-	eventsCh, unsubscribe := seq.SubscribeWithConfig(SubscribeConfig{
-		BufferSize:     1,
-		OverflowPolicy: OverflowDropOldest,
-		OnOverflow: func(info OverflowInfo) {
-			overflowCh <- info
-		},
-	})
-	defer unsubscribe()
-	recordTestValue(t, seq, "common", &gent.CommonEvent{})
-	recordTestValue(t, seq, "common", &gent.CommonEvent{})
-
-	first := receiveTraceEvent(t, eventsCh)
-	overflow := receiveOverflow(t, overflowCh)
-	assert.Equal(t, expected{
-		received: []int{2},
-		overflow: OverflowInfo{
-			Policy:                     OverflowDropOldest,
-			DroppedEventSequenceNumber: 1,
-			NewEventSequenceNumber:     2,
-		},
-	}, expected{received: []int{first.EventSequenceNumber}, overflow: overflow})
-}
-
 func TestSequencer_UnsubscribeDiscardsQueuedLiveEvents(t *testing.T) {
 	seq := newTestSequencer(t, "run", Config{})
 	eventsCh, unsubscribe := seq.Subscribe()
@@ -305,16 +274,5 @@ func receiveTraceEvent(t *testing.T, ch <-chan *Event) *Event {
 	case <-time.After(time.Second):
 		t.Fatal("expected trace event")
 		return nil
-	}
-}
-
-func receiveOverflow(t *testing.T, ch <-chan OverflowInfo) OverflowInfo {
-	t.Helper()
-	select {
-	case info := <-ch:
-		return info
-	case <-time.After(time.Second):
-		t.Fatal("expected overflow info")
-		return OverflowInfo{}
 	}
 }

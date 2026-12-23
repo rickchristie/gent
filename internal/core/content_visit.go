@@ -136,27 +136,3 @@ func visitRequestParts(request *ModelCallRequest, visit func(ContentPart)) {
 		visitMessages(request.Messages, visit)
 	}
 }
-
-// A released v4 writer could carry forward inline media. Permit those exact saved bodies
-// during continuation. New task admission always requires storage for incoming files.
-func retainedInlineIDs(data *runStateData, task *Task) map[string]bool {
-	var ids map[string]bool
-	visit := func(part ContentPart) {
-		var file BinaryContent
-		switch v := part.(type) {
-		case BinaryContent:
-			file = v
-		case *BinaryContent:
-			file = *v
-		default:
-			return
-		}
-		if ids == nil {
-			ids = make(map[string]bool)
-		}
-		ids[fileDigest(file.Data)] = true
-	}
-	data.visitRetainedParts(visit)
-	visitMessages(task.Messages, visit)
-	return ids
-}

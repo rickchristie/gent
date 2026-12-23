@@ -10,7 +10,7 @@ import (
 )
 
 // CodecCompression selects lossless storage compression. It does not change batch receipts,
-// content types, native bytes, or logical expansion limits. V4 readers accept both representations.
+// content types, native bytes, or logical expansion limits. V5 readers accept both representations.
 type CodecCompression string
 
 const (
@@ -54,7 +54,7 @@ func (registry *CodecRegistry) compressDocument(data []byte) []byte {
 	return wire
 }
 
-// The JSON kind selects plain tables or a Snappy block inside v4. The digest covers this kind
+// The JSON kind selects plain tables or a Snappy block inside v5. The digest covers this kind
 // because it includes the exact bytes of data, including the quotes around a compressed block.
 func (registry *CodecRegistry) documentData(data savedJSONValue) (savedJSONValue, error) {
 	switch data.kind() {
@@ -63,7 +63,7 @@ func (registry *CodecRegistry) documentData(data savedJSONValue) (savedJSONValue
 	case '"':
 		return registry.decompressDocument(data)
 	default:
-		return savedJSONValue{}, errors.New("gent: v4 data must be a table object or a Snappy string")
+		return savedJSONValue{}, errors.New("gent: v5 data must be a table object or a Snappy string")
 	}
 }
 

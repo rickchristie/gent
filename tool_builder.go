@@ -51,7 +51,7 @@ type ToolSpecBuilder[I any] = core.ToolSpecBuilder[I]
 type ToolSpec[I any] = core.ToolSpec[I]
 
 // DefineToolSpec separates the saved input type from a worker's choice of tools. Use InputCodec
-// for a stable name and InputCodecAlias for each compatible earlier name. Build checks the same
+// for one stable name across Go package moves. Build checks the same
 // schemas as DefineTool. Pass the result to NewConfiguredCodecRegistry before reading saved data.
 func DefineToolSpec[I any](name string) *ToolSpecBuilder[I] {
 	return core.DefineToolSpec[I](name)

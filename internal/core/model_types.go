@@ -20,7 +20,7 @@ type ProviderContinuation struct {
 	Items    []json.RawMessage
 	// FileItems describes native items with external file bodies. ReadItems reconstructs just
 	// this response. Items keeps each original index and uses a nil slot for a referenced item.
-	FileItems map[int]*NativeFileItem `json:"fileItems,omitempty" gent:"optional"`
+	FileItems map[int]*NativeFileItem `json:"fileItems,omitempty"`
 }
 
 type ChatMessageType string
@@ -152,7 +152,7 @@ type CallOptions struct {
 	ResponseModalities     []string
 	ImageMaxWidth          int
 	ImageMaxHeight         int
-	ImageMaxFileSizeBytes  int `gent:"int64"`
+	ImageMaxFileSizeBytes  int
 	ImageMIMETypes         []string
 	StreamingFunc          func(context.Context, []byte) error         `json:"-"`
 	StreamingReasoningFunc func(context.Context, []byte, []byte) error `json:"-"`

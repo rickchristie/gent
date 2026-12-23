@@ -79,7 +79,8 @@ for (const scenario of [
   ]},
 ]) {
   test(scenario.name, () => {
-    const source = {runId: 'run', history: {revision: 1}, activity: scenario.input};
+    const source = {displayVersion: 1, runId: 'run', history: {revision: 1},
+      activity: scenario.input};
     const json = JSON.stringify(source);
     const data = readRunData({kind: 'view', json});
     const actual = data.chronology.flatMap(row => row.calls || [row]).map(row => ({
@@ -126,7 +127,7 @@ test('requests follow saved sequence within one context across turns and attempt
       {modelCallId: 'model:2', contextId: 'other'}),
     event(3, 'model_call_started', {Request: request('First')}, modelIds),
   ];
-  const data = readRunData({kind: 'view', json: JSON.stringify({runId: 'run',
+  const data = readRunData({kind: 'view', json: JSON.stringify({displayVersion: 1, runId: 'run',
     history: {revision: 1}, activity: input})});
   assert.deepEqual(data.chronology.map(row => ({sequence: row.order,
     previous: row.previousRequest ?? null})), [

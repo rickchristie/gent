@@ -24,7 +24,7 @@ func (ref *runTextRef) MarshalJSON() ([]byte, error) {
 	}{ref.id})
 }
 
-// The bracket prefix was reserved before v4. Existing application codecs keep their names.
+// The bracket prefix cannot collide with an application codec name.
 const textValueTag = "[run-text]"
 const textPointerTag = "[run-text-pointer]"
 
@@ -35,9 +35,6 @@ type runTextBasis struct {
 	local    map[string]string
 	external map[string]bool
 	missing  bool
-	// A v4 receipt covers the original type names as well as the text dictionary.
-	// Cloning a batch keeps this immutable table. New batches start without it.
-	aliases map[reflect.Type]codecIdentity
 }
 
 func batchTextBasis(value any) *runTextBasis {

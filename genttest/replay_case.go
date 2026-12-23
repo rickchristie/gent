@@ -63,7 +63,7 @@ type ReplayExpectation struct {
 type StoredCase struct {
 	RunId           string
 	Prefix          RunPrefix
-	Row             Row
+	Row             gent.StoredBatch
 	OriginalReceipt gent.BatchReceipt
 	AcceptedCursor  int
 	Reader          *gent.CodecRegistry
@@ -71,7 +71,7 @@ type StoredCase struct {
 	WantState       ReplayExpectation
 }
 
-func storedCase(prefix RunPrefix, row Row) StoredCase {
+func storedCase(prefix RunPrefix, row gent.StoredBatch) StoredCase {
 	return StoredCase{
 		RunId: prefix.a.id, Prefix: prefix, Row: row, Reader: prefix.a.codecs,
 		OriginalReceipt: row.Receipt,

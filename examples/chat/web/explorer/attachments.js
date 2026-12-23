@@ -5,9 +5,8 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 const sha256 = /^[a-f0-9]{64}$/;
 
 export function isAttachment(value) {
-  // Gent supplies sha256 for both UUIDs and the digest keys in earlier v4 archives.
   return typeof value.id === 'string' && typeof value.sha256 === 'string' &&
-    sha256.test(value.sha256) && (uuid.test(value.id) || value.id === value.sha256) &&
+    sha256.test(value.sha256) && uuid.test(value.id) &&
     typeof value.mimeType === 'string' && Number.isSafeInteger(value.sizeBytes) &&
     value.sizeBytes >= 0;
 }

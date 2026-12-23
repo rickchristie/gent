@@ -48,16 +48,13 @@ checkpoint provider.
 
 {{example:tool-codecs}}
 
-New calls use `orders.lookup.input`. An old call saved under
-`example.com/shop/oldtools/lookupInput` still decodes as `*lookupInput`. Gent preserves the
-original batch receipt. You can remove the old manual `RegisterType` call for that input.
+Keep the name `orders.lookup.input` and version 1 when you move the handler to another Go package.
+The saved input then has the same identity in the worker and archive reader.
 
 - `InputCodec` names the concrete input. For `*lookupInput`, Gent saves the pointer separately.
   Each Go type has one write name and version in a registry. Register separately named field
   types first if they also need stable names.
-- Add one `InputCodecAlias` per earlier name with its original version. Use a distinct name
-  for each alias. Gent checks the version on read. An alias requires compatible fields and
-  meaning. For incompatible layouts, keep a separate reader for the historical type.
+- Gent checks the version on read. A different name or version requires a separate registration.
 - `NewConfiguredCodecRegistry` calls each provider's `RegisterCodecs` in order. Put explicit
   registrations before providers that infer names for the same types. A conflict returns an
   error and no registry. To set custom limits or compression, create a `NewCodecRegistry` with
@@ -159,11 +156,11 @@ See [Execution control and failures](/run/control/).
 Use `Marshal` and `Unmarshal` for SaveBatch and RunView. For a RunStateSnapshot, call
 `MarshalRunState` or `UnmarshalRunState`. Each JSON document contains its format version, integrity
 digest, type names, record layouts, and values. Repeated typed values can use references inside
-that same document. A v4 batch can also refer to a text body in its accepted prefix. Apply it
+that same document. A v5 batch can also refer to a text body in its accepted prefix. Apply it
 to the matching RunState or RunView. A complete RunView or RunStateSnapshot defines its own text.
 Loading any of these documents performs zero attachment reads. Large documents use lossless Snappy
 compression when the final JSON is at least one eighth smaller. Documents below 8 KiB and documents
-without that saving keep plain tables. The v4 reader accepts both representations.
+without that saving keep plain tables. The v5 reader accepts both representations.
 
 For directly readable tables, create the registry with
 `gent.WithCodecCompression(gent.CodecCompressionNone)`. Compression is a storage choice. It does not
@@ -183,22 +180,17 @@ format.
 
 ## Upgrade Gent with saved runs
 
-**Storage v4 is the compatibility baseline.** Keep your original v4 bytes when you upgrade.
-Later releases must read those batches, RunStateSnapshots, and archives. Use Continue for an
-unfinished task or NewTurn after a completed turn. You can append new batches to the same run.
-Existing receipts stay valid.
+**Gent v0.23.0 starts a new storage baseline.** It reads and writes storage v5 with run
+schema 8. This includes queued tasks, standalone values, batches, RunStateSnapshots and RunViews.
+A worker cannot resume a v4 run or append v5 batches to it. Start new runs with a matching
+writer, worker and archive reader. Keep any earlier data separate.
 
-Every document has a top-level integer `formatVersion`. Run schema and component versions are
-independent. Gent writes all durable documents in v4, including standalone registered values.
-Versions 1 through 3 are unsupported. A v3 load leaves the Unmarshal target intact.
-`UnmarshalRunState` reports `RunStateIncompatible`. V4 batches written by v0.11.0 retain their
-original receipts. V4 checkpoints can contain an imported native JSON component. Gent reads
-both Go type names used for `json.RawMessage` and preserves the exact native bytes. If an
-application explicitly registered the older name, values of that type keep their binding.
+Gent checks the top-level `formatVersion` before reading the payload. For an unsupported version,
+`Unmarshal` leaves its target intact. `UnmarshalRunState` reports `RunStateIncompatible`.
+Changing the version field by hand breaks integrity checks.
 
-Gent reads its old types and representations. Your application supplies compatible readers for its
-own custom data and the recovery binding for any unfinished tool operation. A provider can still
-decline a new request that uses expired provider context.
+Keep the original v5 bytes for later upgrades. Applications supply their own custom codecs and
+recovery handlers. A provider can still decline a request that uses expired provider context.
 
 An older Gent reader can report a newer format as incompatible. Diagnostic JSON has a separate
 purpose. Use `codecs.MarshalRunViewDisplay(view)` for the reference explorer and the storage

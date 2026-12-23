@@ -200,7 +200,11 @@ func (c *FlatIndexCache) read(ctx context.Context, model cacheDigest, dimensions
 	if err != nil {
 		return nil, pos, fmt.Errorf("search: read cache: %w", err)
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
+	defer func() {
+		if closeErr := file.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 	data := make([]byte, int(info.Size()))
 	for start := 0; start < len(data); {
 		if err := ctx.Err(); err != nil {
@@ -211,25 +215,6 @@ func (c *FlatIndexCache) read(ctx context.Context, model cacheDigest, dimensions
 			return nil, pos, fmt.Errorf("search: read cache: %w", err)
 		}
 		start = end
-	}
-	if bytes.HasPrefix(data, []byte(cacheHeader)) {
-		// The old file covers Swap only. It can seed an authoritative rebuild, but
-		// cannot certify the result of any later Add or Remove.
-		if len(data) < len(cacheHeader)+sha256.Size {
-			return nil, pos, errCacheDamaged
-		}
-		n := len(data) - sha256.Size
-		if sha256.Sum256(data[:n]) != cacheDigest(data[n:]) {
-			return nil, pos, errCacheDamaged
-		}
-		old, err := decodeCatalog(ctx, data[:n], model, dimensions, nil)
-		if err != nil || old == nil {
-			return nil, pos, err
-		}
-		if err := old.indexReferences(ctx); err != nil {
-			return nil, pos, err
-		}
-		return old, pos, nil
 	}
 	pos.modified = info
 	catalog, err = pos.decode(ctx, data, model, dimensions)

@@ -8,18 +8,16 @@ import (
 // One operation can open the same ID once. Native JSON includes file bodies with no ID.
 // Keep a separate index of their occurrences for projection, never for storage lookup.
 type attachmentPass struct {
-	ctx            context.Context
-	store          AttachmentStore
-	runId          string
-	expand         bool
-	verified       *runFileIndex
-	retainedInline map[string]bool
-	read           map[string]openedFile
-	previews       map[string][]ContentPart
-	local          map[string][]*AttachmentRef
-	known          map[string][]*AttachmentRef
-	lengths        map[int]bool
-	next           map[string]int
+	ctx      context.Context
+	store    AttachmentStore
+	expand   bool
+	verified *runFileIndex
+	read     map[string]openedFile
+	previews map[string][]ContentPart
+	local    map[string][]*AttachmentRef
+	known    map[string][]*AttachmentRef
+	lengths  map[int]bool
+	next     map[string]int
 }
 
 type openedFile struct {
@@ -29,7 +27,7 @@ type openedFile struct {
 
 func (execCtx *ExecutionContext) attachments(expand bool) *attachmentPass {
 	return &attachmentPass{ctx: execCtx.Context(), store: execCtx.config.AttachmentStore,
-		runId: execCtx.RunId(), expand: expand, retainedInline: execCtx.run.retainedInline,
+		expand:   expand,
 		verified: &execCtx.run.files}
 }
 
@@ -66,16 +64,8 @@ func (p *attachmentPass) nativeMatch(data []byte) *AttachmentRef {
 	return refs[i]
 }
 
-func (p *attachmentPass) check(ref *AttachmentRef) error {
-	if ref.legacyRun != "" && p.runId != "" && ref.legacyRun != p.runId {
-		return fmt.Errorf("gent: historical attachment belongs to run %q, expected %q",
-			ref.legacyRun, p.runId)
-	}
-	return ref.validate()
-}
-
 func (p *attachmentPass) open(ref *AttachmentRef) ([]byte, error) {
-	if err := p.check(ref); err != nil {
+	if err := ref.validate(); err != nil {
 		return nil, err
 	}
 	if saved, ok := p.read[ref.Id]; ok {

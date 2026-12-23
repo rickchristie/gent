@@ -9,9 +9,9 @@ import (
 
 // All durable formats use a JSON object with one unsigned formatVersion field. Only this
 // discriminator is permanent. Select the reader before interpreting any version-specific fields.
-const savedDocumentVersion = 4
+const savedDocumentVersion = 5
 
-const documentPrefix = `{"formatVersion":4,"data":`
+const documentPrefix = `{"formatVersion":5,"data":`
 const documentEnvelopeSize = len(documentPrefix) + len(`,"digest":""}`) + sha256.Size*2
 
 func (decoder *valueDecoder) document(data []byte) (any, error) {
@@ -28,7 +28,7 @@ func (decoder *valueDecoder) document(data []byte) (any, error) {
 	}
 	switch version {
 	case savedDocumentVersion:
-		return decoder.documentV4(object)
+		return decoder.readDocumentBody(object)
 	default:
 		decoder.status = valueDecodeUnsupportedFormat
 		return nil, fmt.Errorf("gent: unsupported saved document version %d", version)
@@ -40,22 +40,12 @@ func (decoder *valueDecoder) documentVersion(object savedJSONValue) (uint64, err
 		return 0, errors.New("gent: expected a saved document object")
 	}
 	var marker savedJSONValue
-	var oldType, oldVersion, oldState, oldSchema bool
 	err := object.object(func(name string, field savedJSONValue) error {
-		switch name {
-		case "formatVersion":
+		if name == "formatVersion" {
 			if marker.present() {
 				return errors.New(`gent: duplicate saved document field "formatVersion"`)
 			}
 			marker = field
-		case "type":
-			oldType = true
-		case "version":
-			oldVersion = true
-		case "state":
-			oldState = true
-		case "schemaVersion":
-			oldSchema = true
 		}
 		return nil
 	})
@@ -63,11 +53,6 @@ func (decoder *valueDecoder) documentVersion(object savedJSONValue) (uint64, err
 		return 0, err
 	}
 	if !marker.present() {
-		// The pre-baseline component and RunStateSnapshot wrappers have no storage version.
-		if (oldType && oldVersion) || (oldState && oldSchema) {
-			decoder.status = valueDecodeUnsupportedFormat
-			return 0, errors.New("gent: unsupported saved envelope format")
-		}
 		return 0, errors.New(`gent: missing saved document field "formatVersion"`)
 	}
 	const invalidVersion = "gent: formatVersion must be a positive unsigned 64-bit integer"

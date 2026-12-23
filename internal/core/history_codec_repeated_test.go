@@ -37,9 +37,9 @@ func repeatedFieldValue() repeatedFields {
 		Chunk: StreamChunk{SourceMessageIds: []string{}}}
 }
 
-// The component and receipt keep their original reference digests. The document references use
-// the v4 envelope around the same plain or compressed payload. The fixture crosses the text-cache
-// bound and includes escaped text, native bytes, and nil/empty values.
+// The component digest is independent of the v5 envelope. Pin the plain and compressed
+// documents separately. The schema 8 receipt must be the same for both. This fixture
+// crosses the text cache bound and includes escaped text, native bytes and nil/empty values.
 func TestRepeatedEncodingKeepsBytesAndReceipts(t *testing.T) {
 	type input struct{ compression CodecCompression }
 	type expected struct {
@@ -54,9 +54,9 @@ func TestRepeatedEncodingKeepsBytesAndReceipts(t *testing.T) {
 	}
 	cases := []testCase{
 		{"plain", input{CodecCompressionNone}, expected{
-			document: "7e339255685a2e0022ebad138d6db32a0853fee77d4966e12640e2b27ece6be1", size: 54435}},
+			document: "ba64e422fede90469acc7042cf39a6c944d4bc9b721ad68a9ff152130c1b6233", size: 54435}},
 		{"compressed", input{CodecCompressionSnappy}, expected{
-			document: "3a69aec8d0c853056e7dd1cc62fb83364c4ce79baba6bcb3df66f29a1cd4adc5", size: 10113}},
+			document: "1714182734e86db0bdf138331a8330b344110da8eaa34d2d230b42a96403ba0e", size: 10113}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -90,7 +90,7 @@ func TestRepeatedEncodingKeepsBytesAndReceipts(t *testing.T) {
 						Ts: time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC), Payload: original}}}
 				digest, err := BatchDigest(batch, registry)
 				assert.NoError(t, err)
-				assert.Equal(t, "ce9f7fecd9f09283868aab55d949b3a66ce04b854f3cade771c7b1198ff2a529", digest)
+				assert.Equal(t, "c9b47db10378fe812ed1036bf9e15dc28ab9bfe0950b3862545902fbc8fdf7f6", digest)
 			}
 		})
 	}

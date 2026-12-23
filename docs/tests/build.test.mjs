@@ -165,10 +165,9 @@ test('both tool builders show the public method signatures for their result type
     const start = 'func (b ' + receiver + ') ';
     assert.equal(signatures.get(name + '.Description'),
       start + 'Description(value string) ' + receiver);
-    for (const method of ['InputCodec', 'InputCodecAlias']) {
-      assert.equal(signatures.get(name + '.' + method),
-        start + method + '(id string, version int) ' + receiver);
-    }
+    assert.equal(signatures.get(name + '.InputCodec'),
+      start + 'InputCodec(id string, version int) ' + receiver);
+    assert.equal(signatures.has(name + '.InputCodecAlias'), false);
     assert.equal(signatures.get(name + '.Build'), start + 'Build() (' + result + ', error)');
     assert.equal(signatures.get(name + '.MustBuild'), start + 'MustBuild() ' + result);
   }

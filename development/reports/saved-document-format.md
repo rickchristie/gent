@@ -1,14 +1,14 @@
 # Saved document format
 
-Storage v4 is the compatibility baseline under
-[D149](../../req-multi-turn.md#storage-compatibility-from-v4). This report also records how the
-v0.11.0 writer used the earlier tables, record layouts, shared values, and lossless compression.
+Storage v5 and run schema 8 start the current persistence guarantee under
+[D149](../../req-multi-turn.md#storage-compatibility-from-v5). The reader rejects storage v4 and
+earlier. The measurements below record earlier formats and do not describe the size of v5 runs.
 
-## Run documents in v4
+## Run documents in v5
 
-The v4 writer uses the same permanent version discriminator. Its `data` is an object with
+The v5 writer uses the same permanent version discriminator. Its `data` is an object with
 `texts` and `tables`, or the Snappy encoding of that object. The integrity digest covers
-`gent-saved-document:4`, a newline, and the exact JSON bytes of `data`. Each text definition is
+`gent-saved-document:5`, a newline, and the exact JSON bytes of `data`. Each text definition is
 keyed by the SHA-256 of its UTF-8 bytes. Equal bodies share a definition. Every occurrence keeps
 its role, order, and source. Both native and structured content keep their concrete types.
 
@@ -18,14 +18,19 @@ Applying it resolves the references from that prefix before changing accepted st
 RunView and a RunStateSnapshot each supply their own text. If execution has discarded a body,
 a later turn that supplies it again can define it again. Compaction never removes archive history.
 
-File bytes have a separate lifetime. The run stores a descriptor scoped to its RunId. A read
+File bytes have a separate lifetime. Each reference has an upload UUID, a separate SHA-256 digest,
+MIME type and byte count. The same upload can serve several authorized runs. A read
 for a model request or a typed byte result checks the size and digest. Diagnostic reads and
 replay need no file service. Reading one native response reconstructs its original JSON bytes,
 including whitespace and escapes, and opens only files for that response.
 
-Gent v0.11.0 could also read v3 documents with their original receipts and inline files. Its
-reader accepted both historical Go declarations of `json.RawMessage`. V4 uses stable framework
-type names independent of Go package paths. Applications own their registered names.
+Gent writes each integer field using its declared type. Positions are nonnegative `int`
+values. A tool input has one registered name and version. The native JSON name is always
+`encoding/json/RawMessage` even when Go uses a standard library alias. The v5 baseline
+pins these names and receipts in the
+[fixed runs](../../internal/multiturntest/testdata/storage/README.md).
+
+## Historical v3 and v4 measurements
 
 ### Four-file measurement
 
@@ -89,7 +94,8 @@ At gzip level 6, ordinary JSON used 7,105 bytes and display v1 used 6,813 bytes.
 
 #### Encoding cost and explorer memory
 
-The final comparison used the [original v4 archive][display-fixture]. Its 20,309 bytes have
+The final comparison used the v4 archive in the [v0.22.0 source][display-fixture]. Its 20,309
+bytes have
 SHA-256 `938d11275296aa44c1d3c1df3ff82496c8e161977099f69be5f18b168b8cae0b`. The ordinary
 JSON matched the original sample byte for byte. The explorer resolved both inputs to the same
 complete logical view, including history, events, identities, and receipts. Encoding display v1
@@ -113,14 +119,16 @@ each heap reading. It measured the change from the loaded explorer module to the
 The median JavaScript heap increase fell by 98,456 bytes (8.9%). This measures retained JavaScript
 heap. It excludes native browser memory and temporary allocations during parsing.
 
-Run the Go comparison from the repository root.
+The original fixture is `internal/multiturntest/testdata/storage/v4-display-12.json` in v0.22.0.
+The command below now compares both encoders on a new v5 run with 12 turns and 144 events.
+Run it from the repository root.
 
 ```sh
 GOMAXPROCS=4 go test ./internal/multiturntest -run '^$' \
   -bench '^BenchmarkRunViewDisplay$' -benchmem -count=3 -timeout 300s
 ```
 
-[display-fixture]: ../../internal/multiturntest/testdata/storage/v4-display-12.json
+[display-fixture]: https://github.com/rickchristie/gent/tree/v0.22.0
 
 ## Storage boundary
 
@@ -128,21 +136,21 @@ GOMAXPROCS=4 go test ./internal/multiturntest -run '^$' \
 value. `MarshalRunState` writes the same envelope around the compact state. Its payload includes
 the run schema, and the document digest protects that schema and the state together.
 
-**Permanent discriminator.** Every durable Gent format from v4 onward is a JSON object with
+**Permanent discriminator.** Every durable Gent format from v5 onward is a JSON object with
 exactly one top-level `formatVersion`. Its value is a positive unsigned 64-bit decimal integer.
 The writer emits it first. Readers accept any field order. They check the encoded size, JSON
 syntax, and discriminator before applying the selected version's field or integrity rules.
 All other fields belong to that version. A later version can replace the tables, compression,
 digest, and payload encoding, including storing a binary payload as a JSON string.
 
-A standalone registered value uses the same v4 envelope. Its data contains typed tables. A run
+A standalone registered value uses the same v5 envelope. Its data contains typed tables. A run
 document also carries the text dictionary described above.
 
 ```json
 {
-  "formatVersion": 4,
+  "formatVersion": 5,
   "data": {
-    "types": ["/uint64"],
+    "types": ["/int"],
     "layouts": [
       [["type", {"type": 0}], ["version", {"constant": 1}], ["data"]]
     ],
@@ -154,11 +162,11 @@ document also carries the text dictionary described above.
 ```
 
 The example's digest is a label, not a valid digest. The real digest covers the fixed format marker
-`gent-saved-document:4` followed by a newline, then the exact bytes of `data`. The outer object's
+`gent-saved-document:5` followed by a newline, then the exact bytes of `data`. The outer object's
 whitespace is not covered. Changing the spelling or whitespace inside `data` requires a new digest.
 The format marker is checked before decoding. A digest provides integrity, not authentication.
 
-In v4, an object in `data` holds the plain payload. A JSON string holds those tables in a Snappy
+In v5, an object in `data` holds the plain payload. A JSON string holds those tables in a Snappy
 block encoded in canonical base64. The digest includes the quotes and the exact encoded
 bytes. The JSON kind therefore determines the representation and is covered by integrity. Both
 forms carry the same typed tables. Table references belong to the document. Only run text
@@ -390,22 +398,22 @@ constructing the output buffer or hashing it. It runs the same codec and expansi
 
 ## Reading old runs after an upgrade
 
-Keep the original bytes. New Gent releases must read all documents from v4 onward and append new
+Keep the original bytes. New Gent releases must read all documents from v5 onward and append new
 batches to the recovered run without a storage migration. Keep the appropriate historical reader
 and convert Gent-owned data in memory as necessary. Application code continues to use
 `Unmarshal`, `UnmarshalRunState`, `Apply`, and `Restore`.
 
-Storage version, run schema, and individual component versions are separate. V4 starts with run
-schema 7. When changing a Gent-owned type or reducer, keep its historical field meanings, native
+Storage version, run schema, and individual component versions are separate. V5 starts with run
+schema 8. When changing a Gent-owned type or reducer, keep its historical field meanings, native
 bytes, and valid defaults. Preserve the original receipt algorithm for each saved batch schema.
 For example, adding a Go field with a zero default can still change the re-encoded batch digest.
 An old receipt must still validate, recognize an exact retry, and link the old head to a new batch.
 Verify the fixed compatibility corpus before releasing any of these changes.
 
 The application supplies readers for its own custom payloads and the bindings needed to recover an
-external operation. Storage v1 through v3 and the earlier unversioned wrappers predate the
+external operation. Storage v1 through v4 and the earlier unversioned wrappers predate the
 baseline. D149 requires the RunState loader to report Incompatible for an unsupported format.
-Damaged v4 data is Invalid. An application decoder failure retains its operation error.
+Damaged v5 data is Invalid. An application decoder failure retains its operation error.
 
 ## Requirements review and checks
 

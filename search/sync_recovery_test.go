@@ -255,10 +255,8 @@ func TestSyncCancellationAndBudget(t *testing.T) {
 	assert.Equal(t, before, matches(t, p.fused, "rent"))
 }
 
-// The v0.21.0 writer saved this catalog using cacheConfig, one chunk per
-// document and the same fingerprints and vectors as newCacheProbe. It has
-// no publication ID. Its vectors can seed Sync after source reconciliation.
-func TestRestoreReleasedFlatCatalog(t *testing.T) {
+// A pre-journal file can omit single-document updates. Only a full catalog can replace it.
+func TestRejectPreJournalCatalog(t *testing.T) {
 	cfg := cacheConfig(t)
 	cache := openTestCache(t, cfg)
 	data, err := os.ReadFile("testdata/flat-v0.21.0.bin")
@@ -266,13 +264,19 @@ func TestRestoreReleasedFlatCatalog(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(cfg.Path, cacheFileName), data, 0600))
 	adapter := newCacheProbe()
 	flat := NewFlatIndex(adapter, adapter, WithPersistentCache(cache))
-	checkLoad(t, flat, false)
+	loaded, err := flat.Load(t.Context())
+	require.ErrorIs(t, err, errCacheDamaged)
+	assert.False(t, loaded)
+	assert.Equal(t, indexingCalls{}, adapter.calls)
 	require.NoError(t, flat.Sync(t.Context(), map[string]string{"a": "rent", "b": "visit"}))
 	want := []SearchResult{{Id: "b", Score: 1, Snippet: "visit"},
 		{Id: "a", Score: 0.25, Snippet: "rent"}}
-	assert.Equal(t, cacheStats(2, 2, 0, 2, 0), flat.IndexingStats())
+	cold := cacheStats(2, 0, 0, 2, 2)
+	cold.CacheError = errCacheDamaged
+	assert.Equal(t, cold, flat.IndexingStats())
 	assert.Equal(t, want, matches(t, flat, "query"))
 	require.NoError(t, cache.Close())
+	adapter = newCacheProbe()
 	flat = NewFlatIndex(adapter, adapter, WithPersistentCache(openTestCache(t, cfg)))
 	checkLoad(t, flat, true)
 	assert.Equal(t, want, matches(t, flat, "query"))

@@ -31,7 +31,7 @@ func RunAttachments(view *RunView) iter.Seq[*AttachmentRef] {
 		visit := func(part ContentPart) {
 			// One message can contain more parts after the caller stops iteration.
 			ref, ok := part.(*AttachmentRef)
-			if more && ok && ref.Id != "" && (ref.legacyRun == "" || ref.legacyRun == view.RunId) {
+			if more && ok && ref.Id != "" {
 				more = yield(ref)
 			}
 		}

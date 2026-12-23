@@ -123,10 +123,10 @@ type RunState struct {
 type runStateData struct {
 	SchemaVersion       int
 	RunId               string
-	EventSequenceNumber int `gent:"uint64"`
+	EventSequenceNumber int `gent:"position"`
 	LastBatchId         string
 	History             HistorySnapshot
-	HistoryOrder        int `gent:"uint64"`
+	HistoryOrder        int `gent:"position"`
 	HistorySources      map[EntryId]historySource
 	Checkpoint          *Checkpoint
 	Runtime             RuntimeState

@@ -7,7 +7,7 @@ import {readRunData, parseInspectionJSON} from '../web/explorer/data.js';
 import {checkDisplayValues} from './browser-display-values.mjs';
 import {checkDisplayPolicies} from './browser-display-policies.mjs';
 
-// Open the exact v4 replay that Go checked. Compare the complete logical view before testing
+// Open the exact v5 replay that Go checked. Compare the complete logical view before testing
 // navigation, so a missing field outside the rendered panel cannot pass unnoticed.
 export async function checkDisplay(browser, url, folder, expect) {
   execFileSync('go', ['test', '.', '-run', '^TestRunViewDisplay.*FromSavedBatches$',

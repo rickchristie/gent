@@ -17,7 +17,7 @@ type ValueCodec = core.ValueCodec
 
 // CodecRegistry binds wire names to concrete types. Register custom types before starting a run;
 // decoding never loads code or guesses a Go type from an untrusted checkpoint.
-// Gent upgrades read durable storage v4 and later without application data migrations.
+// Gent upgrades read durable storage v5 and later without application data migrations.
 // Application codecs remain responsible for reading their own saved representations.
 type CodecRegistry = core.CodecRegistry
 

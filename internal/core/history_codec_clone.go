@@ -84,7 +84,7 @@ func (r *CodecRegistry) cloneValue(
 		if !registered {
 			return reflect.Value{}, false, nil
 		}
-		return r.cloneStruct(v, registration.shape.fields, visiting, depth)
+		return r.cloneStruct(v, registration.shape, visiting, depth)
 	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
 		if v.Type().Name() != "" && !registered {
 			return reflect.Value{}, false, nil
@@ -122,31 +122,19 @@ func (r *CodecRegistry) cloneValue(
 }
 
 func (r *CodecRegistry) cloneStruct(
-	v reflect.Value, fields []codecField, visiting map[any]bool, depth int,
+	v reflect.Value, shape *codecShape, visiting map[any]bool, depth int,
 ) (reflect.Value, bool, error) {
+	if err := shape.checkPositions(v); err != nil {
+		return reflect.Value{}, true, err
+	}
 	result := reflect.New(v.Type()).Elem()
-	for i, field := range fields {
-		if field.wireInt {
-			if field.typ.Kind() == reflect.Uint64 && v.Field(i).Int() < 0 {
-				return reflect.Value{}, false, nil
-			}
-			if field.typ.Kind() == reflect.Map {
-				if binding, ok := r.lookupType(field.typ); ok && binding.codec != nil {
-					// Only the portable path can apply the historical map codec.
-					return reflect.Value{}, false, nil
-				}
-			}
-		}
+	for i, field := range shape.fields {
 		if field.runtime {
 			// The private dictionary is immutable for the complete batch's lifetime.
 			result.Addr().Interface().(*SaveBatch).texts = v.Interface().(SaveBatch).texts
 			continue
 		}
 		if field.private {
-			if v.Type() == reflect.TypeFor[AttachmentRef]() {
-				result.Addr().Interface().(*AttachmentRef).legacyRun = v.Interface().(AttachmentRef).legacyRun
-				continue
-			}
 			return reflect.Value{}, false, nil
 		}
 		if field.callback {

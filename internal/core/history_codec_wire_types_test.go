@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The manifest came from the released writer. Check each declared name independently so a
-// failure identifies the exact field that needs a historical reader. New bindings can coexist.
-func TestReleasedWireDeclarations(t *testing.T) {
-	const path = "../multiturntest/testdata/storage/wire-identities.json"
+// Check declarations independently of the reader. A field rename or type change can
+// invalidate a receipt even when a same-version round trip still succeeds.
+func TestFixedWireDeclarations(t *testing.T) {
+	const path = "../multiturntest/testdata/storage/v5-wire-identities.json"
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	var baseline struct {
@@ -36,42 +36,25 @@ func TestReleasedWireDeclarations(t *testing.T) {
 			require.Equal(t, "@/SavedError", name)
 			binding.typ = reflect.TypeFor[SavedError]()
 		}
-		if binding.typ == reflect.TypeFor[AttachmentRef]() {
-			// These declarations describe the original v4 attachment layout.
-			binding.typ = reflect.TypeFor[legacyAttachmentRef]()
-		}
 		for name, typ := range fields {
 			field, ok := binding.typ.FieldByName(name)
 			require.True(t, ok, "%s.%s", binding.typ, name)
-			assert.Equal(t, full(typ), codecs.declaredFieldType(storedFieldType(binding.typ, field)),
+			assert.Equal(t, full(typ), codecs.declaredFieldType(field.Type),
 				"%s.%s", binding.typ, name)
 		}
 	}
 }
 
-// Only a reader can use the Go alias. A new writer always uses the canonical name, and an
-// application that registered the old spelling can still load its own independently typed data.
-func TestRawJSONComponentReadAlias(t *testing.T) {
-	type applicationRecord struct{ Label string }
+// The Go type may be an alias on some toolchains. Only the canonical name is built in.
+func TestRawJSONComponentIdentity(t *testing.T) {
 	codecs := NewCodecRegistry()
-	want := []json.RawMessage{json.RawMessage(` { "id": "old item" } `)}
+	want := []json.RawMessage{json.RawMessage(` { "id": "item" } `)}
 	component, err := codecs.Encode(want)
 	require.NoError(t, err)
 	var wire encodedContainer[EncodedValue]
 	require.NoError(t, json.Unmarshal(component.Data, &wire))
-	require.Equal(t, rawJSONWireName, wire.Element)
-	wire.Element = rawJSONReadAlias
-	component.Data, err = json.Marshal(wire)
-	require.NoError(t, err)
+	assert.Equal(t, "encoding/json/RawMessage", wire.Element)
 	got, err := codecs.Decode(component)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
-
-	require.NoError(t, codecs.RegisterType(rawJSONReadAlias, 1, applicationRecord{}))
-	records := []applicationRecord{{Label: "Registered application value"}}
-	data, err := codecs.Marshal(records)
-	require.NoError(t, err)
-	var result []applicationRecord
-	require.NoError(t, codecs.Unmarshal(data, &result))
-	assert.Equal(t, records, result)
 }

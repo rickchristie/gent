@@ -11,10 +11,10 @@ import (
 	"time"
 )
 
-// RunSchemaVersion identifies the current logical schema for saved runs. Storage v4 uses
-// schema 7. Future releases must read and replay that schema, including its batch receipts.
+// RunSchemaVersion identifies the current logical schema for saved runs. Storage v5 uses
+// schema 8. Future releases must read and replay that schema, including its batch receipts.
 // The storage discriminator and versions of individual component codecs are independent.
-const RunSchemaVersion = 7
+const RunSchemaVersion = 8
 
 // RecordedEvent carries ordered execution evidence with a concrete, frozen payload.
 // Consumers MUST NOT modify this envelope or any value reachable through its fields.
@@ -24,7 +24,7 @@ const RunSchemaVersion = 7
 // data already; a delivery cursor is not a browser acknowledgment. Unsaved positions can be reused
 // by another attempt. EventSequenceNumber defines order; Ts is for display and diagnostics.
 type RecordedEvent struct {
-	EventSequenceNumber int       `json:"eventSequenceNumber" gent:"uint64"`
+	EventSequenceNumber int       `json:"eventSequenceNumber" gent:"position"`
 	RunId               string    `json:"runId"`
 	TurnId              string    `json:"turnId"`
 	Ts                  time.Time `json:"ts"`
@@ -51,14 +51,14 @@ type RuntimeState struct {
 
 	// Allocation is the accepted history identity high-water mark.
 	// A new identity increments it before use. It must not decrease when a batch is applied.
-	Allocation int `json:"allocation" gent:"uint64"`
+	Allocation int `json:"allocation" gent:"position"`
 }
 
 // ContextRuntime is one context's accounting at a save boundary. Counters and gauges are absolute
 // values, not changes to replay. The context's control state is stored in ContextCheckpoint.
 type ContextRuntime struct {
 	// TurnCounterBaselines keep cumulative accounting separate from the current turn allowance.
-	TurnCounterBaselines map[string]int `json:"turnCounterBaselines,omitempty" gent:"map[string]int64"`
+	TurnCounterBaselines map[string]int `json:"turnCounterBaselines,omitempty"`
 
 	// ContextId identifies the context whose accounting this snapshot contains.
 	ContextId string `json:"contextId"`
@@ -68,7 +68,7 @@ type ContextRuntime struct {
 
 	// Counters contains all accumulated counter totals, keyed by the string form of StatKey.
 	// Totals cannot decrease, and a later snapshot must retain previously saved counter keys.
-	Counters map[string]int `json:"counters" gent:"map[string]int64"`
+	Counters map[string]int `json:"counters"`
 
 	// Gauges contains the current local gauge values, keyed by the string form of StatKey.
 	// Values can increase, decrease, or reset; they are restored without publishing stats events.
@@ -76,11 +76,11 @@ type ContextRuntime struct {
 
 	// NextModelCall stores the last allocated automatic model-call number. A new automatic ID
 	// increments this value before use. Zero means no automatic model-call ID has been allocated.
-	NextModelCall int `json:"nextModelCall" gent:"uint64"`
+	NextModelCall int `json:"nextModelCall" gent:"position"`
 
 	// NextToolCall stores the last allocated tool-call number. A new ID increments this value
 	// before use. Preserving it prevents new work from reusing a saved logical call identity.
-	NextToolCall int `json:"nextToolCall" gent:"uint64"`
+	NextToolCall int `json:"nextToolCall" gent:"position"`
 
 	// ExceededLimit is the limit that stopped this context, or nil when no limit was exceeded.
 	// Recovery preserves that stop condition instead of granting the run a new usage allowance.
@@ -119,7 +119,7 @@ type SaveBatch struct {
 	// PreviousEventSequenceNumber is the saved cursor expected before this request. It must match
 	// RunView.LastAppliedEventSequenceNumber for a new batch; zero means this is the first batch.
 	// An already accepted exact duplicate is recognized before this cursor check.
-	PreviousEventSequenceNumber int `json:"previousEventSequenceNumber" gent:"uint64"`
+	PreviousEventSequenceNumber int `json:"previousEventSequenceNumber" gent:"position"`
 
 	// Events contains a nonempty, ordered sequence with no gaps or nil entries. The first number
 	// is PreviousEventSequenceNumber + 1. Store the full sequence in the same transaction as Runtime
@@ -176,7 +176,7 @@ func (batch *SaveBatch) ShouldCaptureRunStateSnapshot(everyNEvents int) bool {
 // continuation and recovery evidence. A RunStateSnapshot is optional replay acceleration; it must
 // never be the only saved copy of custom data or the last completed turn's result. The application
 // stores complete batches through Save; Gent owns coherent state capture, encoding, and replay.
-// This invariant applies across Gent upgrades from storage v4 onward. Store each document once.
+// This invariant applies across Gent upgrades from storage v5 onward. Store each document once.
 // Gent reads old framework data and preserves receipt identities without a storage migration.
 //
 // The invariant restores saved logical state, not a Go stack or identical future model output.
@@ -231,7 +231,7 @@ type RunView struct {
 	// LastAppliedEventSequenceNumber is the final accepted event number, or zero for an empty view.
 	// It equals the length of Activity and can be ahead of Checkpoint.EventSequenceNumber. A live
 	// delivery cursor is separate and does not establish which events storage has accepted.
-	LastAppliedEventSequenceNumber int `json:"lastAppliedEventSequenceNumber" gent:"uint64"`
+	LastAppliedEventSequenceNumber int `json:"lastAppliedEventSequenceNumber" gent:"position"`
 
 	// History contains accepted history entries and selection changes reconstructed from
 	// Activity. Checkpoint contexts select entries from this history by ID and revision.
@@ -425,7 +425,7 @@ func (run *executionRun) record(
 
 // BatchDigest includes typed values, so distinct numeric or custom content types cannot share
 // an identity merely because ordinary JSON would render them alike.
-// For a v4 batch the preimage includes its references and local text definitions. Checking
+// For a v5 batch the preimage includes its references and local text definitions. Checking
 // an exact retry never needs an earlier batch or an attachment read.
 // It returns a SHA-256 hexadecimal digest of the request with BatchId cleared. Supply the run's
 // codec registry for custom types; omitting it uses the default registry. Gent uses this digest
@@ -438,7 +438,7 @@ func BatchDigest(batch *SaveBatch, registries ...*CodecRegistry) (string, error)
 	return digest, err
 }
 
-// Field names and order are part of the original schema 7 receipt.
+// Field names and order are part of the batch receipt.
 type batchEncoding struct {
 	Batch encodingValue
 	Texts map[string]string
@@ -450,7 +450,7 @@ func batchDigest(batch *SaveBatch, encoder *valueEncoder) (string, batchEncoding
 	// Receipt identity uses the complete typed value, independent of storage tables or sharing.
 	// A wire optimization must not change an accepted batch's receipt. Numeric and custom types
 	// still distinguish values which ordinary JSON would render alike. If a later run schema adds
-	// a field, keep this historical encoding for schema 7 or old retries will change identity.
+	// a field, keep this historical encoding for schema 8 or old retries will change identity.
 	value, err := encoder.documentValue(&copy)
 	if err != nil {
 		return "", batchEncoding{}, err

@@ -9,12 +9,12 @@ import (
 	"reflect"
 )
 
-// A v4 run document has one local text dictionary. A batch can additionally refer to its
+// A v5 run document has one local text dictionary. A batch can additionally refer to its
 // accepted prefix. A RunStateSnapshot and a RunView always define every text body they use.
 // The checksum covers the exact stored representation before decompression or type dispatch.
-func v4Digest(data []byte) string {
+func documentDigest(data []byte) string {
 	h := sha256.New()
-	h.Write([]byte("gent-saved-document:4\n"))
+	h.Write([]byte("gent-saved-document:5\n"))
 	h.Write(data)
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -52,11 +52,11 @@ func (r *CodecRegistry) sealDocument(body []byte) []byte {
 	wire = append(wire, documentPrefix...)
 	wire = append(wire, body...)
 	wire = append(wire, `,"digest":"`...)
-	wire = append(wire, v4Digest(body)...)
+	wire = append(wire, documentDigest(body)...)
 	return append(wire, '"', '}')
 }
 
-func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
+func (decoder *valueDecoder) readDocumentBody(object savedJSONValue) (any, error) {
 	envelope, err := tableObject(object, "formatVersion", "data", "digest")
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
 	if err := tableString(envelope["digest"], &checksum); err != nil {
 		return nil, err
 	}
-	if checksum != v4Digest(envelope["data"].bytes()) {
+	if checksum != documentDigest(envelope["data"].bytes()) {
 		return nil, errors.New("gent: saved document digest mismatch")
 	}
 	data, err := decoder.documentData(envelope["data"])
@@ -165,7 +165,6 @@ func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
 	// Only the IDs actually read from the prefix belong to the receipt. A local definition
 	// stays local even if the same text also exists in the target's history.
 	basis.prefix = nil
-	basis.aliases = decoder.aliases
 	switch v := result.(type) {
 	case SaveBatch:
 		v.texts = basis
@@ -176,7 +175,7 @@ func (decoder *valueDecoder) documentV4(object savedJSONValue) (any, error) {
 		}
 	case *RunView, RunView, runStateData:
 	default:
-		return nil, fmt.Errorf("gent: invalid v4 run document root %T", result)
+		return nil, fmt.Errorf("gent: invalid v5 run document root %T", result)
 	}
 	return result, nil
 }

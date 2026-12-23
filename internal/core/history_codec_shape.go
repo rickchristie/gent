@@ -6,7 +6,7 @@ import (
 	"reflect"
 )
 
-// Gent requires a 64-bit int to represent every signed v4 count and file size.
+// Gent uses 64-bit int for counts, positions and file sizes.
 const _ int = math.MaxInt64
 
 // Limit initial scratch storage before child validation. A very large slice of zero-size values
@@ -18,19 +18,17 @@ const codecInitialCapacity = 1024
 // description avoids reflection allocations for every streamed value. It contains no application
 // data, codec results, or limit decisions; those remain specific to each operation.
 type codecShape struct {
-	fields         []codecField
-	storedIntegers map[string]reflect.Type
-	valueCount     int
-	scalarMethods  bool
+	positions     []int
+	fields        []codecField
+	valueCount    int
+	scalarMethods bool
 }
 
 type codecField struct {
 	name     string
 	typ      reflect.Type
-	wireInt  bool
 	private  bool
 	callback bool
-	optional bool
 	runtime  bool
 }
 
@@ -43,19 +41,13 @@ func newCodecShape(typ reflect.Type) *codecShape {
 	for i := range typ.NumField() {
 		field := typ.Field(i)
 		callback := field.Type.Kind() == reflect.Func && field.Tag.Get("json") == "-"
-		// Only Gent can add optional storage fields. Application field tags keep their meaning.
-		optional := typ == reflect.TypeFor[ProviderContinuation]() && field.Tag.Get("gent") == "optional"
 		runtime := typ == reflect.TypeFor[SaveBatch]() && field.Tag.Get("gent") == "runtime"
-		wireType := storedFieldType(typ, field)
-		wireInt := wireType != field.Type
-		if wireInt {
-			if shape.storedIntegers == nil {
-				shape.storedIntegers = make(map[string]reflect.Type)
-			}
-			shape.storedIntegers[field.Name] = wireType
+		if typ.PkgPath() == reflect.TypeFor[RunView]().PkgPath() &&
+			field.Tag.Get("gent") == "position" {
+			shape.positions = append(shape.positions, i)
 		}
-		shape.fields[i] = codecField{name: field.Name, typ: wireType, wireInt: wireInt,
-			private: field.PkgPath != "", callback: callback, optional: optional, runtime: runtime}
+		shape.fields[i] = codecField{name: field.Name, typ: field.Type,
+			private: field.PkgPath != "", callback: callback, runtime: runtime}
 		if !callback {
 			shape.valueCount++
 		}
@@ -63,61 +55,15 @@ func newCodecShape(typ reflect.Type) *codecShape {
 	return shape
 }
 
-// Run receipts cover field declarations as well as values. Specify their integer types on the
-// saved Gent records so the public Go fields can use int without changing accepted receipts.
-func storedFieldType(owner reflect.Type, field reflect.StructField) reflect.Type {
-	if owner.PkgPath() != reflect.TypeFor[RunView]().PkgPath() {
-		return field.Type
-	}
-	if field.Tag.Get("gent") == "map[string]int64" && field.Type == reflect.TypeFor[map[string]int]() {
-		return reflect.TypeFor[map[string]int64]()
-	}
-	if field.Type != reflect.TypeFor[int]() {
-		return field.Type
-	}
-	switch field.Tag.Get("gent") {
-	case "uint64":
-		return reflect.TypeFor[uint64]()
-	case "int64":
-		return reflect.TypeFor[int64]()
-	}
-	return field.Type
-}
-
-func (r *valueDecoder) readStoredInt(target, value reflect.Value, wireType reflect.Type) error {
-	if !value.IsValid() || value.Type() != wireType {
-		return fmt.Errorf("gent: expected a stored %s", wireType)
-	}
-	if wireType.Kind() == reflect.Map {
-		if err := r.checkMapAllocation(target.Type(), value.Len()); err != nil {
-			return err
+// Positions use int in Go and on disk. A negative position has no meaning in a run.
+// Apply the same check to new values, independent copies and values read from storage.
+func (s *codecShape) checkPositions(v reflect.Value) error {
+	for _, i := range s.positions {
+		if n := v.Field(i).Int(); n < 0 {
+			return fmt.Errorf("%s.%s: gent: negative position %d", v.Type(), s.fields[i].name, n)
 		}
-		target.Set(reflect.ValueOf(convertCounters[int](value.Interface().(map[string]int64))))
-		return nil
 	}
-	if wireType.Kind() == reflect.Uint64 {
-		n := value.Uint()
-		if n > math.MaxInt {
-			return fmt.Errorf("gent: %d exceeds the maximum int %d", n, math.MaxInt)
-		}
-		target.SetInt(int64(n))
-		return nil
-	}
-	target.SetInt(value.Int())
 	return nil
-}
-
-// Convert a decoded v4 counter map or supply its released type to an application codec.
-// Nil and empty maps have distinct saved representations.
-func convertCounters[To, From int | int64](counters map[string]From) map[string]To {
-	if counters == nil {
-		return nil
-	}
-	result := make(map[string]To, len(counters))
-	for key, count := range counters {
-		result[key] = To(count)
-	}
-	return result
 }
 
 // Declarations can contain application registrations. Keep these names within one encode call,
@@ -126,7 +72,7 @@ func (encoder *valueEncoder) declaredFieldType(typ reflect.Type) string {
 	if name, ok := encoder.declarations[typ]; ok {
 		return name
 	}
-	name := encoder.fieldTypeName(typ, rawJSONWireName, encoder.aliases)
+	name := encoder.CodecRegistry.declaredFieldType(typ)
 	if encoder.declarations == nil {
 		encoder.declarations = make(map[reflect.Type]string)
 	}

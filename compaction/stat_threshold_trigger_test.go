@@ -363,7 +363,7 @@ func TestStatThresholdTrigger_NotifyCompacted(t *testing.T) {
 	}
 
 	type expected struct {
-		lastValues map[string]int64
+		lastValues map[string]int
 	}
 
 	tests := []struct {
@@ -384,7 +384,7 @@ func TestStatThresholdTrigger_NotifyCompacted(t *testing.T) {
 				},
 			},
 			expected: expected{
-				lastValues: map[string]int64{
+				lastValues: map[string]int{
 					"myapp:calls": 15,
 				},
 			},
@@ -406,7 +406,7 @@ func TestStatThresholdTrigger_NotifyCompacted(t *testing.T) {
 				},
 			},
 			expected: expected{
-				lastValues: map[string]int64{
+				lastValues: map[string]int{
 					"myapp:tok:gpt4":   500,
 					"myapp:tok:claude": 1200,
 				},

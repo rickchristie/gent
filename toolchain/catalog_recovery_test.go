@@ -15,7 +15,7 @@ func TestCatalogKeepsHistoricalInputsWithoutActivatingTools(t *testing.T) {
 	catalog := NewCatalog()
 	var recovered []gent.ToolIdentity
 	spec := gent.DefineToolSpec[*currentSearch]("search").
-		InputCodec("policy.search.input", 2).InputCodecAlias(previousSearchID, 1).
+		InputCodec("policy.search.input", 2).
 		Recovery(func(_ context.Context, request *gent.ToolRecoveryRequest[*currentSearch]) (
 			*gent.ToolRecoveryResponse, error,
 		) {

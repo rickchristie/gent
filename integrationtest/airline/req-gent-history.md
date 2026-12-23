@@ -76,7 +76,7 @@ state during generation so the backend can also save progress and checkpoints be
 | Backend read APIs and UI | Load full saved generation history, expand iterations and compactions, and reload full history to recover live updates by run ID and event number. New API paths are pending. |
 | Backend `ssproc` | Assign/retry work and manage worker leases. Use Gent continuation when another worker takes over an interrupted generation. |
 
-The current `trace.Sequencer.Snapshot()`, `EventsAfter()`, and `SubscribeWithConfig()` methods are useful groundwork.
+Use `trace.Sequencer.Snapshot()`, `EventsAfter()`, and `SubscribeWithLimits()` to observe the run.
 Their process-local buffers do not provide shared storage or execution recovery. Keep their observation capabilities
 and connect the new durable contract to the same numbered trace. Do not require the backend to construct a separate,
 unrelated numbering system for history changes.

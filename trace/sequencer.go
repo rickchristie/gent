@@ -34,7 +34,7 @@ type Sequencer struct {
 	toolById       map[string]*ToolCall
 	iterationByKey map[string]*Iteration
 
-	liveSubscribers map[*liveSubscriber]struct{}
+	liveSubscribers map[*buffer.Delivery[*Event]]struct{}
 }
 
 // NewSequencer creates one conversation view. Empty runId binds the first observed event. This
@@ -57,7 +57,7 @@ func NewSequencer(runId string, cfg Config) (*Sequencer, error) {
 		modelById:       make(map[string]*ModelCall),
 		toolById:        make(map[string]*ToolCall),
 		iterationByKey:  make(map[string]*Iteration),
-		liveSubscribers: make(map[*liveSubscriber]struct{}),
+		liveSubscribers: make(map[*buffer.Delivery[*Event]]struct{}),
 	}
 	return seq, nil
 }
@@ -149,7 +149,7 @@ func (s *Sequencer) Close() {
 	s.mu.Unlock()
 
 	for sub := range subs {
-		sub.close()
+		sub.Close()
 	}
 }
 
@@ -219,127 +219,14 @@ func appendCapped(events []*Event, event *Event, max int) []*Event {
 }
 
 func (s *Sequencer) sendLive(event *Event) {
-	for sub := range s.liveSubscribers {
-		if sub.send(cloneEvent(event)) {
+	for queue := range s.liveSubscribers {
+		owned := cloneEvent(event)
+		data, err := json.Marshal(owned)
+		if err != nil {
+			queue.Fail(err)
+		} else if queue.Send(owned, len(data)) {
 			continue
 		}
-		delete(s.liveSubscribers, sub)
+		delete(s.liveSubscribers, queue)
 	}
-}
-
-type liveSubscriber struct {
-	delivery *buffer.Delivery[*Event]
-
-	bounded    chan *Event
-	policy     OverflowPolicy
-	onOverflow func(OverflowInfo)
-	overflow   chan OverflowInfo
-
-	closeOnce sync.Once
-}
-
-func (s *liveSubscriber) receive() <-chan *Event {
-	if s.delivery != nil {
-		return s.delivery.Receive()
-	}
-	return s.bounded
-}
-
-func (s *liveSubscriber) send(event *Event) bool {
-	if s.delivery != nil {
-		data, err := json.Marshal(event)
-		if err != nil {
-			s.delivery.Fail(err)
-			return false
-		}
-		return s.delivery.Send(event, len(data))
-	}
-	select {
-	case s.bounded <- event:
-		return true
-	default:
-	}
-
-	switch s.policy {
-	case OverflowDropOldest:
-		var dropped *Event
-		select {
-		case dropped = <-s.bounded:
-		default:
-		}
-		select {
-		case s.bounded <- event:
-			s.notifyOverflow(OverflowInfo{
-				Policy:                     s.policy,
-				DroppedEventSequenceNumber: eventSequenceNumber(dropped),
-				NewEventSequenceNumber:     event.EventSequenceNumber,
-			})
-			return true
-		default:
-			s.notifyOverflow(OverflowInfo{
-				Policy:                     OverflowDropNewest,
-				DroppedEventSequenceNumber: event.EventSequenceNumber,
-				NewEventSequenceNumber:     event.EventSequenceNumber,
-			})
-			return true
-		}
-	case OverflowDropNewest:
-		s.notifyOverflow(OverflowInfo{
-			Policy:                     s.policy,
-			DroppedEventSequenceNumber: event.EventSequenceNumber,
-			NewEventSequenceNumber:     event.EventSequenceNumber,
-		})
-		return true
-	default:
-		s.notifyOverflow(OverflowInfo{
-			Policy:                 OverflowCloseSubscriber,
-			NewEventSequenceNumber: event.EventSequenceNumber,
-			SubscriberClosed:       true,
-		})
-		s.close()
-		return false
-	}
-}
-
-func (s *liveSubscriber) notifyOverflow(info OverflowInfo) {
-	if s.onOverflow == nil {
-		return
-	}
-	// Coalesce notifications for a slow callback. One callback worker per subscription keeps
-	// repeated drops from creating an unbounded number of goroutines.
-	select {
-	case s.overflow <- info:
-	default:
-	}
-}
-
-func (s *liveSubscriber) close() {
-	s.closeOnce.Do(func() {
-		if s.overflow != nil {
-			close(s.overflow)
-		}
-		if s.delivery != nil {
-			s.delivery.Close()
-			return
-		}
-		close(s.bounded)
-	})
-}
-
-func (s *liveSubscriber) discard() {
-	if s.delivery != nil {
-		s.delivery.Discard()
-		<-s.delivery.Done()
-		return
-	}
-	s.close()
-	for range s.bounded {
-	}
-}
-
-func eventSequenceNumber(event *Event) int {
-	if event == nil {
-		return 0
-	}
-	return event.EventSequenceNumber
 }

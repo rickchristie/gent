@@ -35,8 +35,8 @@ Registering the specification alone lets an archive reader decode the input. It 
 advertise the tool or supply an implementation of `Recover`. Keep a recovery handler under
 the saved tool name while interrupted calls can still need it.
 
-If the handler is always available, `DefineTool` also accepts `InputCodec` and `InputCodecAlias`.
-Both the registry and the search chain register these names when they configure the tool.
+If the handler is always available, use `DefineTool` with `InputCodec`. Both the registry and
+the search chain register this name when they configure the tool.
 
 ## Select tools per run
 
@@ -66,7 +66,7 @@ example. The specification compiles the input schema once. Go infers both types 
 
 [Register ReAct checkpoints](/start/inspect-run/#register-react-checkpoints) and the whole
 catalog before reading saved calls. Use the resulting `codecs` on the worker. This keeps
-[earlier input names](/storage/codecs/#keep-tool-inputs-readable-after-a-move) readable even
+[saved tool inputs](/storage/codecs/#keep-tool-inputs-readable-after-a-move) readable even
 when the worker no longer offers a tool. An archive reader needs no model or output processor.
 
 ### Save the caller's selection

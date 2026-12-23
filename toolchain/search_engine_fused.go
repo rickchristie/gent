@@ -5,7 +5,12 @@ import (
 	"github.com/rickchristie/gent/search"
 )
 
-// FusedToolSearcher combines BM25 keyword search and semantic vector search into a single
+const defaultFusedGuidance = "Use natural language queries to search for tools. The search " +
+	"combines keyword matching and semantic understanding, so describe what you need in " +
+	"plain language. Examples: \"look up customer billing\", \"send notification to " +
+	"customer\", \"cancel or modify a reservation\""
+
+// NewFusedToolSearcher combines BM25 keyword search and semantic vector search into a single
 // ToolSearcher using weighted linear score combination.
 //
 // # Why Hybrid Search
@@ -56,21 +61,10 @@ import (
 //
 //	tc := toolchain.NewSearch(toolchain.SearchHintDomainCategories).
 //	    RegisterEngine(searcher)
-type FusedToolSearcher = IndexToolSearcher
-
-const defaultFusedGuidance = "Use natural language queries to search for tools. The search " +
-	"combines keyword matching and semantic understanding, so describe what you need in " +
-	"plain language. Examples: \"look up customer billing\", \"send notification to " +
-	"customer\", \"cancel or modify a reservation\""
-
-// NewFusedToolSearcher creates a ToolSearcher that fuses BM25 keyword search (via Bleve) with
-// semantic vector search (via the provided Embedder). Documents are indexed in both engines;
-// queries run against both and results are merged using weighted linear score combination
-// (BM25 0.3, semantic 0.7).
 //
 // The embedder must be initialized and ready to use. The caller owns the embedder's lifecycle
 // and must call embedder.Close() when done.
-func NewFusedToolSearcher(embedder search.Embedder) *FusedToolSearcher {
+func NewFusedToolSearcher(embedder search.Embedder) *IndexToolSearcher {
 	bleveIdx, err := search.NewBleveIndex(&ToolBleveAdapter{})
 	if err != nil {
 		panic("toolchain: failed to create BleveIndex: " + err.Error())

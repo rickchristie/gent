@@ -136,9 +136,9 @@ func TestStoredBatchChecksRowsBeforeChangingReplayTarget(t *testing.T) {
 		{"recovery snapshot", input{encodeRunState(t, codecs, NewRunState(runId)), nil, 1},
 			both(ApplyInvalid, ApplyReasonInvalidData,
 				"gent: expected a SaveBatch document, found \"github.com/rickchristie/gent/runStateData\"")},
-		{"v3", input{[]byte(`{"formatVersion":3}`), nil, 1},
+		{"v4", input{[]byte(`{"formatVersion":4}`), nil, 1},
 			both(ApplyIncompatible, ApplyReasonUnsupportedFormat,
-				"gent: unsupported saved document version 3")},
+				"gent: unsupported saved document version 4")},
 		{"unsupported schema", input{changed(func(b *SaveBatch) { b.SchemaVersion++ }), nil, 1},
 			both(ApplyIncompatible, ApplyReasonUnsupportedRunSchema, fmt.Sprintf(
 				"gent: expected run schema %d; state has %d, batch has %d",

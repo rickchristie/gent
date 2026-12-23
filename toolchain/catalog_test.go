@@ -51,7 +51,7 @@ func readTool(
 
 func searchSpec() *gent.ToolSpec[*currentSearch] {
 	return gent.DefineToolSpec[*currentSearch]("search").InputCodec("policy.search.input", 2).
-		InputCodecAlias(previousSearchID, 1).Description("Find policies.").MustBuild()
+		Description("Find policies.").MustBuild()
 }
 
 func policyCatalog(t *testing.T) *Catalog {

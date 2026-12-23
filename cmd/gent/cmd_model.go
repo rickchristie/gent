@@ -18,7 +18,7 @@ func printModelList(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "  %-28s %-8s %-8s %-18s %s\n",
 		"NAME", "PARAMS", "SIZE", "LANGUAGES", "NOTES")
-	for _, m := range Registry {
+	for _, m := range common.ModelRegistry {
 		notes := m.Notes
 		if notes == "" {
 			notes = "-"
@@ -51,7 +51,7 @@ func printModelList(w io.Writer) {
 }
 
 func runModelDownload(name string) {
-	model := FindModel(name)
+	model := common.FindModel(name)
 	if model == nil {
 		printUnknownModel(os.Stdout, name)
 		os.Exit(1)
@@ -86,12 +86,12 @@ func runModelDownload(name string) {
 func printUnknownModel(w io.Writer, name string) {
 	fmt.Fprintf(w, "Unknown model: %s\n\n", name)
 	fmt.Fprintln(w, "Available models:")
-	for _, m := range Registry {
+	for _, m := range common.ModelRegistry {
 		fmt.Fprintf(w, "  %s\n", m.Name)
 	}
 }
 
-func printConfigs(w io.Writer, model *ModelInfo, modelDir string) {
+func printConfigs(w io.Writer, model *common.ModelInfo, modelDir string) {
 	configs := common.ConfigsForModel(model.Name)
 	if len(configs) == 0 {
 		fmt.Fprintln(w, "No configurations registered for this model.")

@@ -51,7 +51,7 @@ browser to select a Chromium path. `RELEASE_REPORT_DIR` selects the log folder.
 
 The root suites read the fixed persistence corpus in
 [`internal/multiturntest/testdata/storage`](../internal/multiturntest/testdata/storage/README.md).
-Keep every released corpus. Add files for a new storage representation or a changed run schema.
+Keep the corpus from storage v5 onward. Add files for each new representation or run schema.
 Verify old receipts, archive content, and continuation with the current writer before release.
 An encoder and decoder built from the same revision cannot establish upgrade compatibility alone.
 
@@ -63,7 +63,7 @@ has its own process environment so CGO-disabled settings cannot enter the race s
 The gate reads `.env` as data and honors existing environment settings. It does not execute shell
 expressions or print credentials. Fixture suites receive no live-provider settings. Each configured
 provider in the live test scope then runs against its real endpoint. These calls use tokens or
-credits. xAI also runs the legacy streaming checks and the airline and e-commerce scenarios.
+credits. xAI also runs the pinned streaming checks and the airline and e-commerce scenarios.
 
 Each live feature has its own 300-second test deadline. One shared package deadline can expire
 before later features get their full request allowance. This does not change their assertions or

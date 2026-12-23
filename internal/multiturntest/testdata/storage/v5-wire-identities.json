@@ -181,14 +181,14 @@
     "@/AttachmentRef": {
       "Id": "/string",
       "MIMEType": "/string",
-      "RunId": "/string",
-      "SizeBytes": "/int64"
+      "SHA256": "/string",
+      "SizeBytes": "/int"
     },
     "@/BaseEvent": {
       "AttemptId": "/string",
       "ContextId": "/string",
       "EventName": "/string",
-      "EventSequenceNumber": "/uint64",
+      "EventSequenceNumber": "/int",
       "Iteration": "/int",
       "Source": "/string",
       "Timestamp": "time/Time"
@@ -232,7 +232,7 @@
       "CandidateCount": "/int",
       "FrequencyPenalty": "/float64",
       "ImageMIMETypes": "[]/string",
-      "ImageMaxFileSizeBytes": "/int64",
+      "ImageMaxFileSizeBytes": "/int",
       "ImageMaxHeight": "/int",
       "ImageMaxWidth": "/int",
       "JSONMode": "/bool",
@@ -258,7 +258,7 @@
     },
     "@/Checkpoint": {
       "Contexts": "[]@/ContextCheckpoint",
-      "EventSequenceNumber": "/uint64",
+      "EventSequenceNumber": "/int",
       "LastOutcome": "*@/SavedOutcome",
       "Outcome": "*@/SavedOutcome",
       "Phase": "@/ExecutionPhase",
@@ -316,13 +316,13 @@
     },
     "@/ContextRuntime": {
       "ContextId": "/string",
-      "Counters": "map[/string]/int64",
+      "Counters": "map[/string]/int",
       "ExceededLimit": "*@/Limit",
       "Gauges": "map[/string]/float64",
       "Iteration": "/int",
-      "NextModelCall": "/uint64",
-      "NextToolCall": "/uint64",
-      "TurnCounterBaselines": "map[/string]/int64"
+      "NextModelCall": "/int",
+      "NextToolCall": "/int",
+      "TurnCounterBaselines": "map[/string]/int"
     },
     "@/ContextSelection": {
       "Active": "[]@/EntryId",
@@ -401,7 +401,7 @@
       "Messages": "[]*@/MessageContent",
       "Metadata": "map[@/RecordMetadataKey]interface {}",
       "ModelCallId": "/string",
-      "Order": "/uint64",
+      "Order": "/int",
       "Origin": "@/RecordOrigin",
       "Replaces": "[]@/EntryId",
       "RunId": "/string",
@@ -417,7 +417,7 @@
       "AppendedEntries": "[]*@/HistoryEntry",
       "Compaction": "*@/CompactionRecord",
       "CustomState": "[]@/StateValue",
-      "ExpectedDraftRevision": "/uint64",
+      "ExpectedDraftRevision": "/int",
       "Reason": "@/ContextChangeKind"
     },
     "@/ImageURLContent": {
@@ -514,7 +514,7 @@
       "AttemptId": "/string",
       "ContextId": "/string",
       "EventName": "/string",
-      "EventSequenceNumber": "/uint64",
+      "EventSequenceNumber": "/int",
       "Iteration": "/int",
       "ModelCallId": "/string",
       "Payload": "interface {}",
@@ -529,20 +529,20 @@
       "Batches": "map[/string]/string",
       "Checkpoint": "*@/Checkpoint",
       "History": "@/HistorySnapshot",
-      "LastAppliedEventSequenceNumber": "/uint64",
+      "LastAppliedEventSequenceNumber": "/int",
       "RunId": "/string",
       "Runtime": "@/RuntimeState",
       "SchemaVersion": "/int"
     },
     "@/RuntimeState": {
-      "Allocation": "/uint64",
+      "Allocation": "/int",
       "Contexts": "[]@/ContextRuntime"
     },
     "@/SaveBatch": {
       "BatchId": "/string",
       "Checkpoint": "*@/Checkpoint",
       "Events": "[]*@/RecordedEvent",
-      "PreviousEventSequenceNumber": "/uint64",
+      "PreviousEventSequenceNumber": "/int",
       "RunId": "/string",
       "Runtime": "@/RuntimeState",
       "SchemaVersion": "/int"
@@ -666,7 +666,7 @@
     },
     "@/historySource": {
       "ContextId": "/string",
-      "Order": "/uint64"
+      "Order": "/int"
     },
     "@/modelToolResponseData": {
       "ExecutionStatus": "@/ToolStatus",
@@ -678,10 +678,10 @@
     },
     "@/runStateData": {
       "Checkpoint": "*@/Checkpoint",
-      "EventSequenceNumber": "/uint64",
+      "EventSequenceNumber": "/int",
       "Evidence": "[]*@/RecordedEvent",
       "History": "@/HistorySnapshot",
-      "HistoryOrder": "/uint64",
+      "HistoryOrder": "/int",
       "HistorySources": "map[@/EntryId]@/historySource",
       "LastBatchId": "/string",
       "LastOutcome": "*@/SavedOutcome",
@@ -694,7 +694,7 @@
       "Batches": "map[/string]/string",
       "Checkpoint": "*@/Checkpoint",
       "History": "@/HistorySnapshot",
-      "LastAppliedEventSequenceNumber": "/uint64",
+      "LastAppliedEventSequenceNumber": "/int",
       "RunId": "/string",
       "Runtime": "@/RuntimeState",
       "SchemaVersion": "/int",

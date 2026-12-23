@@ -72,7 +72,7 @@ for (const scenario of [
     test(`${kind}: ${scenario.name}`, () => {
       const {events, entries = []} = scenario.input;
       const input = kind === 'view' ?
-        {runId: 'run', history: {revision: 1, entries}, activity: events} :
+        {displayVersion: 1, runId: 'run', history: {revision: 1, entries}, activity: events} :
         {RunId: 'run', History: {revision: 1, entries}, Evidence: events};
       const json = JSON.stringify(input);
       const rows = readRunData({kind, json}).chronology.filter(row => row.calls);

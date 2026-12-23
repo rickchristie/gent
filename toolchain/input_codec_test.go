@@ -19,14 +19,12 @@ type currentSearch struct {
 	Query string `json:"query"`
 }
 
-const previousSearchID = "app.example/oldpackage/searchInput"
-
 func interruptedSearch(t *testing.T) (string, *toolTestRecorder, gent.ToolIdentity) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	old := gent.NewCodecRegistry()
-	require.NoError(t, old.RegisterType(previousSearchID, 1, previousSearch{}))
+	require.NoError(t, old.RegisterType("policy.search.input", 2, previousSearch{}))
 	var identity gent.ToolIdentity
 	chain := New().RegisterTool(gent.DefineTool("search", func(ctx context.Context,
 		input *previousSearch,
@@ -76,7 +74,7 @@ func TestMovedToolInput(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var observed []gent.ToolIdentity
 			spec := gent.DefineToolSpec[*currentSearch]("search").
-				InputCodec("policy.search.input", 2).InputCodecAlias(previousSearchID, 1).
+				InputCodec("policy.search.input", 2).
 				Description("Find policies.").
 				Recovery(func(_ context.Context, req *gent.ToolRecoveryRequest[*currentSearch]) (
 					*gent.ToolRecoveryResponse, error,
@@ -203,7 +201,7 @@ func TestNewToolWritesStableInput(t *testing.T) {
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse(input.Query, nil)
-	}).InputCodec("policy.search.input", 2).InputCodecAlias(previousSearchID, 1).MustBuild()
+	}).InputCodec("policy.search.input", 2).MustBuild()
 	chain := New().RegisterTool(active)
 	record, execCtx := runNativeTestCall(t, chain, &gent.Config{},
 		nativeCall("search", `{"query":"coverage"}`))

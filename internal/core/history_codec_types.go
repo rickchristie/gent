@@ -16,51 +16,47 @@ func (r *CodecRegistry) RegisterValueType(typ reflect.Type) error {
 			return nil
 		}
 		if typ.Kind() != reflect.Pointer || typ.Name() != "" {
-			return r.registerDeclaredType(typ, toolInputCodec{})
+			return r.registerDeclaredType(typ, nil)
 		}
 		typ = typ.Elem()
 	}
 	return nil
 }
 
-// Collect dependencies before publishing any binding. A conflict in the last alias or a
-// nested field must leave both the read and write names available for a corrected definition.
+// Collect dependencies before publishing any binding. A conflict in a nested field
+// must leave the registry available for a corrected definition.
 type typeRegistration struct {
 	*CodecRegistry
 	seen    map[reflect.Type]bool
 	pending map[string]registeredValue
 }
 
-func (r *CodecRegistry) registerDeclaredType(typ reflect.Type, input toolInputCodec) error {
+func (r *CodecRegistry) registerDeclaredType(typ reflect.Type, input *codecIdentity) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	reg := typeRegistration{CodecRegistry: r}
-	if input.primary != nil {
+	if input != nil {
 		for typ.Kind() == reflect.Pointer {
 			if old, ok := r.registeredType(typ); ok {
 				return fmt.Errorf("gent: type %s already registered as %q", typ, old.id)
 			}
 			typ = typ.Elem()
 		}
-		if err := reg.input(typ, input); err != nil {
-			return err
+		if old, ok := r.registeredType(typ); ok {
+			if old.id == input.id && old.version == input.version && old.codec == nil {
+				return nil
+			}
+			return fmt.Errorf("gent: type %s already registered as %q version %d",
+				typ, old.id, old.version)
 		}
-	} else if err := reg.collect(typ); err != nil {
+	} else if _, ok := r.registeredType(typ); ok {
+		return nil
+	}
+	if err := reg.declare(typ, input); err != nil {
 		return err
 	}
 	for _, value := range reg.pending {
 		r.add(value)
-	}
-	if len(input.aliases) != 0 {
-		// Track the primary as well as its aliases on reads. A batch must never treat a
-		// mixture of distinct type names as one original binding for its receipt.
-		value := r.byType[typ]
-		value.hasAliases = true
-		r.byId[value.id] = value
-		for _, alias := range input.aliases {
-			value.id, value.version = alias.id, alias.version
-			r.byId[alias.id] = value
-		}
 	}
 	return nil
 }

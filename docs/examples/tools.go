@@ -76,7 +76,6 @@ func orderWorker(model gent.Model, service *orderService) (*executor.Runner[stri
 	// docs:start tool-codecs
 	lookup := gent.DefineToolSpec[*lookupInput]("lookup_order").
 		InputCodec("orders.lookup.input", 1).
-		InputCodecAlias("example.com/shop/oldtools/lookupInput", 1).
 		Description("Read the order with the supplied ID.").MustBuild()
 
 	codecs, err := gent.NewConfiguredCodecRegistry(react.Codecs(), lookup)

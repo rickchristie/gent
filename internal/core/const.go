@@ -65,11 +65,6 @@ const (
 	ModelAnthropicClaude45Opus   = "claude-opus-4-5-20251101"
 	ModelAnthropicClaude45Sonnet = "claude-sonnet-4-5-20250929"
 	ModelAnthropicClaude45Haiku  = "claude-haiku-4-5-20251001"
-
-	// Claude 4.x Series (Legacy)
-	ModelAnthropicClaude41Opus  = "claude-opus-4-1-20250805"
-	ModelAnthropicClaude4Opus   = "claude-opus-4-20250514"
-	ModelAnthropicClaude4Sonnet = "claude-sonnet-4-20250514"
 )
 
 // =============================================================================

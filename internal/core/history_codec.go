@@ -31,17 +31,16 @@ type ValueCodec interface {
 }
 
 type registeredValue struct {
-	id         string
-	version    int
-	typ        reflect.Type
-	codec      ValueCodec
-	shape      *codecShape
-	hasAliases bool
+	id      string
+	version int
+	typ     reflect.Type
+	codec   ValueCodec
+	shape   *codecShape
 }
 
 // CodecRegistry binds wire names to concrete types. Register custom types before starting a run;
 // decoding never loads code or guesses a Go type from an untrusted checkpoint.
-// Gent upgrades read durable storage v4 and later without application data migrations.
+// Gent upgrades read durable storage v5 and later without application data migrations.
 // Application codecs remain responsible for reading their own saved representations.
 type CodecRegistry struct {
 	mu     sync.RWMutex
@@ -265,14 +264,6 @@ func (r *CodecRegistry) lookupId(id string) (registeredValue, bool) {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	// A released application can own this identifier. Only reads without that binding
-	// can interpret it as the old spelling of json.RawMessage.
-	if id == rawJSONReadAlias {
-		if binding, ok := r.registeredID(id); ok {
-			return binding, true
-		}
-		id = rawJSONWireName
-	}
 	return r.registeredID(id)
 }
 
@@ -363,14 +354,7 @@ func (r *valueEncoder) encodeExpected(
 		}
 		return r.encodeExpected(v.Elem(), depth, expected)
 	}
-	// A released counter field has int64 wire elements. Use its original registration and
-	// encode each count in place so ordinary batch writes need no temporary counter map.
-	wireType := v.Type()
-	if expected != wireType && expected == reflect.TypeFor[map[string]int64]() &&
-		wireType == reflect.TypeFor[map[string]int]() {
-		wireType = expected
-	}
-	registration, registered := r.writeBinding(wireType)
+	registration, registered := r.lookupType(v.Type())
 	if r.cloning && v.Type() == reflect.TypeFor[*runTextRef]() {
 		// A detached batch still owns this reference. Clone does not need its accepted prefix.
 		ref := v.Interface().(*runTextRef)
@@ -437,14 +421,7 @@ func (r *valueEncoder) encodeExpected(
 		}
 	}
 	if registered && registration.codec != nil {
-		source := v.Interface()
-		if wireType != v.Type() {
-			if err := r.checkMapAllocation(wireType, v.Len()); err != nil {
-				return encodingValue{}, err
-			}
-			source = convertCounters[int64](source.(map[string]int))
-		}
-		data, err := r.encodeCodec(registration.codec, source, depth)
+		data, err := r.encodeCodec(registration.codec, v.Interface(), depth)
 		if err != nil {
 			return r.inspection.failed(registration, fmt.Errorf("encode %s: %w",
 				registration.id, err))
@@ -477,7 +454,7 @@ func (r *valueEncoder) encodeExpected(
 			r.status = valueEncodeIncompatible
 			return encodingValue{}, fmt.Errorf("gent: no codec for named container %s", v.Type())
 		}
-		container, err := r.encodeContainer(v, depth, wireType)
+		container, err := r.encodeContainer(v, depth)
 		if err != nil || !registered {
 			return container, err
 		}
@@ -488,11 +465,8 @@ func (r *valueEncoder) encodeExpected(
 			r.status = valueEncodeIncompatible
 			return encodingValue{}, fmt.Errorf("gent: no codec for %s", v.Type())
 		}
-		if v.Type() == reflect.TypeFor[AttachmentRef]() {
-			if ref := v.Interface().(AttachmentRef); ref.legacyRun != "" {
-				v = reflect.ValueOf(ref.historical())
-				registration.shape = legacyAttachmentShape
-			}
+		if err := registration.shape.checkPositions(v); err != nil {
+			return encodingValue{}, err
 		}
 		fields := make(map[string]encodingValue, registration.shape.valueCount)
 		for i, field := range registration.shape.fields {
@@ -502,15 +476,7 @@ func (r *valueEncoder) encodeExpected(
 				}
 				continue
 			}
-			// New optional framework fields retain the exact historical receipt when absent.
-			if field.optional && v.Field(i).IsZero() {
-				continue
-			}
 			if field.private {
-				if v.Type() == reflect.TypeFor[AttachmentRef]() {
-					// Only the historical layout above stores the original namespace.
-					continue
-				}
 				return encodingValue{}, fmt.Errorf(
 					"gent: unexported field %s.%s",
 					v.Type(),
@@ -526,15 +492,7 @@ func (r *valueEncoder) encodeExpected(
 				}
 				continue
 			}
-			source := v.Field(i)
-			if field.wireInt && field.typ.Kind() != reflect.Map {
-				if field.typ.Kind() == reflect.Uint64 && source.Int() < 0 {
-					return encodingValue{}, fmt.Errorf("%s.%s: gent: negative position %d",
-						v.Type(), field.name, source.Int())
-				}
-				source = source.Convert(field.typ)
-			}
-			value, err := r.encodeExpected(source, depth+1, field.typ)
+			value, err := r.encodeExpected(v.Field(i), depth+1, field.typ)
 			if err != nil {
 				return encodingValue{}, fmt.Errorf("%s.%s: %w", v.Type(), field.name, err)
 			}
@@ -635,7 +593,7 @@ func (r *valueEncoder) typeNameAtDepth(t reflect.Type, depth int) (string, error
 			return "error-interface", nil
 		}
 	}
-	if value, ok := r.writeBinding(t); ok {
+	if value, ok := r.lookupType(t); ok {
 		return value.id, nil
 	}
 	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map ||
@@ -665,9 +623,9 @@ func (r *valueEncoder) typeNameAtDepth(t reflect.Type, depth int) (string, error
 }
 
 func (r *valueEncoder) encodeContainer(
-	v reflect.Value, depth int, wireType reflect.Type,
+	v reflect.Value, depth int,
 ) (encodingValue, error) {
-	element := wireType.Elem()
+	element := v.Type().Elem()
 	// A byte buffer is one value, not a sequence of independently typed numbers. Named slices
 	// keep their outer type envelope; registered custom codecs have already taken precedence.
 	if v.Kind() == reflect.Slice && element == reflect.TypeFor[byte]() {
@@ -704,14 +662,13 @@ func (r *valueEncoder) encodeContainer(
 		if err != nil {
 			return encodingValue{}, err
 		}
-		if err := r.checkMapAllocation(wireType, v.Len()); err != nil {
+		if err := r.checkMapAllocation(v.Type(), v.Len()); err != nil {
 			return encodingValue{}, err
 		}
 		keys := mapKeyNormalizer{registry: r.CodecRegistry}
 		if v.Len() > 0 {
 			c.Items = make([]encodedMapItem[encodingValue], 0, min(v.Len(), codecInitialCapacity))
 		}
-		convert := element != v.Type().Elem()
 		iter := v.MapRange()
 		for iter.Next() {
 			key, err := r.valueExpected(iter.Key().Interface(), depth+1, v.Type().Key())
@@ -727,11 +684,7 @@ func (r *valueEncoder) encodeContainer(
 					return encodingValue{}, keys.collisionError(v.Type())
 				}
 			}
-			item := iter.Value()
-			if convert {
-				item = item.Convert(element)
-			}
-			value, err := r.encodeExpected(item, depth+1, element)
+			value, err := r.encodeExpected(iter.Value(), depth+1, element)
 			if err != nil {
 				return encodingValue{}, err
 			}

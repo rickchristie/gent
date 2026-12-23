@@ -142,7 +142,10 @@ func TestTruncatedCacheCannotBypassInputLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	assert.Equal(t, before, readCacheFile(t, cfg))
-	assert.Equal(t, cacheStats(1, 0, 0, 1, 1), index.IndexingStats())
+	// The last successful build rejected the old file and embedded the full short input.
+	cold := cacheStats(1, 0, 0, 1, 1)
+	cold.CacheError = errCacheDamaged
+	assert.Equal(t, cold, index.IndexingStats())
 }
 
 func TestEmbeddingInstalledModels(t *testing.T) {

@@ -49,7 +49,6 @@ func orderCatalog(service *orderService) (*toolchain.Catalog, error) {
 	catalog := toolchain.NewCatalog()
 	spec := gent.DefineToolSpec[*lookupInput](lookupOrder).
 		InputCodec("orders.lookup.input", 1).
-		InputCodecAlias("example.com/shop/oldtools/lookupInput", 1).
 		Description("Read the order with the supplied ID.").MustBuild()
 
 	err := toolchain.RegisterTool(catalog, spec, service.lookupOrder)

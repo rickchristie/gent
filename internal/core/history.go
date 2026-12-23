@@ -65,7 +65,7 @@ type HistoryChange struct {
 // the executor fills the decision identity and commits it with the trigger and checkpoint.
 type HistoryUpdate struct {
 	Compaction            *CompactionRecord
-	ExpectedDraftRevision int `gent:"uint64"`
+	ExpectedDraftRevision int `gent:"position"`
 	AppendedEntries       []*HistoryEntry
 	Active                []EntryId
 	CustomState           []StateValue

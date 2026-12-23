@@ -328,7 +328,7 @@ func TestTraceEventLogger_WritesEventsAndSnapshot(t *testing.T) {
 >>> FinalTraceSnapshot
 {
   "turnId": "",
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "runId": "run",
   "status": "succeeded",
   "startedTs": "2026-05-10T12:00:00Z",

@@ -107,7 +107,7 @@ func (view *RunView) replayState() (*RunState, *ApplyStateResult) {
 type runViewData struct {
 	SchemaVersion                  int
 	RunId                          string
-	LastAppliedEventSequenceNumber int `gent:"uint64"`
+	LastAppliedEventSequenceNumber int `gent:"position"`
 	History                        HistorySnapshot
 	Activity                       []*RecordedEvent
 	Checkpoint                     *Checkpoint

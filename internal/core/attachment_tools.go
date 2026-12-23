@@ -42,7 +42,7 @@ func (p *attachmentPass) toolRecovery(r *ToolRecoveryResponse) (*ToolRecoveryRes
 // The model and accepted records must still refer to the file returned by the inner tool.
 func ReadToolFile(execCtx *ExecutionContext, ref *AttachmentRef) ([]byte, error) {
 	pass := execCtx.attachments(true)
-	if err := pass.check(ref); err != nil {
+	if err := ref.validate(); err != nil {
 		return nil, err
 	}
 	return ref.read(pass.ctx, pass.store, true)

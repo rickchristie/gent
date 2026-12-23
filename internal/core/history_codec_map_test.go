@@ -175,13 +175,13 @@ func TestSavedMapOrderKeepsOrdinaryReceipts(t *testing.T) {
 		expected expected
 	}
 	first, second := 1, 2
-	// These receipts use the v4 text basis. Adding a value
-	// tie-breaker must not change receipts when every saved key already has a distinct order.
+	// Pin the schema 8 receipts for maps with distinct saved keys. Sorting equal keys by
+	// value must leave the order of these entries unchanged.
 	for _, test := range []testCase{
 		{"strings", input{map[string]int{"a": 1, "b": 2}}, expected{
-			digest: "069cd31102234bbd96dff92a9c7fe488d27fd98b7a8cfac49b62da2890c3dd02"}},
+			digest: "799b31ffd15e88ef2cf09acbd961f32d6081bc9210f94673ebe4487f1b493555"}},
 		{"distinct pointers", input{map[*int]string{&first: "a", &second: "b"}}, expected{
-			digest: "e2ffce249a346bd6168cbfd7e13933a334ee8e278fdaeb7feb90c47ff6cdf28f"}},
+			digest: "9580db42b29b6920ecb92bb67ee292874ee886891ba4ce9cacd9d6c79b231c20"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			digest, err := BatchDigest(mapOrderBatch(test.input.value), NewCodecRegistry())

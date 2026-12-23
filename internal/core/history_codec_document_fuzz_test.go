@@ -25,7 +25,7 @@ func FuzzSavedDocument(f *testing.F) {
 		// Seal mutated bodies so the fuzzer reaches reference and layout validation as well as
 		// the JSON parser. A storage digest alone is not an allocation or schema check.
 		data, err := json.Marshal(savedDocument{FormatVersion: savedDocumentVersion,
-			Data: payload, Digest: v4Digest(payload)})
+			Data: payload, Digest: documentDigest(payload)})
 		if err != nil {
 			return
 		}
@@ -33,7 +33,7 @@ func FuzzSavedDocument(f *testing.F) {
 		if err := json.Unmarshal(data, &document); err != nil {
 			t.Fatal(err)
 		}
-		document.Digest = v4Digest(document.Data)
+		document.Digest = documentDigest(document.Data)
 		data, err = json.Marshal(document)
 		if err != nil {
 			t.Fatal(err)
@@ -60,7 +60,7 @@ func FuzzSavedDocument(f *testing.F) {
 	})
 }
 
-// Change the authenticated v4 body so random input reaches its text dictionary, typed root,
+// Change the authenticated v5 body so random input reaches its text dictionary, typed root,
 // expansion limits, and table reader. Reuse the stored data only after it passes all checks.
 func FuzzRunDocument(f *testing.F) {
 	codecs := NewCodecRegistry(WithCodecCompression(CodecCompressionNone),
@@ -82,10 +82,10 @@ func FuzzRunDocument(f *testing.F) {
 		}
 		// The envelope uses the supplied body verbatim, including its JSON whitespace.
 		var wire []byte
-		wire = append(wire, `{"formatVersion":4,"data":`...)
+		wire = append(wire, documentPrefix...)
 		wire = append(wire, body...)
 		wire = append(wire, `,"digest":"`...)
-		wire = append(wire, v4Digest(body)...)
+		wire = append(wire, documentDigest(body)...)
 		wire = append(wire, '"', '}')
 		loaded, err := codecs.UnmarshalRunState(wire)
 		if err != nil {
