@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "build": "node build.mjs",
@@ -15,7 +15,7 @@
   "devDependencies": {
     "highlight.js": "11.11.1",
     "markdown-it": "14.3.3",
-    "parse5": "7.3.0",
+    "parse5": "8.1.1",
     "playwright": "1.61.1"
   }
 }

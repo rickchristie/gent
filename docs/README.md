@@ -5,7 +5,7 @@ through short examples. The site replaces the former Quick Start and interface-r
 
 ## Build and open
 
-Run these commands from the repository root with Node.js 20 or later and the Go version in `go.mod`:
+Use Node.js 20.19.0 or later and the Go version in `go.mod`. Run from the repository root.
 
 ```bash
 npm ci --prefix docs
@@ -50,7 +50,7 @@ npx playwright install chromium
 npm run browser
 ```
 
-Browser checks require Node.js 20 or later and a local listening socket. `CHROMIUM_PATH` can select
+Browser checks require a local listening socket. `CHROMIUM_PATH` can select
 an existing Chromium executable. The check opens every page through local files and HTTP. It also
 tests a nested host path and a moved folder with spaces. It checks styles, fonts, exact copied code,
 search, mobile navigation, and browser errors. Screenshots are saved in `docs/screenshots`.

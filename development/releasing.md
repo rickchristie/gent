@@ -46,8 +46,8 @@ bash scripts/verify-release.sh v0.13.0
 
 The gate runs native, CGO-disabled, and race suites in all five modules. It checks documentation
 examples, site builds, npm advisories, browsers, package contents, and the CLI. Install Node
-20 or later and Chromium. Use `CHROMIUM_PATH` for the docs browser and `CHROME_PATH` for the chat
-browser to select a Chromium path. `RELEASE_REPORT_DIR` selects the log folder.
+20.19.0 or later and Chromium. Set `CHROMIUM_PATH` for docs and `CHROME_PATH` for chat to select
+a Chromium executable. Set `RELEASE_REPORT_DIR` to choose the log folder.
 
 The root suites read the fixed persistence corpus in
 [`internal/multiturntest/testdata/storage`](../internal/multiturntest/testdata/storage/README.md).
