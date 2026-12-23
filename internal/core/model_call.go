@@ -164,6 +164,7 @@ func GenerateConfiguredStream(
 		// A native continuation can include files from the dispatched request. Carry only
 		// their descriptors across the response boundary, never the request's read buffer.
 		saved := execCtx.attachments(false)
+		var progressFiles attachmentPass
 		saved.known, saved.lengths = files.known, files.lengths
 		files.read = nil
 		for chunk := range provider.Chunks() {
@@ -177,6 +178,7 @@ func GenerateConfiguredStream(
 				recordingErr = errors.New("gent: provider progress cannot publish accepted source links")
 			}
 			if recordingErr == nil {
+				progressFiles.preview(chunk.Content)
 				// Scoping needs a separate item wrapper. The producer retains its local identities.
 				chunk = cloneStreamChunk(chunk)
 				for _, part := range chunk.Content {
@@ -196,6 +198,7 @@ func GenerateConfiguredStream(
 
 		response, providerErr := provider.Response()
 		if response != nil && recordingErr == nil {
+			saved.previews = progressFiles.previews
 			response, recordingErr = saved.response(response)
 			if recordingErr == nil {
 				response, recordingErr = cloneOwned(execCtx.Codecs(), response)

@@ -45,7 +45,8 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 	var accepted *gent.Task
 	require.NoError(t, codecs.Unmarshal(run.Prefix(1).AcceptedTaskJSON(t), &accepted))
 	refs := run.Prefix(1).Attachments(t)
-	require.Equal(t, []*gent.AttachmentRef{tt.FileRef(run.RunId, "application/pdf", pdf)}, refs)
+	id := run.Files.Writes()[0].Id
+	require.Equal(t, []*gent.AttachmentRef{tt.FileRef(t, id, "application/pdf", pdf)}, refs)
 	ref := refs[0]
 	assert.Equal(t, gent.NewTask(gent.TextPart("Check."), ref), accepted)
 
@@ -105,7 +106,7 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, reader.Close())
 	assert.Equal(t, pdf, body)
-	assert.Equal(t, append(reads, [2]string{ref.RunId, ref.Id}), run.Files.Reads())
+	assert.Equal(t, append(reads, ref.Id), run.Files.Reads())
 
 	rows[0].Document[0] = 0
 	assert.False(t, bytes.Equal(rows[0].Document, run.Rows()[0].Document))
@@ -123,9 +124,13 @@ func TestRecordedAttachmentPrefixes(t *testing.T) {
 	}})
 	require.NoError(t, run.Err)
 	reads := run.Files.Reads()
-	first := tt.FileRef(run.RunId, "application/pdf", pdf)
-	second := tt.FileRef(run.RunId, "image/png", image)
-	third := tt.FileRef(run.RunId, "application/pdf", report)
+	writes := run.Files.Writes()
+	require.Len(t, writes, 5)
+	first := tt.FileRef(t, writes[0].Id, "application/pdf", pdf)
+	second := tt.FileRef(t, writes[1].Id, "image/png", image)
+	third := tt.FileRef(t, writes[2].Id, "application/octet-stream", pdf)
+	fourth := tt.FileRef(t, writes[3].Id, "application/pdf", report)
+	fifth := tt.FileRef(t, writes[4].Id, "application/pdf", pdf)
 	admission := run.Prefix(1)
 	type input struct{ prefix genttest.RunPrefix }
 	type expected struct{ files []*gent.AttachmentRef }
@@ -136,9 +141,9 @@ func TestRecordedAttachmentPrefixes(t *testing.T) {
 	}
 	for _, tc := range []testCase{
 		{"empty", input{run.Prefix(0)}, expected{}},
-		{"upload", input{admission}, expected{[]*gent.AttachmentRef{first, second}}},
+		{"upload", input{admission}, expected{[]*gent.AttachmentRef{first, second, third}}},
 		{"after tool", input{run.Through(t, run.Cursor())},
-			expected{[]*gent.AttachmentRef{first, second, third}}},
+			expected{[]*gent.AttachmentRef{first, second, third, fourth, fifth}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prefix := tc.input.prefix
@@ -172,7 +177,7 @@ func TestRecordedToolAttachmentAppearsOnlyAfterAcceptance(t *testing.T) {
 	require.Equal(t, gent.ExecutionPaused, run.Result.Status)
 	reads := run.Files.Reads()
 	assert.Nil(t, run.Prefix(1).Attachments(t))
-	want := tt.FileRef(run.RunId, "application/pdf", pdf)
+	want := tt.FileRef(t, run.Files.Writes()[0].Id, "application/pdf", pdf)
 	assert.Equal(t, []*gent.AttachmentRef{want}, run.Attachments(t))
 	assert.Equal(t, reads, run.Files.Reads())
 }

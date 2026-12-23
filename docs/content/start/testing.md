@@ -66,6 +66,10 @@ and opens no files. The helper keeps the first reference for each file ID as it 
 instructions, history, activity and outcomes in that order.
 
 Read `AcceptedTaskJSON(t)` for the task with its original part order and repeated references.
+To reuse a file across runs, set `Scenario.Files` to the same `genttest.NewAttachmentStore()`
+and supply the same reference to both tasks. Each call to `Record` creates a separate store if
+you omit this option. `files.Writes()` lists successful uploads. `files.Reads()` lists opened IDs.
+
 Open one file with `run.Files.Open(ctx, ref)`. To test access to a saved file, see
 [Preview one saved file](/start/attachment-store/#preview-one-saved-file).
 

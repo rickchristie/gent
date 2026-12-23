@@ -68,8 +68,9 @@ tool.call({tool:"consume",args:{id:reply.parts[0].data.id}});`
 				}
 				return toolTestDone(execCtx)
 			}}
+			files := tt.Files()
 			runner, ctx, store := newToolTestRun(t, context.Background(), loop, &gent.Config{
-				AttachmentStore: tt.Files(), ToolChain: wrapper, SteeringMessages: &steering})
+				AttachmentStore: files, ToolChain: wrapper, SteeringMessages: &steering})
 			_, _, err := runner.NewTurn(ctx, gent.NewTask(gent.TextPart("Process typed numbers.")))
 			if !assert.NoError(t, err) {
 				return
@@ -91,7 +92,7 @@ tool.call({tool:"consume",args:{id:reply.parts[0].data.id}});`
 			}
 			assert.Equal(t, test.expected, actual)
 			if actual.status == gent.ToolExecuted {
-				ref := tt.FileRef(ctx.RunId(), "application/pdf", []byte("%PDF-fixture"))
+				ref := tt.FileRef(t, files.Writes()[0].Id, "application/pdf", []byte("%PDF-fixture"))
 				assert.Equal(t, ref, records[0].Response().Parts()[2])
 			}
 			// Completed records need neither the old wrapper nor its typed input registrations.

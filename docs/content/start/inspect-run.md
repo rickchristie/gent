@@ -79,12 +79,12 @@ const response = await fetch('/api/runs/' + runId + '/display');
 if (!response.ok) throw new Error('Cannot open this run.');
 
 createRunExplorer(host, {kind: 'view', json: await response.text()}, {
-  fetchAttachment: (ref, signal) => api.getRunAttachment(ref.runId, ref.id, signal),
+  fetchAttachment: (ref, signal) => api.getRunAttachment(runId, ref.id, signal),
 });
 ```
 
 The application callback returns a `Promise<Blob>` for one authorized file. The explorer calls it
-only when the operator selects a preview. On the server, check access to the run and use
+only when the operator selects a preview. On the server, check run and file access. Use
 `view.HasAttachment(id)` on its accepted archive before serving the file. Omit the callback
-to show file metadata alone.
+to show file metadata alone. Serve the explorer on HTTPS or localhost for digest checks.
 [Implement an AttachmentStore](/start/attachment-store/).

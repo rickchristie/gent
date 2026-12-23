@@ -1026,10 +1026,10 @@ selection must preserve accepted input, receipts and recovery evidence.
 D146–D148 define file and text references in v4. Keep the existing Recorder.Save and replay
 calls. D149 governs compatibility for these documents.
 
-#### D146. The Runner stores file bytes at admission — locked
+#### D146. Gent stores files before accepting references — locked
 
 Configure file storage once on `gent.Config.AttachmentStore`. The caller passes the usual ordered
-parts to NewTurn. Gent identifies the files, stores each distinct body, and records references.
+parts to NewTurn. Gent stores each inline occurrence separately and records its reference.
 This applies even when the Runner has no Recorder. Text and ordinary structured data, including
 tool arguments, work without a file store. This example shows the approved caller interface.
 
@@ -1068,10 +1068,21 @@ type AttachmentStore interface {
 }
 ```
 
+A file can exist before a run. `gent.StoreAttachment(ctx, store, src, mimeType)` computes the
+size and SHA-256 from offset zero of an `io.ReadSeeker`, rewinds it, and writes the file with
+a fresh random UUID. The caller closes the source. Return no reference on failure.
+
+`codecs.PrepareTask(ctx, task, store)` validates the entire task before the first write. Return
+an independently owned task with the same roles, order, instructions, tool relationships, URLs
+and native evidence. Replace each inline file with a new reference, including nested content.
+Preserve supplied references. Repeating preparation on a prepared task performs zero file I/O.
+Leave the input unchanged and return no task on error. `ValidateTask` needs no file store.
+The application may persist the returned task using `codecs.Marshal` and queue it for any worker.
+
 #### D147. Gent reuses immutable content across accepted batches — locked
 
 Save the original task once at admission. Gent keeps reusable text inside the run. The application
-does not configure a text store, provide a lookup callback, or upload a file before NewTurn.
+needs no text store or lookup callback. Uploading a file before NewTurn is optional.
 SaveBatch, RunState, and RunView use references to shared immutable bodies. Each message and event
 still has its own order, identity, and source, including two messages with identical text.
 
@@ -1152,7 +1163,7 @@ Keep the application route and its access checks outside the widget. Both the sa
 and the diagnostic JSON sent to the widget must contain file references. Hiding an inline file in
 the rendered page would still transfer its bytes.
 
-#### Locked attachment descriptor and explorer result — approved 2026-12-01
+#### Global attachment descriptor and explorer result — locked
 
 The public descriptor gives a store the fields it needs to implement Put and Open. The widget
 receives the same fields in camel case and its fetch callback returns a
@@ -1160,21 +1171,26 @@ receives the same fields in camel case and its fetch callback returns a
 
 ```go
 type AttachmentRef struct {
-    RunId     string `json:"runId"`
     Id        string `json:"id"`
+    SHA256    string `json:"sha256"`
     MIMEType  string `json:"mimeType"`
-    SizeBytes int    `json:"sizeBytes"`
+    SizeBytes int    `json:"sizeBytes" gent:"int64"`
 }
 ```
 
-Use `(RunId, Id)` as the object key. Id is opaque to applications and stable for identical bytes in
-one run. Keep the MIME type of each occurrence even when two occurrences share the same bytes.
-Check access to the run before opening a file. In a Gent read that supplies bytes to execution,
-check the length and content digest before using those bytes. Surface missing or corrupt data at
-the dependent read. A successful metadata replay cannot establish that an external file exists.
+Use `Id` as the object key. Treat the UUID as opaque. Independent uploads get distinct IDs even
+when their content is identical. Only an explicit reference shares an upload across runs. A
+trusted descriptor includes the lowercase hexadecimal SHA-256, byte count and MIME type.
+The application checks access to both the run and the file, supplies trusted metadata and owns
+retention and cleanup, including uploads left by a failed transaction. An ID grants no rights.
+Keep all run identity, replay and receipt checks. Preserve released v4 receipts under D149.
+
+On admission, check new references before accepting them. On a read, limit the source to the
+declared size plus one byte. Verify the length and digest before using the bytes. Surface missing
+or corrupt data at the dependent read. Successful replay cannot establish file availability.
 
 `RunView.HasAttachment(id)` checks the accepted archive for a typed reference with the same
-nonempty run ID and file ID. Check the latest checkpoint, all history entries including those
+nonempty file ID. Check the latest checkpoint, all history entries including those
 removed from active context by compaction, and accepted activity. Include nested content, native
 files, tool replies and accepted execution or recovery evidence. Ignore application metadata,
 opaque values and file IDs in ordinary text. The check opens no files and leaves the view

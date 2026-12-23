@@ -69,11 +69,10 @@ func (loop *toolLoop) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResul
 		return nil, fmt.Errorf("tool %q returned %d replies, want 1", loop.call.Name, len(plan.Results))
 	}
 	// The test receives the file bytes a model can read. The store lasts for this call only.
-	results, err := core.ProgramToolResults(execCtx, plan.Results)
+	loop.reply, err = core.ProgramToolReply(execCtx, plan.Results[0].Response())
 	if err != nil {
 		return nil, err
 	}
-	loop.reply = results[0].Response()
 	if loop.reply.ToolCallID() != request.ID || loop.reply.Name() != loop.call.Name {
 		return nil, fmt.Errorf("tool %q call %q received a reply for %q call %q",
 			loop.call.Name, request.ID, loop.reply.Name(), loop.reply.ToolCallID())

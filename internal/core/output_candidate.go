@@ -5,7 +5,8 @@ package gent
 func ProcessCandidate[T any](
 	execCtx *ExecutionContext, output Output[T], choice *ContentChoice,
 ) (*AgentLoopResult, error) {
-	content, err := OutputParts(execCtx, choice.CandidateContent())
+	source := choice.CandidateContent()
+	content, err := OutputParts(execCtx, source)
 	if err != nil {
 		return nil, err
 	}
@@ -29,7 +30,9 @@ func ProcessCandidate[T any](
 	if err := execCtx.AppendRecord(AnswerEntry(choice, nil), true); err != nil {
 		return nil, err
 	}
-	accepted, err := AcceptOutput(execCtx, result, choice.CandidateSource)
+	delivery := *result
+	delivery.Content, _ = deliveryParts(source, result.Content)
+	accepted, err := AcceptOutput(execCtx, &delivery, choice.CandidateSource)
 	execCtx.PublishOutputValidation(OutputValidationProcess, "", err == nil, nil, err)
 	return accepted, err
 }

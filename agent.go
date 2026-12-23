@@ -164,7 +164,8 @@ func NewTask(parts ...ContentPart) *Task {
 
 // ValidateTask checks a task before an application stores or queues it. It returns an error for
 // a nil task, invalid instructions, message roles or content, and unmatched tool calls or replies.
-// It reads the task without changing it or accessing attachments.
+// It checks file descriptors without changing the task or opening any files. Use
+// CodecRegistry.PrepareTask to store inline files before you queue the task.
 //
 // NewTurn repeats these checks on the submitted task. Attachment storage, codec support and
 // provider requirements depend on the execution environment and are checked separately.

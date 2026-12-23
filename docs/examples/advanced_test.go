@@ -25,7 +25,8 @@ func TestMediaScript(t *testing.T) {
 			Parts: []gent.ContentPart{gent.PNGPart(bytes)}}, nil
 	}).MustBuild()
 	chain := programmatic(toolchain.New().RegisterTool(tool))
-	config := &gent.Config{ToolChain: chain, AttachmentStore: tt.Files()}
+	files := tt.Files()
+	config := &gent.Config{ToolChain: chain, AttachmentStore: files}
 	runCheck(t, config, func(execCtx *gent.ExecutionContext) error {
 		args, err := json.Marshal(map[string]string{"code": mediaScript})
 		if err != nil {
@@ -43,7 +44,7 @@ func TestMediaScript(t *testing.T) {
 		assert.Equal(t, gent.ToolExecuted, record.Execution().Status)
 		assert.Equal(t, []gent.ContentPart{
 			gent.TextPart("Tool receipt (call " + execCtx.ContextId() + ":tool:2):"),
-			tt.FileRef(execCtx.RunId(), "image/png", bytes), gent.TextPart(`<output>
+			tt.FileRef(t, files.Writes()[0].Id, "image/png", bytes), gent.TextPart(`<output>
 Receipt ready.
 </output>`),
 		}, record.Response().Parts())

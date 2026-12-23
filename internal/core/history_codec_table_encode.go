@@ -261,9 +261,13 @@ func (builder *tableBuilder) envelope(value encodingValue) (int, error) {
 
 func (builder *tableBuilder) fields(name string, values map[string]encodingValue) (int, error) {
 	key := tableLayoutKey{kind: tableFieldsLayout, name: name}
-	// Only this framework record has a v4 extension. Other records keep their fixed
-	// layouts without another registry lookup on every encoded occurrence.
-	if name == gentWirePrefix+"ProviderContinuation" {
+	// Index each v4 layout separately when old and new records share a document.
+	switch name {
+	case gentWirePrefix + "AttachmentRef":
+		if _, present := values["SHA256"]; present {
+			key.optional = "SHA256"
+		}
+	case gentWirePrefix + "ProviderContinuation":
 		if _, present := values["FileItems"]; present {
 			key.optional = "FileItems"
 		}

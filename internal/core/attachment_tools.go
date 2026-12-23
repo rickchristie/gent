@@ -38,22 +38,24 @@ func (p *attachmentPass) toolRecovery(r *ToolRecoveryResponse) (*ToolRecoveryRes
 	return &copy, nil
 }
 
-// ProgramToolResults supplies ordinary byte parts to executing programmatic tools. Keep the
-// accepted records untouched so inspection and replay can use the same replies without I/O.
-func ProgramToolResults(execCtx *ExecutionContext, records []*ToolCallRecord) (
-	[]*ToolCallRecord, error,
+// ReadToolFile gives the script fresh, verified bytes. A script can edit its byte array.
+// The model and accepted records must still refer to the file returned by the inner tool.
+func ReadToolFile(execCtx *ExecutionContext, ref *AttachmentRef) ([]byte, error) {
+	pass := execCtx.attachments(true)
+	if err := pass.check(ref); err != nil {
+		return nil, err
+	}
+	return ref.read(pass.ctx, pass.store, true)
+}
+
+// ProgramToolReply supplies the model-facing bytes for a single test call. Keep the
+// accepted record untouched for inspection and replay.
+func ProgramToolReply(execCtx *ExecutionContext, reply *ModelToolCallResponse) (
+	*ModelToolCallResponse, error,
 ) {
-	files := execCtx.attachments(true)
-	values, _, err := projectItems(records, func(record *ToolCallRecord) (
-		*ToolCallRecord, bool, error,
-	) {
-		part, changed, err := files.part(record.Response())
-		if err != nil || !changed {
-			return record, false, err
-		}
-		copy := *record
-		copy.data.Response = part.(*ModelToolCallResponse)
-		return &copy, true, nil
-	})
-	return values, err
+	part, _, err := execCtx.attachments(true).part(reply)
+	if err != nil {
+		return nil, err
+	}
+	return part.(*ModelToolCallResponse), nil
 }

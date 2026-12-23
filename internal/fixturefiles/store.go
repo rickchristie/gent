@@ -11,13 +11,14 @@ import (
 
 type Store[R any] struct {
 	mu     sync.Mutex
-	key    func(*R) [2]string
-	bodies map[[2]string][]byte
-	reads  [][2]string
+	key    func(*R) string
+	bodies map[string][]byte
+	reads  []string
+	writes []R
 }
 
-func New[R any](key func(*R) [2]string) *Store[R] {
-	return &Store[R]{key: key, bodies: make(map[[2]string][]byte)}
+func New[R any](key func(*R) string) *Store[R] {
+	return &Store[R]{key: key, bodies: make(map[string][]byte)}
 }
 
 func (s *Store[R]) Put(_ context.Context, ref *R, src io.Reader) error {
@@ -31,6 +32,7 @@ func (s *Store[R]) Put(_ context.Context, ref *R, src io.Reader) error {
 	if old, exists := s.bodies[key]; exists && !bytes.Equal(old, body) {
 		return fmt.Errorf("conflicting file %q", key)
 	}
+	s.writes = append(s.writes, *ref)
 	s.bodies[key] = body
 	return nil
 }
@@ -47,8 +49,15 @@ func (s *Store[R]) Open(_ context.Context, ref *R) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(body)), nil
 }
 
-func (s *Store[R]) Reads() [][2]string {
+func (s *Store[R]) Reads() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([][2]string(nil), s.reads...)
+	return append([]string(nil), s.reads...)
+}
+
+// Writes returns a copy of the descriptors passed to successful Put calls in call order.
+func (s *Store[R]) Writes() []R {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]R(nil), s.writes...)
 }

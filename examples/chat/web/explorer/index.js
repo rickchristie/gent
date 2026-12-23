@@ -156,7 +156,7 @@ export function createRunExplorer(host, input, {onSelect = () => {}, fetchAttach
     const nextData = readRunData(nextInput);
     const changed = !data || data.kind !== nextData.kind || data.runId !== nextData.runId;
     data = nextData;
-    files.update(data.source, data.runId);
+    files.update(data.source);
     raw = {json: nextInput.json, encoded: nextInput.encoded};
     if (changed) {
       section = 'chronology'; page = 0; selected = ''; search.value = '';

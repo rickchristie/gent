@@ -328,7 +328,11 @@ including a caption, a link, a description, or a completion message.`)
 			}
 			assert.Equal(t, 2, validations)
 			assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCOutputCustomRejectedTotal))
-			ref := tt.FileRef(execCtx.RunId(), "image/jpeg", values[0].Data)
+			if !assert.Len(t, result.Output, 1) {
+				return
+			}
+			id := result.Output[0].(*gent.AttachmentRef).Id
+			ref := tt.FileRef(t, id, "image/jpeg", values[0].Data)
 			want := &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),
 				TerminationReason: gent.TerminationSuccess,
 				Output:            []gent.ContentPart{ref}}

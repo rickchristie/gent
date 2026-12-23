@@ -1,10 +1,11 @@
+import {isAttachment} from './attachments.js';
 import {inspectionFieldText} from './numbers.js';
 
 export function partText(parts) {
   // An imported message can have native continuation only. Keep its original Parts in source.
   return (parts ?? []).map(part => {
     if (typeof part.Text === 'string') return part.Text;
-    if (part.runId && part.id && typeof part.mimeType === 'string') {
+    if (isAttachment(part)) {
       return `${part.mimeType} · ${part.sizeBytes} bytes`;
     }
     if (Array.isArray(part.Content)) return partText(part.Content);

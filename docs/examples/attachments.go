@@ -17,10 +17,8 @@ type SQLiteFiles struct{ db *sql.DB }
 
 func NewSQLiteFiles(ctx context.Context, db *sql.DB) (*SQLiteFiles, error) {
 	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS gent_files (
-		run_id  TEXT NOT NULL,
-		file_id TEXT NOT NULL,
-		body    BLOB NOT NULL,
-		PRIMARY KEY (run_id, file_id)
+		file_id TEXT NOT NULL PRIMARY KEY,
+        body    BLOB NOT NULL
 	)`)
 	if err != nil {
 		return nil, err
@@ -42,11 +40,11 @@ func (files *SQLiteFiles) Put(ctx context.Context, ref *gent.AttachmentRef, src 
 
 	// An exact retry skips the insert. Different bytes for the same key cause a primary key error.
 	_, err = files.db.ExecContext(ctx, `
-		INSERT INTO gent_files (run_id, file_id, body)
-		SELECT ?1, ?2, ?3
+		INSERT INTO gent_files (file_id, body)
+		SELECT ?1, ?2
 		WHERE NOT EXISTS (
-			SELECT 1 FROM gent_files WHERE run_id = ?1 AND file_id = ?2 AND body = ?3
-		)`, ref.RunId, ref.Id, body)
+			SELECT 1 FROM gent_files WHERE file_id = ?1 AND body = ?2
+		)`, ref.Id, body)
 	return err
 }
 
@@ -56,9 +54,9 @@ func (files *SQLiteFiles) Put(ctx context.Context, ref *gent.AttachmentRef, src 
 func (files *SQLiteFiles) Open(ctx context.Context, ref *gent.AttachmentRef) (
 	io.ReadCloser, error,
 ) {
-	const query = "SELECT body FROM gent_files WHERE run_id = ? AND file_id = ?"
+	const query = "SELECT body FROM gent_files WHERE file_id = ?"
 	var body []byte
-	if err := files.db.QueryRowContext(ctx, query, ref.RunId, ref.Id).Scan(&body); err != nil {
+	if err := files.db.QueryRowContext(ctx, query, ref.Id).Scan(&body); err != nil {
 		return nil, err
 	}
 	return io.NopCloser(bytes.NewReader(body)), nil
@@ -73,7 +71,7 @@ func (files *SQLiteFiles) preview(ctx context.Context, view *gent.RunView, id st
 	if !view.HasAttachment(id) {
 		return fs.ErrNotExist
 	}
-	ref := &gent.AttachmentRef{RunId: view.RunId, Id: id}
+	ref := &gent.AttachmentRef{Id: id}
 	return copyAttachment(ctx, files, ref, dst)
 	// docs:end attachment-check
 }
@@ -89,3 +87,29 @@ func copyAttachment(ctx context.Context, files gent.AttachmentStore, ref *gent.A
 	return errors.Join(copyErr, reader.Close())
 	// docs:end attachment-preview
 }
+
+// docs:start attachment-upload
+func UploadReport(ctx context.Context, files gent.AttachmentStore, src io.ReadSeeker) (
+	*gent.Task, error,
+) {
+	ref, err := gent.StoreAttachment(ctx, files, src, "application/pdf")
+	if err != nil {
+		return nil, err
+	}
+	return gent.NewTask(gent.TextPart("Summarize this report."), ref), nil
+}
+
+// docs:end attachment-upload
+
+// docs:start attachment-queue
+func QueueDocument(ctx context.Context, codecs *gent.CodecRegistry, files gent.AttachmentStore,
+	task *gent.Task,
+) ([]byte, error) {
+	prepared, err := codecs.PrepareTask(ctx, task, files)
+	if err != nil {
+		return nil, err
+	}
+	return codecs.Marshal(prepared)
+}
+
+// docs:end attachment-queue

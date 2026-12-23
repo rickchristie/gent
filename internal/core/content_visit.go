@@ -154,7 +154,7 @@ func retainedInlineIDs(data *runStateData, task *Task) map[string]bool {
 		if ids == nil {
 			ids = make(map[string]bool)
 		}
-		ids[fileID(file.Data)] = true
+		ids[fileDigest(file.Data)] = true
 	}
 	data.visitRetainedParts(visit)
 	visitMessages(task.Messages, visit)

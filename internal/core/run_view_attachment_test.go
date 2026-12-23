@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -12,11 +13,11 @@ import (
 func TestRunAttachmentsKeepArchiveAndNativeItemOrder(t *testing.T) {
 	view := NewRunView("audit")
 	file := func(name string) *AttachmentRef {
-		return expectedFile(view.RunId, "application/pdf", []byte(name))
+		return expectedFile(uuid.NewString(), "application/pdf", []byte(name))
 	}
 	guide, report := file("guide"), file("report")
 	left, right := file("left"), file("right")
-	exact := expectedFile(view.RunId, "application/json", []byte(`{"value":"exact"}`))
+	exact := expectedFile(uuid.NewString(), "application/json", []byte(`{"value":"exact"}`))
 	answer := file("answer")
 	native := &ProviderContinuation{
 		Provider: "local",
@@ -46,8 +47,8 @@ func TestRunAttachmentsKeepArchiveAndNativeItemOrder(t *testing.T) {
 // effective request and history, so a missed event can be hard to detect.
 func TestRunViewAttachmentLocations(t *testing.T) {
 	const run = "report"
-	file := expectedFile(run, "application/pdf", []byte("report"))
-	other := expectedFile("other", file.MIMEType, []byte("report"))
+	file := expectedFile(uuid.NewString(), "application/pdf", []byte("report"))
+	other := expectedFile(uuid.NewString(), file.MIMEType, []byte("report"))
 	parts := []ContentPart{file}
 	refusal := &ModelRefusal{Content: parts}
 	request := &ModelCallRequest{Messages: []*ModelMessage{{Parts: parts}}}
@@ -133,7 +134,7 @@ func TestRunViewAttachmentLocations(t *testing.T) {
 		{"validation steering", event(&OutputValidationEvent{Steering: []ContentPart{
 			&CachedContent{ContentPart: file}}}), found},
 		{"empty archive", input{}, absent},
-		{"foreign run", message(other), absent},
+		{"same bytes under another ID", message(other), absent},
 		{"foreign native item", response(&ContentChoice{
 			Continuation: native(&NativeFileItem{Exact: other})}), absent},
 		{"text and data", message(TextPart(file.Id), data), absent},
@@ -150,7 +151,7 @@ func TestRunViewAttachmentLocations(t *testing.T) {
 				view.Activity = []*RecordedEvent{{RunId: run, Payload: event}}
 			}
 			assert.Equal(t, tc.expected.found, view.HasAttachment(file.Id))
-			assert.False(t, view.HasAttachment(fileID([]byte("other file"))))
+			assert.False(t, view.HasAttachment(uuid.NewString()))
 			assert.False(t, view.HasAttachment(""))
 		})
 	}

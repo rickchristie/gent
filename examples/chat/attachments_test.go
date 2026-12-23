@@ -33,14 +33,10 @@ func TestAttachmentDownloadIsScopedToTheSelectedRun(t *testing.T) {
 	require.NoError(t, err)
 	ref := task.Messages[0].Parts[0].(*gent.AttachmentRef)
 
-	// The other run has the same bytes in storage and the ID in its prompt. Neither
-	// establishes an accepted file reference.
+	// The same store serves both runs. An ID in a prompt does not grant file access.
 	second := executeAction(t, app, &actionRequest{Action: actionTurn, Prompt: ref.Id})
-	other := *ref
-	other.RunId = second.RunId
 	for range 2 {
 		require.NoError(t, app.store.Put(ctx, ref, bytes.NewReader(body)))
-		require.NoError(t, app.store.Put(ctx, &other, bytes.NewReader(body)))
 	}
 	type input struct{ run, id string }
 	type expected struct {
@@ -54,9 +50,9 @@ func TestAttachmentDownloadIsScopedToTheSelectedRun(t *testing.T) {
 	const missingFile = `404 page not found
 `
 	for _, test := range []testCase{
-		{input{ref.RunId, ref.Id}, expected{http.StatusOK, string(body)}},
+		{input{execCtx.RunId(), ref.Id}, expected{http.StatusOK, string(body)}},
 		{input{second.RunId, ref.Id}, expected{http.StatusNotFound, missingFile}},
-		{input{ref.RunId, "missing"}, expected{http.StatusNotFound, missingFile}},
+		{input{execCtx.RunId(), "missing"}, expected{http.StatusNotFound, missingFile}},
 		{input{"missing", ref.Id}, expected{http.StatusNotFound, `{"detail":"Conversation not found."}`}},
 	} {
 		query := url.Values{"runId": {test.input.run}, "id": {test.input.id}}

@@ -49,13 +49,6 @@ func (p *attachmentPass) nativeItems(native *ProviderContinuation) ([]json.RawMe
 	return items, nil
 }
 
-func (p *attachmentPass) nativeFile(ref *AttachmentRef) ([]byte, error) {
-	if p.runId == "" {
-		p.runId = ref.RunId
-	}
-	return p.open(ref)
-}
-
 func (item *NativeFileItem) references() ([]*AttachmentRef, error) {
 	if item.Exact != nil && len(item.Files) == 0 && len(item.Fragments) == 0 {
 		return []*AttachmentRef{item.Exact}, nil
@@ -77,11 +70,11 @@ func (p *attachmentPass) expandNativeItem(item *NativeFileItem) ([]byte, error) 
 		return nil, err
 	}
 	if item.Exact != nil {
-		return p.nativeFile(item.Exact)
+		return p.open(item.Exact)
 	}
 	var data []byte
 	for i, ref := range refs {
-		file, err := p.nativeFile(ref)
+		file, err := p.open(ref)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +84,27 @@ func (p *attachmentPass) expandNativeItem(item *NativeFileItem) ([]byte, error) 
 	return append(data, item.Fragments[len(item.Files)]...), nil
 }
 
-func (p *attachmentPass) native(native *ProviderContinuation) (*ProviderContinuation, bool, error) {
+func (native *ProviderContinuation) checkFiles(check func(*AttachmentRef) error) error {
+	for index, item := range native.FileItems {
+		if index < 0 || index >= len(native.Items) || native.Items[index] != nil || item == nil {
+			return fmt.Errorf("gent: invalid native attachment item %d", index)
+		}
+		files, err := item.references()
+		if err != nil {
+			return err
+		}
+		for _, ref := range files {
+			if err := check(ref); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (p *attachmentPass) native(native *ProviderContinuation, parts []ContentPart,
+	refusal *ModelRefusal,
+) (*ProviderContinuation, bool, error) {
 	if native == nil {
 		return nil, false, nil
 	}
@@ -104,22 +117,32 @@ func (p *attachmentPass) native(native *ProviderContinuation) (*ProviderContinua
 	}
 	// A caller can resubmit a saved native item. A new reference must pass the same check
 	// as an ordinary file part before admission or delivery to a Live subscriber.
-	for index, item := range native.FileItems {
-		if index < 0 || index >= len(native.Items) || native.Items[index] != nil || item == nil {
-			return nil, false, fmt.Errorf("gent: invalid native attachment item %d", index)
-		}
-		files, err := item.references()
-		if err != nil {
-			return nil, false, err
-		}
-		for _, ref := range files {
-			if _, _, err := p.part(ref); err != nil {
-				return nil, false, err
-			}
-		}
+	if err := native.checkFiles(func(ref *AttachmentRef) error {
+		_, _, err := p.part(ref)
+		return err
+	}); err != nil {
+		return nil, false, err
 	}
 	if len(p.known) == 0 {
 		return native, false, nil
+	}
+	// Prefer the files belonging to this message over identical bytes in a request,
+	// another message or a different choice. Native-only messages use the whole pass.
+	p.local, p.next = nil, nil
+	remember := func(part ContentPart) {
+		ref, ok := part.(*AttachmentRef)
+		if !ok || len(p.known[ref.SHA256]) < 2 {
+			return
+		}
+		if p.local == nil {
+			p.local = make(map[string][]*AttachmentRef)
+		}
+		saved := *ref
+		p.local[ref.SHA256] = append(p.local[ref.SHA256], &saved)
+	}
+	visitContent(parts, remember)
+	if refusal != nil {
+		visitContent(refusal.Content, remember)
 	}
 	var result *ProviderContinuation
 	for i, raw := range native.Items {
@@ -193,8 +216,8 @@ func (p *attachmentPass) splitNativeItem(raw json.RawMessage) (*NativeFileItem, 
 		if err != nil {
 			continue
 		}
-		ref := p.known[fileID(data)]
-		if ref == nil {
+		ref := p.nativeMatch(data)
+		if ref == nil || ref.SizeBytes != len(data) {
 			continue
 		}
 		if escaped || strings.ContainsAny(string(plain), "\r\n") ||

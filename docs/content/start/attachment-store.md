@@ -1,20 +1,22 @@
-Give the Runner an `AttachmentStore` when a task, model, or tool supplies file bytes. The caller
-can pass an image or PDF directly to `NewTurn`. Gent saves the file before it accepts the reference.
-Text and ordinary structured data need no file store.
+Use an `AttachmentStore` to upload a file before a run exists, queue a task without file bytes,
+or pass an image or PDF directly to `NewTurn`. Use the same store on each worker that can run
+or recover the task. Text and ordinary structured data need no file store.
 [AttachmentStore API](/reference/api/gent/#attachmentstore).
 
 ## Create the store
 
 Use a file-backed SQLite database. The application owns the open `*sql.DB` and its lifetime. Gent
-assigns the file ID. Use the pair `(RunId, Id)` as the key. Treat `Id` as opaque. Each
-`AttachmentRef` also gives you the file's `MIMEType` and `SizeBytes`.
+assigns a fresh UUID to each upload. Use `ref.Id` as the only object key. Two uploads of the same
+file get different keys. To reuse one file, pass its original `*gent.AttachmentRef` each time.
+The descriptor also carries `SHA256` for integrity, `MIMEType` for display, and `SizeBytes` for
+the file length.
 
 {{example:attachment-table}}
 
 ## Save a file with Put
 
-A successful `Put` must make the complete file available to `Open`. Gent can retry a write after
-an interruption, including when the file was stored but the next batch was never accepted.
+A successful `Put` must make the complete immutable file available to `Open`. Accept a retry
+with the same ID and bytes. Reject different bytes for an existing ID.
 
 {{example:attachment-put}}
 
@@ -30,6 +32,37 @@ Return a fresh reader for the requested file. Pass read errors to the caller. A 
 
 This SQLite example buffers one file per operation. For larger files, the same two methods can
 stream to and from an object store.
+
+## Upload once and reuse the file
+
+Check the caller's access, file type and size. Supply a seekable source such as a multipart file.
+Gent reads from offset zero to compute the length and SHA-256 digest. It rewinds the file for
+`Put`. Keep the source stable during the call and close it afterwards.
+
+{{example:attachment-upload}}
+
+Save the returned reference with your ownership records. When another request supplies an ID,
+authorize that use and load the trusted descriptor from those records. A UUID alone grants no
+access. Never take a complete descriptor from an untrusted client. You can use one reference
+in several tasks, even across different runs.
+
+## Queue a task before execution
+
+For a background worker, pass a regular task to `PrepareTask`. It validates the complete task
+before uploading files, then returns an independent task. Each inline file becomes a new upload.
+Existing references and image URLs require no file access. The original task stays unchanged.
+
+{{example:attachment-queue}}
+
+Store these bytes in the queue. On the worker, load them with `codecs.Unmarshal(document, &task)`
+into a `var task gent.Task`, then pass `&task` to `runner.Run` or `runner.NewTurn`. The Runner
+checks unfamiliar references at admission. Gent verifies the size and digest each time it reads
+a file for execution. A missing or corrupt file stops that operation before model dispatch.
+
+If the database transaction fails, reuse the prepared document on retry. Repeating preparation
+with the original inline bytes creates new uploads. A later upload, encoding, or database error
+can leave unreferenced files. Your application owns cleanup and retention across all tasks and
+archives. `gent.ValidateTask(task)` checks structure and descriptors without any file I/O.
 
 ## Send a PDF
 
@@ -63,10 +96,9 @@ can exist in storage even if the batch that refers to it failed to save.
 
 {{example:attachment-check}}
 
-The check uses the run ID and file ID in typed references. It includes earlier messages after
-compaction. A file ID in text or application data does not count. This SQLite store needs only
-the two IDs to open the file. Use the authorized run ID from the view, even if the browser sends
-a different one.
+The check finds typed file references, including earlier messages after compaction. A file ID
+in text or application data does not count. Check permission for both the selected run and the
+file. Keep the authorized run ID in the host application. The descriptor carries only file data.
 
 The check reads no files. A file can still be missing from storage. Handle that error when
 `copyAttachment` opens the selected file and copies it to the writer `dst`.
@@ -74,7 +106,9 @@ The check reads no files. A file can still be missing from storage. Handle that 
 {{example:attachment-preview}}
 
 Keep the files while any retained run or archive refers to them, including after compaction.
-Give a restored worker access to the same files after a Gent upgrade.
+Give a restored worker access to the same files after a Gent upgrade. Earlier v4 archives can
+still contain digest keys. If you used a per-run store, bind its original namespace to the worker
+for those historical reads. Gent keeps the original receipts.
 [Storage compatibility](/storage/codecs/#upgrade-gent-with-saved-runs).
 
 ## Try it locally

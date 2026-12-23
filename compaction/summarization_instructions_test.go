@@ -77,6 +77,7 @@ Check the order.
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			codecs := gent.NewCodecRegistry()
+			files := tt.Files()
 			recorder := &nativeSummaryRecorder{codecs: codecs}
 			summary := tt.NewMockModel().AddResponse("Keep the business rules.", 0, 0)
 			model := tt.NewMockModel().AddResponse("Done", 0, 0)
@@ -86,7 +87,7 @@ Check the order.
 					Runtime: gent.NewRuntime(gent.ModelRegistry{
 						gent.DefaultModelId: model, "summary": summary,
 					}),
-					AttachmentStore: tt.Files(), Codecs: codecs, Recorder: recorder,
+					AttachmentStore: files, Codecs: codecs, Recorder: recorder,
 					CompactionTrigger:  alwaysCompact{},
 					CompactionStrategy: strategy})
 			execCtx, err := runner.NewExecutionContext(context.Background(), test.name)
@@ -109,7 +110,7 @@ Check the order.
 					copy := *message
 					copy.Parts = make([]gent.ContentPart, len(message.Parts))
 					for j, part := range message.Parts {
-						copy.Parts[j] = summaryTestPart(part, execCtx.RunId(), forModel)
+						copy.Parts[j] = summaryTestPart(t, part, files.Writes(), forModel)
 					}
 					messages[i] = &copy
 				}
@@ -139,21 +140,22 @@ Check the order.
 }
 
 // The model receives the file. The saved request keeps its reference inside the same cache.
-func summaryTestPart(part gent.ContentPart, run string, forModel bool) gent.ContentPart {
+func summaryTestPart(t *testing.T, part gent.ContentPart, files []gent.AttachmentRef, forModel bool,
+) gent.ContentPart {
 	switch value := part.(type) {
 	case gent.BinaryContent:
 		if forModel {
 			return value
 		}
-		return tt.FileRef(run, value.MIMEType, value.Data)
+		return tt.FileRef(t, files[0].Id, value.MIMEType, value.Data)
 	case *gent.BinaryContent:
-		return summaryTestPart(*value, run, forModel)
+		return summaryTestPart(t, *value, files, forModel)
 	case gent.CachedContent:
-		value.ContentPart = summaryTestPart(value.ContentPart, run, forModel)
+		value.ContentPart = summaryTestPart(t, value.ContentPart, files, forModel)
 		return value
 	case *gent.CachedContent:
 		copy := *value
-		copy.ContentPart = summaryTestPart(value.ContentPart, run, forModel)
+		copy.ContentPart = summaryTestPart(t, value.ContentPart, files, forModel)
 		return &copy
 	}
 	return part

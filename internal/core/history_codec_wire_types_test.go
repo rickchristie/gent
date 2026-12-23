@@ -36,6 +36,10 @@ func TestReleasedWireDeclarations(t *testing.T) {
 			require.Equal(t, "@/SavedError", name)
 			binding.typ = reflect.TypeFor[SavedError]()
 		}
+		if binding.typ == reflect.TypeFor[AttachmentRef]() {
+			// These declarations describe the original v4 attachment layout.
+			binding.typ = reflect.TypeFor[legacyAttachmentRef]()
+		}
 		for name, typ := range fields {
 			field, ok := binding.typ.FieldByName(name)
 			require.True(t, ok, "%s.%s", binding.typ, name)

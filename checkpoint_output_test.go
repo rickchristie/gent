@@ -97,7 +97,6 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 							{Subscriber: observer, Delivery: gent.SubscriberLive}},
 					},
 				)
-				savedParts := []gent.ContentPart{tt.FileRef(execCtx.RunId(), "image/png", imageFile.Bytes())}
 				done := make(chan execution, 1)
 				go func() {
 					value, result, err := runner.NewTurn(execCtx,
@@ -106,6 +105,11 @@ func TestCheckpointTypedImageWaitsForSaveAndRestores(t *testing.T) {
 				}()
 				checkpointSignal(t, store.reached)
 				preview := checkpointReceive(t, previews)
+				writes := files.Writes()
+				if !assert.Len(t, writes, 1) {
+					return
+				}
+				savedParts := []gent.ContentPart{tt.FileRef(t, writes[0].Id, "image/png", imageFile.Bytes())}
 				assert.Equal(
 					t,
 					savedParts,

@@ -3,17 +3,27 @@ package tt
 import (
 	"crypto/sha256"
 	"fmt"
+	"testing"
 
+	"github.com/google/uuid"
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/internal/fixturefiles"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Files() *fixturefiles.Store[gent.AttachmentRef] {
-	return fixturefiles.New(func(r *gent.AttachmentRef) [2]string { return [2]string{r.RunId, r.Id} })
+	return fixturefiles.New(func(r *gent.AttachmentRef) string { return r.Id })
 }
 
-// FileRef gives tests the saved identity for the bytes their fixture supplied.
-func FileRef(run, mime string, data []byte) *gent.AttachmentRef {
-	return &gent.AttachmentRef{RunId: run, Id: fmt.Sprintf("%x", sha256.Sum256(data)),
+// FileRef checks the generated UUID. Derive all other fields from the original test input.
+func FileRef(t testing.TB, id, mime string, data []byte) *gent.AttachmentRef {
+	t.Helper()
+	parsed, err := uuid.Parse(id)
+	require.NoError(t, err)
+	assert.Equal(t, id, parsed.String())
+	assert.Equal(t, uuid.Version(4), parsed.Version())
+	assert.Equal(t, uuid.RFC4122, parsed.Variant())
+	return &gent.AttachmentRef{Id: id, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)),
 		MIMEType: mime, SizeBytes: len(data)}
 }

@@ -37,9 +37,13 @@ instructions, subscriber events, and `ExecutionResult.Output` expose the same de
 Inspection performs zero file reads. A typed output that promises image bytes returns those bytes.
 
 Use `files.Open(ctx, ref)` for one file and close its reader after use. A descriptor contains
-`RunId`, `Id`, `MIMEType`, and `SizeBytes`. Key the store by both IDs. A repeated Put of the
-same bytes must succeed. Keep the file while any retained batch, archive, or worker can refer to it.
-A hosted preview endpoint must check the viewer's access to that run before opening the file.
+`Id`, `SHA256`, `MIMEType`, and `SizeBytes`. Key the store by `Id`. An exact retry must succeed.
+Keep the file while any retained task, batch, archive, or worker can refer to it. A hosted preview
+endpoint must check access to the run and file.
+
+Use `gent.StoreAttachment` to upload a file once. Pass its trusted reference in each authorized
+task. For queued tasks with inline files, use `codecs.PrepareTask` before serialization.
+[Upload and queue files](/start/attachment-store/#upload-once-and-reuse-the-file).
 
 ## Supply an image URL
 

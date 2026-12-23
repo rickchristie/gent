@@ -17,11 +17,11 @@ import (
 )
 
 func testFiles() *fixturefiles.Store[AttachmentRef] {
-	return fixturefiles.New(func(r *AttachmentRef) [2]string { return [2]string{r.RunId, r.Id} })
+	return fixturefiles.New(func(r *AttachmentRef) string { return r.Id })
 }
 
-func expectedFile(runId, mime string, data []byte) *AttachmentRef {
-	return &AttachmentRef{RunId: runId, Id: fileID(data), MIMEType: mime, SizeBytes: len(data)}
+func expectedFile(id, mime string, data []byte) *AttachmentRef {
+	return &AttachmentRef{Id: id, SHA256: fileDigest(data), MIMEType: mime, SizeBytes: len(data)}
 }
 
 // Exercise the same admission, model, Recorder, and restore paths an application uses.
@@ -45,7 +45,7 @@ func TestRunStoresOneTextAndOnlyFileReferences(t *testing.T) {
 	model := &requestOwnershipModel{}
 	var saved []ContentPart
 	var prefix []*ModelMessage
-	var reads [][2]string
+	var reads []string
 	config := &Config{Runtime: modelRuntime(model),
 		Recorder: recorder, Codecs: codecs, AttachmentStore: files}
 	deliveries := make(chan []ContentPart, 4)
@@ -76,6 +76,19 @@ func TestRunStoresOneTextAndOnlyFileReferences(t *testing.T) {
 		req.Messages[0].Parts = append(req.Messages[0].Parts, TextPart("Use the file order."))
 	})
 	loop := &turnTestLoop{next: func(execCtx *ExecutionContext) (*AgentLoopResult, error) {
+		writes := files.Writes()
+		require.Len(t, writes, 5)
+		saved = append(saved, input[0])
+		for i, part := range input[1:] {
+			file := part.(BinaryContent)
+			ref := expectedFile(writes[i+1].Id, file.MIMEType, file.Data)
+			saved = append(saved, ref)
+			reads = append(reads, ref.Id)
+		}
+		pdf := input[4].(BinaryContent)
+		headerFile := expectedFile(writes[0].Id, pdf.MIMEType, pdf.Data)
+		assert.NotEqual(t, headerFile.Id, writes[4].Id)
+		prefix = []*ModelMessage{{Role: ChatMessageTypeSystem, Parts: []ContentPart{header, headerFile}}}
 		owned, err := execCtx.Task()
 		if err != nil {
 			return nil, err
@@ -101,14 +114,6 @@ func TestRunStoresOneTextAndOnlyFileReferences(t *testing.T) {
 	require.NoError(t, err)
 	defer execCtx.Release()
 	run := execCtx.RunId()
-	saved = append(saved, input[0])
-	for _, part := range input[1:] {
-		file := part.(BinaryContent)
-		ref := expectedFile(run, file.MIMEType, file.Data)
-		saved = append(saved, ref)
-		reads = append(reads, [2]string{run, ref.Id})
-	}
-	prefix = []*ModelMessage{{Role: ChatMessageTypeSystem, Parts: []ContentPart{header, saved[4]}}}
 	answer, result, err := runner.NewTurn(execCtx, task)
 	require.NoError(t, err)
 	assert.Equal(t, "Reviewed.", answer)
@@ -173,7 +178,7 @@ func TestRunStoresOneTextAndOnlyFileReferences(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, reader.Close())
 	assert.Equal(t, input[3].(BinaryContent).Data, data)
-	assert.Equal(t, append(reads, [2]string{run, selected.Id}), files.Reads())
+	assert.Equal(t, append(reads, selected.Id), files.Reads())
 }
 
 type interruptFileSave struct {
@@ -287,10 +292,9 @@ func TestFileFailuresPreserveAcceptedTurn(t *testing.T) {
 				})
 				outside = "item 0: item 0: gent: content part is nil"
 			case "loop reference", "hook reference":
-				ref := expectedFile(handle.RunId(), "image/png", []byte("missing"))
-				key := [2]string{ref.RunId, ref.Id}
-				outside = fmt.Sprintf("item 0: item 1: gent: open attachment %q in run %q: missing file %q",
-					ref.Id, ref.RunId, key)
+				ref := expectedFile("01026cf2-f61a-4dcc-8c88-c298e68d5266", "image/png", []byte("missing"))
+				outside = fmt.Sprintf("item 0: item 1: gent: open attachment %q: missing file %q",
+					ref.Id, ref.Id)
 				if test.input.fault == "loop reference" {
 					extra = ref
 				} else {
@@ -328,8 +332,11 @@ func TestFileFailuresPreserveAcceptedTurn(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, &ApplyStateResult{Status: ApplyApplied}, applied)
 			}
-			assert.Equal(t, test.expected.acceptedBatches > 0,
-				view.HasAttachment(fileID([]byte("document"))))
+			if writes := files.Writes(); len(writes) > 0 {
+				assert.Equal(t, test.expected.acceptedBatches > 0, view.HasAttachment(writes[0].Id))
+			} else {
+				assert.Empty(t, slices.Collect(RunAttachments(view)))
+			}
 			assert.Len(t, files.Reads(), test.expected.reads)
 			config.AttachmentStore, recorder.fail, config.Hooks, extra = files, false, nil, nil
 			recovered := NewRunState(handle.RunId())

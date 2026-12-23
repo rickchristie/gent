@@ -9,9 +9,12 @@ export async function checkAttachmentPreview(page, expect) {
       const canvas = document.createElement('canvas');
       canvas.width = 2; canvas.height = 1;
       const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      const hash = await crypto.subtle.digest('SHA-256', await png.arrayBuffer());
+      const digest = Array.from(new Uint8Array(hash),
+        byte => byte.toString(16).padStart(2, '0')).join('');
       const refs = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].map((mime, i) =>
-        ({runId: 'preview-run', id: String(i + 1).repeat(64), mimeType: mime,
-          sizeBytes: i === 1 ? png.size : 100 + i}));
+        ({id: crypto.randomUUID(), sha256: i === 2 ? '0'.repeat(64) : digest,
+          mimeType: mime, sizeBytes: i === 0 ? png.size + 1 : png.size}));
       const history = {revision: 1, entries: [{id: 'task', order: 1, contextId: 'root',
         Origin: 'user_input', Messages: [{Role: 'human', Parts: [{Text: 'Review.'}, ...refs]}]}]};
       const source = kind === 'view' ? {runId: 'preview-run', history} :
@@ -45,6 +48,15 @@ export async function checkAttachmentPreview(page, expect) {
     await buttons.nth(3).click();
     await expect(host.locator('.ge-file-preview')).toHaveText('File is unavailable.');
     assert.deepEqual(await host.evaluate(node => node.reads), [expected[1], expected[3]]);
+    await buttons.nth(2).click();
+    await expect(host.locator('.ge-file-preview'))
+      .toHaveText('The file digest differs from the saved attachment.');
+    await buttons.nth(0).click();
+    await expect(host.locator('.ge-file-preview'))
+      .toHaveText('The file size differs from the saved attachment.');
+    await expect(image).toHaveCount(0);
+    assert.deepEqual(await host.evaluate(node => node.reads),
+      [expected[1], expected[3], expected[2], expected[0]]);
     await host.evaluate(node => node.dispose());
   }
 }

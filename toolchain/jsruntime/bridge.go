@@ -17,6 +17,10 @@ type ToolCallFn func([]*gent.ModelToolCallRequest) ([]*gent.ToolCallRecord, erro
 // Bridge owns the views and byte selections for one script. It has no cross-script references.
 // Returned byte views are read-only. They borrow the original content under Gent's ownership rule.
 type Bridge struct {
+	// ReadAttachment supplies a script-owned byte view for a stored tool reply. Configure
+	// it before execution when replies can contain files. Forwarding uses the saved part.
+	ReadAttachment func(*gent.AttachmentRef) ([]byte, error)
+
 	vm        *sobek.Runtime
 	call      ToolCallFn
 	mode      gent.PTCIntegerMode
@@ -152,6 +156,17 @@ func (b *Bridge) part(part gent.ContentPart) *sobek.Object {
 		set(result, "url", value.URL)
 	case *gent.ImageURLContent:
 		return b.part(*value)
+	case *gent.AttachmentRef:
+		if b.ReadAttachment == nil {
+			panic(b.vm.NewTypeError("A file reply requires a configured attachment reader."))
+		}
+		data, err := b.ReadAttachment(value)
+		if err != nil {
+			// A storage error must stop this program even inside a script try block.
+			b.vm.Interrupt(err)
+			return result
+		}
+		return b.part(gent.BinaryContent{MIMEType: value.MIMEType, Data: data})
 	case gent.BinaryContent:
 		set(result, "kind", "bytes")
 		set(result, "mimeType", value.MIMEType)

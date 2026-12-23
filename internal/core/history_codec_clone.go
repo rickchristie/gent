@@ -143,6 +143,10 @@ func (r *CodecRegistry) cloneStruct(
 			continue
 		}
 		if field.private {
+			if v.Type() == reflect.TypeFor[AttachmentRef]() {
+				result.Addr().Interface().(*AttachmentRef).legacyRun = v.Interface().(AttachmentRef).legacyRun
+				continue
+			}
 			return reflect.Value{}, false, nil
 		}
 		if field.callback {

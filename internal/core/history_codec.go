@@ -488,6 +488,12 @@ func (r *valueEncoder) encodeExpected(
 			r.status = valueEncodeIncompatible
 			return encodingValue{}, fmt.Errorf("gent: no codec for %s", v.Type())
 		}
+		if v.Type() == reflect.TypeFor[AttachmentRef]() {
+			if ref := v.Interface().(AttachmentRef); ref.legacyRun != "" {
+				v = reflect.ValueOf(ref.historical())
+				registration.shape = legacyAttachmentShape
+			}
+		}
 		fields := make(map[string]encodingValue, registration.shape.valueCount)
 		for i, field := range registration.shape.fields {
 			if field.runtime {
@@ -501,6 +507,10 @@ func (r *valueEncoder) encodeExpected(
 				continue
 			}
 			if field.private {
+				if v.Type() == reflect.TypeFor[AttachmentRef]() {
+					// Only the historical layout above stores the original namespace.
+					continue
+				}
 				return encodingValue{}, fmt.Errorf(
 					"gent: unexported field %s.%s",
 					v.Type(),

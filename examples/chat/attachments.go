@@ -22,7 +22,7 @@ func (store *memoryStore) Put(_ context.Context, ref *gent.AttachmentRef, src io
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	key := [2]string{ref.RunId, ref.Id}
+	key := ref.Id
 	if old, ok := store.files[key]; ok {
 		if !bytes.Equal(old, body) {
 			return fmt.Errorf("storage: conflicting bytes for attachment %q", ref.Id)
@@ -30,7 +30,7 @@ func (store *memoryStore) Put(_ context.Context, ref *gent.AttachmentRef, src io
 		return nil
 	}
 	if store.files == nil {
-		store.files = make(map[[2]string][]byte)
+		store.files = make(map[string][]byte)
 	}
 	store.files[key] = body
 	return nil
@@ -38,7 +38,7 @@ func (store *memoryStore) Put(_ context.Context, ref *gent.AttachmentRef, src io
 
 func (store *memoryStore) Open(_ context.Context, ref *gent.AttachmentRef) (io.ReadCloser, error) {
 	store.mu.Lock()
-	body, exists := store.files[[2]string{ref.RunId, ref.Id}]
+	body, exists := store.files[ref.Id]
 	store.mu.Unlock()
 	if !exists {
 		return nil, fs.ErrNotExist
@@ -49,7 +49,7 @@ func (store *memoryStore) Open(_ context.Context, ref *gent.AttachmentRef) (io.R
 func (app *application) handleAttachment(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	runId, id := query.Get("runId"), query.Get("id")
-	// A hosted application must first check the authenticated user's access to this run.
+	// A hosted application must first check the authenticated user's access to this run and file.
 	data, exists := app.store.read(runId)
 	if !exists {
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Conversation not found."})
@@ -66,7 +66,7 @@ func (app *application) handleAttachment(w http.ResponseWriter, r *http.Request)
 		http.NotFound(w, r)
 		return
 	}
-	ref := &gent.AttachmentRef{RunId: view.RunId, Id: id}
+	ref := &gent.AttachmentRef{Id: id}
 	src, err := app.store.Open(r.Context(), ref)
 	if errors.Is(err, fs.ErrNotExist) {
 		http.NotFound(w, r)

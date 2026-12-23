@@ -126,7 +126,7 @@ func TestStreamFilePreviewUsesOriginalSize(t *testing.T) {
 		input    input
 		expected expected
 	}
-	ref := &gent.AttachmentRef{RunId: "run", Id: "file", MIMEType: "image/png", SizeBytes: 4}
+	ref := &gent.AttachmentRef{Id: "file", MIMEType: "image/png", SizeBytes: 4}
 	item := &gent.AssistantContent{MessageId: "image", Type: gent.AssistantContentCommentary,
 		Content: []gent.ContentPart{ref}}
 	for _, test := range []testCase{{input{3}, expected{true}}, {input{4}, expected{false}}} {

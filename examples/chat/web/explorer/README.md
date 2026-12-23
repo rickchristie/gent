@@ -38,7 +38,7 @@ const explorer = createRunExplorer(document.querySelector('#saved-run'), {
   json: displayJSON, // The exact string from MarshalRunViewDisplay.
   encoded: encodedJSON, // Optional exact CodecRegistry bytes, as a JSON string.
 }, {
-  fetchAttachment: (ref, signal) => api.getRunAttachment(ref.runId, ref.id, signal),
+  fetchAttachment: (ref, signal) => api.getRunAttachment(runId, ref.id, signal),
 });
 
 // Replace the data at a later accepted savepoint. No worker is started.
@@ -62,9 +62,12 @@ bytes. Loading a new recovered file clears the previous encoded file to prevent 
 
 The optional `fetchAttachment(ref, signal)` callback returns a `Promise<Blob>`. Both inspectors
 show the saved MIME type and size with zero file reads. Selecting **Open file** reads only the
-selected file. The host checks access to `ref.runId` before it serves `ref.id`. Return a failed
-promise if the file is unavailable. Changing the selection or closing the explorer aborts the read
-and releases its object URL. Omit the callback for a metadata-only viewer.
+selected file. Bind the callback to the authorized run ID. The host checks access to the run and
+file and checks `view.HasAttachment(ref.id)` before serving it. Each upload has its own UUID.
+The explorer verifies `sizeBytes` and `sha256` before display. Use HTTPS or localhost so the
+browser can compute SHA-256. Reject the promise if the file is unavailable. Changing the selection
+or closing the explorer aborts the read and releases its object URL. Omit the callback for a
+metadata-only viewer.
 
 The optional third argument also accepts `onSelect({kind, path, value})`. `path` is a JSON Pointer
 into the diagnostic document. `value` is read-only data owned by this instance. Use the callback to

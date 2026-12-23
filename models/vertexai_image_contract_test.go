@@ -106,13 +106,14 @@ func TestVertexAIImageContractOverridesMetadata(t *testing.T) {
 				}
 				assert.Equal(t, test.expected, actual)
 				assert.Equal(t, []gent.BinaryContent{test.expected.image}, value)
+				id := result.Output[0].(*gent.AttachmentRef).Id
 				assert.Equal(
 					t,
 					&gent.ExecutionResult{
 						Status:            gent.ExecutionFinished,
 						TurnId:            execCtx.TurnId(),
 						TerminationReason: test.expected.reason,
-						Output: []gent.ContentPart{tt.FileRef(execCtx.RunId(), test.expected.image.MIMEType,
+						Output: []gent.ContentPart{tt.FileRef(t, id, test.expected.image.MIMEType,
 							test.expected.image.Data)},
 					},
 					result,

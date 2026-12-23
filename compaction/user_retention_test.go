@@ -57,7 +57,7 @@ func TestUserRetentionBoundarySelection(t *testing.T) {
 			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
 				clipped("a", gent.TextPart("new"))}, RetainedBytes: 4, EarlierContentOmitted: true}, ""}},
 		{"referenced media has the same boundary", input{[]*gent.UserMessageRetentionEntry{
-			message("a", gent.TextPart("older"), &gent.AttachmentRef{RunId: "run", Id: "file",
+			message("a", gent.TextPart("older"), &gent.AttachmentRef{Id: "file",
 				MIMEType: "image/png", SizeBytes: 4}, gent.TextPart("new"))}, 6, false},
 			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
 				clipped("a", gent.TextPart("new"))}, RetainedBytes: 4, EarlierContentOmitted: true}, ""}},

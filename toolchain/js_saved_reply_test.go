@@ -98,7 +98,8 @@ tool.forward(reply.parts.filter(p=>p.kind==="bytes")); console.log("computed val
 			require.NotNil(t, store.accepted)
 			assert.Equal(t, []gent.ContentPart{
 				gent.TextPart("Tool fetch (call " + execCtx.ContextId() + ":tool:2):"),
-				tt.FileRef(execCtx.RunId(), "application/pdf", []byte("%PDF-test")), gent.TextPart(`<output>
+				tt.FileRef(t, files.Writes()[0].Id, "application/pdf", []byte("%PDF-test")),
+				gent.TextPart(`<output>
 computed value
 </output>`),
 			}, store.accepted.Response().Parts())

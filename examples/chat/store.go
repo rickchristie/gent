@@ -26,7 +26,7 @@ type memoryStore struct {
 	codecs *gent.CodecRegistry
 	values map[string][]byte
 	runs   map[string]*savedRun
-	files  map[[2]string][]byte
+	files  map[string][]byte
 }
 
 type savedRun struct {

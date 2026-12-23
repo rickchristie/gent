@@ -121,9 +121,10 @@ func TestCustomCompactionRetainsImagesAndOriginalTask(t *testing.T) {
 						"draw", "Created image.")}}, image(3)}},
 			}
 			loop := &imageHistoryLoop{records: records}
+			files := tt.Files()
 			store := &executionRecorder{codecs: gent.NewCodecRegistry()}
 			runner := executor.NewRunner[string](loop, &gent.Config{Codecs: store.codecs, Recorder: store,
-				AttachmentStore:    tt.Files(),
+				AttachmentStore:    files,
 				CompactionTrigger:  tt.NewMockCompactionTrigger().WithShouldCompact(false, true),
 				CompactionStrategy: imageCompaction{latest: test.input.latest}})
 			ctx, err := runner.NewExecutionContext(context.Background(), "images")
@@ -134,12 +135,15 @@ func TestCustomCompactionRetainsImagesAndOriginalTask(t *testing.T) {
 			assert.Equal(t, "done", value)
 			assert.Equal(t, gent.TerminationSuccess, result.TerminationReason)
 			// Compare the original ordered records with the references visible to this policy.
-			task.Messages[0].Parts[1] = tt.FileRef(ctx.RunId(), "image/png", []byte{0, 1})
+			writes := files.Writes()
+			next := 1
+			task.Messages[0].Parts[1] = tt.FileRef(t, writes[0].Id, "image/png", []byte{0, 1})
 			for _, entry := range records {
 				for _, msg := range entry.Messages {
 					for i, part := range msg.Parts {
 						if file, ok := part.(gent.BinaryContent); ok {
-							msg.Parts[i] = tt.FileRef(ctx.RunId(), file.MIMEType, file.Data)
+							msg.Parts[i] = tt.FileRef(t, writes[next].Id, file.MIMEType, file.Data)
+							next++
 						}
 					}
 				}

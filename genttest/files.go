@@ -7,15 +7,13 @@ import (
 	"github.com/rickchristie/gent/internal/fixturefiles"
 )
 
-// MemoryAttachmentStore stores exact retries once per run and file ID. Reads returns the
-// ordered (run ID, file ID) pairs opened by the model, inspector or application.
+// MemoryAttachmentStore keeps immutable files by ID. Reads lists opened IDs in order.
+// Writes returns each successful upload descriptor, including exact retries.
 type MemoryAttachmentStore = fixturefiles.Store[gent.AttachmentRef]
 
 // NewAttachmentStore creates an empty in-memory store shared by workers and readers in one test.
 func NewAttachmentStore() *MemoryAttachmentStore {
-	return fixturefiles.New(func(ref *gent.AttachmentRef) [2]string {
-		return [2]string{ref.RunId, ref.Id}
-	})
+	return fixturefiles.New(func(ref *gent.AttachmentRef) string { return ref.Id })
 }
 
 //go:embed testdata/sample.pdf

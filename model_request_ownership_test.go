@@ -31,7 +31,7 @@ func TestManagedRequestsReadStoredFilesAfterHooks(t *testing.T) {
 		{"mutable request hook", input{&gent.Hooks{BeforeModelCall: func(_ context.Context,
 			event *gent.BeforeModelCallEvent) error {
 			ref := event.Request.Messages[0].Parts[0].(*gent.AttachmentRef)
-			assert.Equal(t, tt.FileRef(ref.RunId, "application/pdf", []byte{1, 2, 3}), ref)
+			assert.Equal(t, tt.FileRef(t, ref.Id, "application/pdf", []byte{1, 2, 3}), ref)
 			event.Request.Messages[0].Parts[0] = gent.PDFPart([]byte{9, 2, 3})
 			return nil
 		}}},

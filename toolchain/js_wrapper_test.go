@@ -41,22 +41,29 @@ func TestProgramAutomaticResultsAndForwarding(t *testing.T) {
 			wrapper := NewJsToolChainWrapper(New().RegisterTool(tool))
 			code := `const reply=tool.call({tool:"receipt",args:{}});`
 			if test.input.forward {
-				code += `tool.forward(reply.parts.filter(p=>p.kind==="bytes"));`
+				code += `reply.parts[1].data[0] = 0;
+tool.forward(reply.parts.filter(p=>p.kind==="bytes"));`
 			}
-			config := &gent.Config{AttachmentStore: tt.Files()}
+			files := tt.Files()
+			config := &gent.Config{AttachmentStore: files}
 			runToolScenario(t, wrapper, config, func(execCtx *gent.ExecutionContext) {
 				records, err := executeTestCode(wrapper, execCtx, code, testFormat())
 				if !assert.NoError(t, err) {
 					return
 				}
 				outer := records[0]
+				writes := files.Writes()
+				if !assert.Len(t, writes, 1) {
+					return
+				}
+				ref := tt.FileRef(t, writes[0].Id, "application/pdf", []byte("%PDF-saved"))
 				bytes, omissions := 0, 0
 				var data []any
 				for _, part := range outer.Response().Parts() {
 					switch value := part.(type) {
 					case *gent.AttachmentRef:
 						bytes++
-						assert.Equal(t, tt.FileRef(execCtx.RunId(), "application/pdf", []byte("%PDF-saved")), value)
+						assert.Equal(t, ref, value)
 					case gent.DataContent:
 						data = append(data, value.Value())
 					case gent.TextContent:
@@ -76,7 +83,6 @@ func TestProgramAutomaticResultsAndForwarding(t *testing.T) {
 					}
 					innerCount++
 					record := after.Output.(*gent.ToolCallRecord)
-					ref := tt.FileRef(execCtx.RunId(), "application/pdf", []byte("%PDF-saved"))
 					assert.Equal(t, ref, record.Response().Parts()[1])
 					assert.Equal(t, gent.TextPart("Check the receipt."), record.Response().Parts()[2])
 				}

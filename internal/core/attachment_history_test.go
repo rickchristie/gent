@@ -84,7 +84,7 @@ func TestHistoryUpdateCollectsFilesAcrossAllAppendedEntries(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, 0, bytes.Count(diagnostic, []byte(body)))
 
-			ref := expectedFile(execCtx.RunId(), file.MIMEType, file.Data)
+			ref := expectedFile(files.Writes()[0].Id, file.MIMEType, file.Data)
 			stored := &ProviderContinuation{Provider: native.Provider,
 				Items: []json.RawMessage{native.Items[0], nil}, FileItems: map[int]*NativeFileItem{
 					1: {Fragments: [][]byte{[]byte(prefix), []byte(suffix)}, Files: []*AttachmentRef{ref}},
@@ -105,7 +105,7 @@ func TestHistoryUpdateCollectsFilesAcrossAllAppendedEntries(t *testing.T) {
 			items, err := messages[0].Continuation.ReadItems(ctx, files)
 			require.NoError(t, err)
 			assert.Equal(t, native.Items, items)
-			assert.Equal(t, [][2]string{{ref.RunId, ref.Id}}, files.Reads())
+			assert.Equal(t, []string{ref.Id}, files.Reads())
 		})
 	}
 }

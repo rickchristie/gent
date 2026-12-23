@@ -45,10 +45,12 @@ func TestTaskPointersAndMediaRemainOwnedAcrossRequests(t *testing.T) {
 		}}}}
 	}
 	task := makeTask()
-	wantTask := func(runId string) *Task {
+	files := testFiles()
+	wantTask := func() *Task {
+		writes := files.Writes()
 		want := makeTask()
-		want.Messages[0].Parts[1] = expectedFile(runId, "application/pdf", []byte{0, 7, 255})
-		want.Messages[0].Parts[2] = expectedFile(runId, "image/png", []byte{1, 2, 3})
+		want.Messages[0].Parts[1] = expectedFile(writes[0].Id, "application/pdf", []byte{0, 7, 255})
+		want.Messages[0].Parts[2] = expectedFile(writes[1].Id, "image/png", []byte{1, 2, 3})
 		return want
 	}
 	native := &ProviderContinuation{Provider: "fixture",
@@ -64,7 +66,7 @@ func TestTaskPointersAndMediaRemainOwnedAcrossRequests(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		assert.Equal(t, wantTask(execCtx.RunId()), owned)
+		assert.Equal(t, wantTask(), owned)
 		entry, err := execCtx.NewHistoryEntry(&HistoryEntry{Messages: []*MessageContent{{
 			Role: ChatMessageTypeAI, Continuation: native}}})
 		if err != nil {
@@ -90,7 +92,7 @@ func TestTaskPointersAndMediaRemainOwnedAcrossRequests(t *testing.T) {
 		if _, err := stream.Response(); err != nil {
 			return nil, err
 		}
-		assert.Equal(t, wantTask(execCtx.RunId()), owned)
+		assert.Equal(t, wantTask(), owned)
 		assert.Equal(t, json.RawMessage(`{"signature":"original"}`), native.Items[0])
 		assert.Equal(t, "Request only.", ContentText(model.request.Messages[0].Parts))
 		assert.Equal(t, byte(88), model.request.Messages[1].Parts[1].(BinaryContent).Data[0])
@@ -101,7 +103,7 @@ func TestTaskPointersAndMediaRemainOwnedAcrossRequests(t *testing.T) {
 	}}
 	runner := NewRunner[string](loop, &Config{Runtime: modelRuntime(model),
 
-		Codecs: codecs, Recorder: recorder, AttachmentStore: testFiles(),
+		Codecs: codecs, Recorder: recorder, AttachmentStore: files,
 		Hooks: requestOwnershipHooks(func(request *ModelCallRequest) {
 			request.Messages[0].Parts[0] = TextPart("Request only.")
 			assert.IsType(t, &AttachmentRef{}, request.Messages[1].Parts[1])
@@ -121,7 +123,7 @@ func TestTaskPointersAndMediaRemainOwnedAcrossRequests(t *testing.T) {
 	defer restored.Context.Release()
 	actual, err := restored.Context.Task()
 	assert.NoError(t, err)
-	assert.Equal(t, wantTask(execCtx.RunId()), actual)
+	assert.Equal(t, wantTask(), actual)
 	assert.Equal(t, execCtx.History(), restored.Context.History())
 }
 
@@ -129,6 +131,7 @@ func TestBinaryStreamAndTerminalContentRestore(t *testing.T) {
 	parts := []ContentPart{TextPart("Generated files."),
 		&BinaryContent{MIMEType: "image/png", Data: []byte{0, 1, 255}},
 		BinaryContent{MIMEType: "application/pdf", Data: []byte{3, 4, 5}}, TextPart("Done.")}
+	files := testFiles()
 	want := CloneContentParts(parts)
 	codecs := NewCodecRegistry()
 	recorder := &runStateRecorder{codecs: codecs, capture: true}
@@ -143,7 +146,7 @@ func TestBinaryStreamAndTerminalContentRestore(t *testing.T) {
 			Value: "files", Content: want}, &ContentSource{MessageIds: []string{"preview"}})
 	}}
 	runner := NewRunner[string](loop, &Config{
-		Codecs: codecs, Recorder: recorder, AttachmentStore: testFiles(),
+		Codecs: codecs, Recorder: recorder, AttachmentStore: files,
 		Subscribers: []*SubscriberRegistration{{Subscriber: subscriber}}})
 	execCtx, err := runner.NewExecutionContext(context.Background(), "binary-output")
 	require.NoError(t, err)
@@ -151,9 +154,14 @@ func TestBinaryStreamAndTerminalContentRestore(t *testing.T) {
 	value, result, err := runner.NewTurn(execCtx, NewTask(TextPart("Generate files.")))
 	require.NoError(t, err)
 	assert.Equal(t, "files", value)
-	want = []ContentPart{TextPart("Generated files."),
-		expectedFile(execCtx.RunId(), "image/png", []byte{0, 1, 255}),
-		expectedFile(execCtx.RunId(), "application/pdf", []byte{3, 4, 5}), TextPart("Done.")}
+	writes := files.Writes()
+	require.Len(t, writes, 4)
+	expectedParts := func(start int) []ContentPart {
+		return []ContentPart{TextPart("Generated files."),
+			expectedFile(writes[start].Id, "image/png", []byte{0, 1, 255}),
+			expectedFile(writes[start+1].Id, "application/pdf", []byte{3, 4, 5}), TextPart("Done.")}
+	}
+	want = expectedParts(2)
 	assert.Equal(t, &ExecutionResult{Status: ExecutionFinished, TurnId: execCtx.TurnId(),
 		TerminationReason: TerminationSuccess, Output: want}, result)
 	saved := savedTestEvents(t, recorder)
@@ -177,7 +185,7 @@ func TestBinaryStreamAndTerminalContentRestore(t *testing.T) {
 		display := CloneContentParts(group.Content)
 		display[1].(*AttachmentRef).MIMEType = "display-only"
 	}
-	assert.Equal(t, want, savedPreview)
+	assert.Equal(t, expectedParts(0), savedPreview)
 	assert.Equal(t, want, savedAccepted)
 	assert.Equal(t, saved, subscriber.events)
 	restored, err := runner.Restore(context.Background(), recorder.states[len(recorder.states)-1])

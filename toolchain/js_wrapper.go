@@ -117,14 +117,18 @@ func (w *JsToolChainWrapper) executeCode(execCtx *gent.ExecutionContext, code st
 			}
 		}
 		records, err := w.executeProgramCalls(execCtx, calls, textFormat)
-		if err == nil {
-			records, err = core.ProgramToolResults(execCtx, records)
-		}
 		if err != nil {
 			callErr = err
 		}
 		return records, err
 	}, w.integerMode)
+	bridge.ReadAttachment = func(ref *gent.AttachmentRef) ([]byte, error) {
+		data, err := core.ReadToolFile(execCtx, ref)
+		if err != nil {
+			callErr = err
+		}
+		return data, err
+	}
 	result, err := rt.Execute(execCtx.Context(), code)
 	// The bridge interrupts on an operation failure. Preserve its original Go cause instead of
 	// the VM's formatted script error. Only model-authored script failures become feedback below.

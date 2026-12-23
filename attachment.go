@@ -1,10 +1,26 @@
 package gent
 
-import core "github.com/rickchristie/gent/internal/core"
+import (
+	"context"
+	"io"
 
-// AttachmentRef identifies one immutable file for display, execution, or an explicit read.
+	core "github.com/rickchristie/gent/internal/core"
+)
+
+// AttachmentRef identifies an immutable upload. Id is the storage key. SHA256 and SizeBytes
+// verify the contents. The application authorizes each use of the file, including reuse in
+// another conversation. Never trust a descriptor supplied directly by a client.
 type AttachmentRef = core.AttachmentRef
 
-// AttachmentStore saves run files before Gent accepts their references. Implement Put and Open
-// once and supply the store in Config. The same store serves restored workers and file previews.
+// AttachmentStore saves immutable files by ID. Supply it in Config and to PrepareTask or
+// StoreAttachment. The same store serves restored workers and authorized file previews.
 type AttachmentStore = core.AttachmentStore
+
+// StoreAttachment stores the entire file before a run exists and returns a new reference.
+// Gent reads from offset zero twice. Keep src stable and close it after the call. Retain the
+// returned reference to reuse the upload. A new call creates a new UUID even for equal bytes.
+func StoreAttachment(ctx context.Context, store AttachmentStore, src io.ReadSeeker,
+	mimeType string,
+) (*AttachmentRef, error) {
+	return core.StoreAttachment(ctx, store, src, mimeType)
+}

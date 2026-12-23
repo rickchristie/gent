@@ -38,7 +38,7 @@ Gent's reference explorer.
 | Task | Guide |
 | --- | --- |
 | Select a provider or local endpoint | [Models](docs/content/agent/models.md) |
-| Store files and send a PDF | [AttachmentStore](docs/content/start/attachment-store.md) |
+| Upload files and queue tasks | [AttachmentStore](docs/content/start/attachment-store.md) |
 | Return typed, validated output | [Outputs](docs/content/agent/outputs.md) |
 | Keep one run across user tasks | [Conversations](docs/content/run/conversations.md) |
 | Save, restore, and continue work | [Recovery](docs/content/storage/restore.md) |

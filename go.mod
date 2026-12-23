@@ -8,6 +8,7 @@ require (
 	github.com/daulet/tokenizers v1.26.0
 	github.com/gofrs/flock v0.13.0
 	github.com/golang/snappy v0.0.4
+	github.com/google/uuid v1.6.0
 	github.com/grafana/sobek v0.0.0-20260219184149-bdae4a158e94
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
 	github.com/stretchr/testify v1.11.1

@@ -198,8 +198,9 @@ func TestProvidersImageCorrectionAndOfflineRestore(t *testing.T) {
 				return
 			}
 			var delivery []gent.ContentPart
-			for _, file := range images {
-				delivery = append(delivery, tt.FileRef(execCtx.RunId(), file.MIMEType, file.Data))
+			for i, file := range images {
+				id := result.Output[i].(*gent.AttachmentRef).Id
+				delivery = append(delivery, tt.FileRef(t, id, file.MIMEType, file.Data))
 			}
 			assert.Equal(t, images, value)
 			assert.Equal(t, &gent.ExecutionResult{Status: gent.ExecutionFinished, TurnId: execCtx.TurnId(),

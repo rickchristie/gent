@@ -242,6 +242,14 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 	if err != nil {
 		return reflect.Value{}, err
 	}
+	if registration.typ == reflect.TypeFor[AttachmentRef]() {
+		if _, historical := fields["RunId"]; historical {
+			if _, mixed := fields["SHA256"]; mixed {
+				return reflect.Value{}, fmt.Errorf("gent: ambiguous attachment identity")
+			}
+			result = reflect.New(reflect.TypeFor[legacyAttachmentRef]()).Elem()
+		}
+	}
 	if r.clone != nil && registration.typ == reflect.TypeFor[SaveBatch]() {
 		if err := r.clone.restore(result.Addr().Interface().(*SaveBatch), fields); err != nil {
 			return reflect.Value{}, err
@@ -282,6 +290,13 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 		if err := decodeField(name, field); err != nil {
 			return reflect.Value{}, err
 		}
+	}
+	if result.Type() == reflect.TypeFor[legacyAttachmentRef]() {
+		ref := result.Interface().(legacyAttachmentRef).current()
+		if err := ref.validate(); err != nil {
+			return reflect.Value{}, err
+		}
+		return reflect.ValueOf(ref), nil
 	}
 	return result, nil
 }

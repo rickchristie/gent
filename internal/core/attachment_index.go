@@ -5,42 +5,47 @@ import (
 	"sync"
 )
 
+type fileCheck struct {
+	size   int
+	digest string
+}
+
 // An accepted reference proves that its file was available when Gent saved it. Keep that
 // fact on the worker so a text-only Hook never needs to open a file. A new reference with
-// an unknown ID or a different length must pass a store read before publication.
+// an unknown ID, digest or size must pass a store read before publication.
 type runFileIndex struct {
 	mu       sync.RWMutex
-	verified map[string]int
-	task     map[string]int
+	verified map[string]fileCheck
+	task     map[string]fileCheck
 }
 
 func (index *runFileIndex) has(ref *AttachmentRef) bool {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
-	size, ok := index.verified[ref.Id]
-	return ok && size == ref.SizeBytes
+	check, ok := index.verified[ref.Id]
+	return ok && check == (fileCheck{ref.SizeBytes, ref.SHA256})
 }
 
 func (index *runFileIndex) add(ref *AttachmentRef) {
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	addFileSize(&index.verified, ref)
+	rememberFile(&index.verified, ref)
 }
 
-func addFileSize(sizes *map[string]int, part ContentPart) {
+func rememberFile(files *map[string]fileCheck, part ContentPart) {
 	ref, ok := part.(*AttachmentRef)
 	if !ok || ref == nil {
 		return
 	}
-	if *sizes == nil {
-		*sizes = make(map[string]int)
+	if *files == nil {
+		*files = make(map[string]fileCheck)
 	}
-	(*sizes)[ref.Id] = ref.SizeBytes
+	(*files)[ref.Id] = fileCheck{ref.SizeBytes, ref.SHA256}
 }
 
 func (index *runFileIndex) setTask(task *Task) {
-	var files map[string]int
-	visit := func(part ContentPart) { addFileSize(&files, part) }
+	var files map[string]fileCheck
+	visit := func(part ContentPart) { rememberFile(&files, part) }
 	visitMessages(task.Instructions, visit)
 	visitMessages(task.Messages, visit)
 	index.mu.Lock()
@@ -58,6 +63,6 @@ func (index *runFileIndex) retain(data *runStateData, restored bool) {
 		return
 	}
 	files := maps.Clone(index.task)
-	data.visitRetainedParts(func(part ContentPart) { addFileSize(&files, part) })
+	data.visitRetainedParts(func(part ContentPart) { rememberFile(&files, part) })
 	index.verified = files
 }

@@ -59,7 +59,8 @@ Report
 
 		saved, err := execCtx.Task()
 		require.NoError(t, err)
-		want := tt.FileRef(execCtx.RunId(), "application/pdf", pdfBytes)
+		id := saved.Messages[0].Parts[1].(*gent.AttachmentRef).Id
+		want := tt.FileRef(t, id, "application/pdf", pdfBytes)
 		require.Equal(t, gent.NewTask(gent.TextPart("Summarize this report."), want), saved)
 		ref = saved.Messages[0].Parts[1].(*gent.AttachmentRef)
 	}) {
@@ -72,7 +73,7 @@ Report
 	var preview bytes.Buffer
 	require.NoError(t, copyAttachment(ctx, files, ref, &preview))
 	assert.Equal(t, pdfBytes, preview.Bytes())
-	reader, err := files.Open(ctx, &gent.AttachmentRef{RunId: "another-run", Id: ref.Id})
+	reader, err := files.Open(ctx, &gent.AttachmentRef{Id: "missing"})
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	assert.Nil(t, reader)
 }
@@ -135,8 +136,9 @@ func TestSQLiteAttachmentRetries(t *testing.T) {
 		{"empty file", input{[]byte{}}, expected{1}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			ref := &gent.AttachmentRef{RunId: test.name, Id: "file",
-				SizeBytes: len(test.input.body)}
+			ref, err := gent.StoreAttachment(ctx, files, bytes.NewReader(test.input.body),
+				"application/octet-stream")
+			require.NoError(t, err)
 			const writers = 4
 			writes := make(chan error, writers)
 			for range writers {
@@ -147,7 +149,7 @@ func TestSQLiteAttachmentRetries(t *testing.T) {
 			}
 			var rows int
 			require.NoError(t, db.QueryRowContext(ctx,
-				"SELECT count(*) FROM gent_files WHERE run_id = ?", ref.RunId).Scan(&rows))
+				"SELECT count(*) FROM gent_files WHERE file_id = ?", ref.Id).Scan(&rows))
 			assert.Equal(t, test.expected.rows, rows)
 			var preview bytes.Buffer
 			require.NoError(t, copyAttachment(ctx, files, ref, &preview))
@@ -160,7 +162,7 @@ func TestSQLiteAttachmentFailedWrite(t *testing.T) {
 	ctx := t.Context()
 	files, err := NewSQLiteFiles(ctx, openAttachmentDB(t, filepath.Join(t.TempDir(), "files.db")))
 	require.NoError(t, err)
-	ref := &gent.AttachmentRef{RunId: "report", Id: "file", SizeBytes: 3}
+	ref := &gent.AttachmentRef{Id: "file", SizeBytes: 3}
 	body := []byte("PDF")
 	require.NoError(t, files.Put(ctx, ref, bytes.NewReader(body)))
 
@@ -196,4 +198,39 @@ func TestSQLiteAttachmentFailedWrite(t *testing.T) {
 			assert.Equal(t, body, preview.Bytes())
 		})
 	}
+}
+
+// A queue and a worker use different connections. Neither needs the other's execution context.
+func TestSQLiteAttachmentQueue(t *testing.T) {
+	ctx, filename := t.Context(), filepath.Join(t.TempDir(), "queued.db")
+	db := openAttachmentDB(t, filename)
+	files, err := NewSQLiteFiles(ctx, db)
+	require.NoError(t, err)
+	body := genttest.SamplePDF()
+	task, err := UploadReport(ctx, files, bytes.NewReader(body))
+	require.NoError(t, err)
+	task.Messages[0].Parts = append(task.Messages[0].Parts, gent.PDFPart(body))
+	document, err := QueueDocument(ctx, gent.NewCodecRegistry(), files, task)
+	require.NoError(t, err)
+	worker, err := NewSQLiteFiles(ctx, openAttachmentDB(t, filename))
+	require.NoError(t, err)
+	var saved gent.Task
+	require.NoError(t, gent.NewCodecRegistry().Unmarshal(document, &saved))
+	first := saved.Messages[0].Parts[1].(*gent.AttachmentRef)
+	second := saved.Messages[0].Parts[2].(*gent.AttachmentRef)
+	assert.Equal(t, task.Messages[0].Parts[1], first)
+	assert.NotEqual(t, first.Id, second.Id)
+	assert.Equal(t, first.SHA256, second.SHA256)
+	model := &scriptModel{Answer: "Report received."}
+	answer, result, err := mediaRunner(model, worker).Run(ctx, "report", &saved)
+	require.NoError(t, err)
+	assert.Equal(t, "Report received.", answer)
+	assert.Equal(t, gent.ExecutionFinished, result.Status)
+	require.Len(t, model.Requests, 1)
+	want := gent.NewTask(gent.TextPart("Summarize this report."),
+		gent.PDFPart(body), gent.PDFPart(body))
+	assert.Equal(t, want.Messages, model.Requests[0].Messages)
+	var count int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM gent_files").Scan(&count))
+	assert.Equal(t, 2, count)
 }

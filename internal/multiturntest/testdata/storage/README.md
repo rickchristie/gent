@@ -22,6 +22,11 @@ receipt, task bytes, Continue, and NewTurn with the same saved files on both Go 
 separate fixture members hold the original files. Tests replay the archive with an empty file
 store and then supply only the output image for its typed answer and native response.
 
+`v4-global-task.json` holds the first UUID-based attachment representation. It was prepared with
+`CodecRegistry.PrepareTask`, the prompt "Read the PDF." and the bytes `%PDF-fixture`. Verify the
+UUID, digest and original bytes at dispatch. Load it alongside the older PDF from `v4-files.zip`
+to check both layouts in a single document.
+
 `v4-managed.zip` contains the 11 batches of a Gent v0.11.0 ReAct run. The local tool wrote once
 before interruption. Recovery inspected that write, compaction saved the summary, and Continue
 finished the turn after a pause. The three captured states are from the tool-ready, paused, and

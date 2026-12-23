@@ -1,22 +1,39 @@
 package gent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
 )
 
 func (execCtx *ExecutionContext) prepareTask(task *Task) (*Task, error) {
+	return execCtx.Codecs().prepareTask(task, execCtx.attachments(false))
+}
+
+// PrepareTask validates and freezes an independently owned task before queuing it. Store
+// each inline file once. Existing references require no file I/O here. The Runner checks
+// new references at admission. Retain the prepared task to reuse its IDs on a retry.
+func (c *CodecRegistry) PrepareTask(ctx context.Context, task *Task, store AttachmentStore) (
+	*Task, error,
+) {
+	return c.prepareTask(task, &attachmentPass{ctx: ctx, store: store})
+}
+
+func (c *CodecRegistry) prepareTask(task *Task, files *attachmentPass) (*Task, error) {
+	if err := files.ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := ValidateTask(task); err != nil {
 		return nil, err
 	}
 	// Input freezing is required: callers can keep their task after NewTurn returns. The saved
 	// instructions and history must not change when those caller-owned values change later.
-	saved, err := execCtx.attachments(false).task(task)
+	saved, err := files.task(task)
 	if err != nil {
 		return nil, err
 	}
-	return cloneOwned(execCtx.Codecs(), saved)
+	return cloneOwned(c, saved)
 }
 
 // ValidateTask keeps the same structural checks for queued input, turn admission and restore.
@@ -48,7 +65,10 @@ func ValidateTask(task *Task) error {
 	if !userInput {
 		return errors.New("Task.Messages must contain at least one user message")
 	}
-	return validateTaskConversation(task.Messages)
+	if err := validateTaskConversation(task.Messages); err != nil {
+		return err
+	}
+	return validateTaskFiles(task)
 }
 
 func (execCtx *ExecutionContext) admitTurn(task *Task, prefix turnPrefix) error {

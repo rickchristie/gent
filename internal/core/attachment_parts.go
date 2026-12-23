@@ -38,7 +38,7 @@ func (p *attachmentPass) part(part ContentPart) (ContentPart, bool, error) {
 	switch v := part.(type) {
 	case BinaryContent:
 		if !p.expand {
-			if len(p.retainedInline) != 0 && p.retainedInline[fileID(v.Data)] {
+			if len(p.retainedInline) != 0 && p.retainedInline[fileDigest(v.Data)] {
 				return v, false, nil
 			}
 			ref, err := p.put(v)
@@ -46,7 +46,7 @@ func (p *attachmentPass) part(part ContentPart) (ContentPart, bool, error) {
 		}
 	case *BinaryContent:
 		if !p.expand {
-			if len(p.retainedInline) != 0 && p.retainedInline[fileID(v.Data)] {
+			if len(p.retainedInline) != 0 && p.retainedInline[fileDigest(v.Data)] {
 				return v, false, nil
 			}
 			ref, err := p.put(*v)
@@ -54,15 +54,14 @@ func (p *attachmentPass) part(part ContentPart) (ContentPart, bool, error) {
 		}
 	case *AttachmentRef:
 		if !p.expand {
-			if err := v.validate(p.runId); err != nil {
+			if err := p.check(v); err != nil {
 				return nil, false, err
 			}
 			// Hooks, custom loops, and tools can introduce a reference directly. Verify it
 			// before publication unless its bytes were secured earlier in this run.
-			if !p.verified.has(v) {
-				if _, err := p.open(v); err != nil {
-					return nil, false, err
-				}
+			if p.verified != nil && !p.verified.has(v) {
+				_, err := p.open(v)
+				return v, false, err
 			}
 			p.remember(v)
 			return v, false, nil
@@ -82,8 +81,9 @@ func (p *attachmentPass) part(part ContentPart) (ContentPart, bool, error) {
 		}
 		return v, false, err
 	case *AssistantContent:
-		content, changed, err := p.parts(v.Content)
-		if changed {
+		parts, matched := deliveryParts(p.previews[v.MessageId], v.Content)
+		content, changed, err := p.parts(parts)
+		if changed || matched {
 			copy := *v
 			copy.Content = content
 			return &copy, true, err
@@ -115,7 +115,7 @@ func (p *attachmentPass) messageParts(msg *ModelMessage) (*ModelMessage, bool, e
 }
 
 func (p *attachmentPass) messageNative(msg *ModelMessage) (*ModelMessage, bool, error) {
-	native, replaced, err := p.native(msg.Continuation)
+	native, replaced, err := p.native(msg.Continuation, msg.Parts, nil)
 	if err != nil || !replaced {
 		return msg, false, err
 	}
@@ -204,7 +204,7 @@ func (p *attachmentPass) response(response *ModelCallResponse) (*ModelCallRespon
 		if choice == nil || choice.Continuation == nil {
 			return choice, false, nil
 		}
-		native, changed, err := p.native(choice.Continuation)
+		native, changed, err := p.native(choice.Continuation, choice.Parts, choice.Completion.Refusal)
 		if err != nil || !changed {
 			return choice, false, err
 		}
@@ -269,7 +269,7 @@ func (p *attachmentPass) historyNative(m *MessageContent) (*MessageContent, bool
 	if m == nil {
 		return m, false, nil
 	}
-	native, changed, err := p.native(m.Continuation)
+	native, changed, err := p.native(m.Continuation, m.Parts, nil)
 	if err != nil || !changed {
 		return m, false, err
 	}

@@ -20,6 +20,8 @@ import (
 // exact number. A count too small, or a limit that stops the run before the requested number,
 // is a fixture setup error.
 type Scenario struct {
+	// Files optionally shares uploads with other runs. Record creates a store when omitted.
+	Files      *MemoryAttachmentStore
 	Task       *gent.Task
 	Steps      Script
 	BatchCount int
@@ -77,7 +79,10 @@ func Record(t testing.TB, s Scenario) *RecordedRun {
 	a := &archive{codecs: s.Codecs, singleTask: true}
 	submitted, err := s.Codecs.Marshal(s.Task)
 	check(t, err)
-	files := NewAttachmentStore()
+	files := s.Files
+	if files == nil {
+		files = NewAttachmentStore()
+	}
 	steps := freeze(s.Steps)
 	if len(steps) == 0 {
 		steps = Script{Answer{Text: "OK"}}

@@ -2,12 +2,12 @@ package gent
 
 import "iter"
 
-// HasAttachment reports whether the accepted archive contains an AttachmentRef with this
-// view's RunId and the given file ID. It includes history removed from the active context
-// by compaction. It ignores text, application metadata and opaque codec data.
+// HasAttachment reports whether the accepted archive contains an AttachmentRef with the given
+// file ID. It includes history removed from the active context by compaction. It ignores
+// text, application metadata and opaque codec data.
 //
 // This read-only check opens no files. The application must authorize access to the run
-// and handle missing files when it opens the object identified by (view.RunId, id).
+// and the file. Possession of an ID alone grants no access.
 func (view *RunView) HasAttachment(id string) bool {
 	if id == "" {
 		return false
@@ -31,7 +31,7 @@ func RunAttachments(view *RunView) iter.Seq[*AttachmentRef] {
 		visit := func(part ContentPart) {
 			// One message can contain more parts after the caller stops iteration.
 			ref, ok := part.(*AttachmentRef)
-			if more && ok && ref.RunId == view.RunId && ref.Id != "" {
+			if more && ok && ref.Id != "" && (ref.legacyRun == "" || ref.legacyRun == view.RunId) {
 				more = yield(ref)
 			}
 		}

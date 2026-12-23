@@ -264,7 +264,7 @@ func TestBridgeByteForwarding(t *testing.T) {
 }
 
 func TestInterruptedProgramOmitsReferencedFiles(t *testing.T) {
-	ref := &gent.AttachmentRef{RunId: "run", Id: "file", MIMEType: "application/pdf", SizeBytes: 42}
+	ref := &gent.AttachmentRef{Id: "file", MIMEType: "application/pdf", SizeBytes: 42}
 	parts := []gent.ContentPart{gent.TextPart("Saved."), gent.CachedContent{ContentPart: ref}}
 	record := bridgeRecord(t, gent.ToolResponseExecution, &gent.ToolExecutionResponse{
 		Status: gent.ToolExecuted}, nil, parts)

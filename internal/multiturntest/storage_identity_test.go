@@ -84,6 +84,38 @@ func TestCloneKeepsLiveAndDetachedFormsOfOneBatch(t *testing.T) {
 	}
 }
 
+// Load a queued upload without an execution context. The original task is a stable input
+// for both the dispatcher and the mixed v4 layout check below.
+func fixedUpload(t *testing.T) *gent.Task {
+	t.Helper()
+	data, err := os.ReadFile("testdata/storage/v4-global-task.json")
+	require.NoError(t, err)
+	require.Equal(t, "2d28f02c26dded623c1b081c202d7b7e605e049c998d5937849ebb45876ae6d0",
+		fmt.Sprintf("%x", sha256.Sum256(data)))
+	var task *gent.Task
+	require.NoError(t, gent.NewCodecRegistry().Unmarshal(data, &task))
+	return task
+}
+
+func TestFixedGlobalAttachment(t *testing.T) {
+	task := fixedUpload(t)
+	body := []byte("%PDF-fixture")
+	ref := tt.FileRef(t, "e48d3ffc-d0bd-46e6-90f1-3349c5b4cc92", "application/pdf", body)
+	require.Equal(t, gent.NewTask(gent.TextPart("Read the PDF."), ref), task)
+	ctx, files := t.Context(), tt.Files()
+	require.NoError(t, files.Put(ctx, ref, bytes.NewReader(body)))
+	model := tt.NewMockModel().AddResponse("Read.", 1, 1)
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{Runtime: tt.Runtime(model), AttachmentStore: files})
+	value, result, err := runner.Run(ctx, "queued upload", task)
+	require.NoError(t, err)
+	assert.Equal(t, "Read.", value)
+	assert.Equal(t, gent.ExecutionFinished, result.Status)
+	original := gent.NewTask(gent.TextPart("Read the PDF."), gent.PDFPart(body))
+	assert.Equal(t, [][]*gent.ModelMessage{original.Messages}, model.CapturedMessages)
+	assert.Equal(t, []gent.AttachmentRef{*ref}, files.Writes())
+}
+
 // The fixed v4 archive contains references to two distinct files. Restoring a typed image
 // result or reading its native evidence must fetch only the referenced image.
 func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
@@ -96,8 +128,12 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 	require.NoError(t, err)
 	run := string(fixtureFile(t, fixture, "run"))
 	image := fixtureFile(t, fixture, "output.png")
-	imageRef := tt.FileRef(run, "image/png", image)
-	pdf := tt.FileRef(run, "application/pdf", fixtureFile(t, fixture, "input.pdf"))
+	legacy := func(mime string, data []byte) *gent.AttachmentRef {
+		digest := fmt.Sprintf("%x", sha256.Sum256(data))
+		return &gent.AttachmentRef{Id: digest, SHA256: digest, MIMEType: mime, SizeBytes: len(data)}
+	}
+	imageRef := legacy("image/png", image)
+	pdf := legacy("application/pdf", fixtureFile(t, fixture, "input.pdf"))
 	task := gent.NewTask(gent.TextPart("Read the PDF."), pdf)
 	type input struct {
 		path string
@@ -128,7 +164,30 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 			defer loaded.Context.Release()
 			saved, err := loaded.Context.Task()
 			require.NoError(t, err)
-			assert.Equal(t, task, saved)
+			// Compare the public metadata. The private namespace remains in the original
+			// receipts checked above.
+			assertSameJSON := func(want, got any) {
+				expected, err := json.Marshal(want)
+				require.NoError(t, err)
+				actual, err := json.Marshal(got)
+				require.NoError(t, err)
+				assert.JSONEq(t, string(expected), string(actual))
+			}
+			assertSameJSON(task, saved)
+			assert.True(t, view.HasAttachment(pdf.Id))
+			// A subsequent turn can add a UUID to a run with a digest-keyed PDF.
+			// The same table must preserve both sets of declarations in either order.
+			queued := fixedUpload(t)
+			for _, pair := range [][]*gent.Task{{saved, queued}, {queued, saved}} {
+				data, err := codecs.Marshal(pair)
+				require.NoError(t, err)
+				var got []*gent.Task
+				require.NoError(t, codecs.Unmarshal(data, &got))
+				assert.Equal(t, pair, got)
+				clone, err := codecs.Clone(pair)
+				require.NoError(t, err)
+				assert.Equal(t, pair, clone)
+			}
 			var native []*gent.ProviderContinuation
 			for _, event := range view.Activity {
 				if call, ok := event.Payload.(*gent.AfterModelCallEvent); ok {
@@ -142,12 +201,11 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 			value, result, err := runner.GetLastTurnResult(loaded.Context)
 			require.NoError(t, err)
 			assert.Equal(t, []gent.BinaryContent{{MIMEType: "image/png", Data: image}}, value)
-			assert.Equal(t, []gent.ContentPart{imageRef}, result.Output)
+			assertSameJSON([]gent.ContentPart{imageRef}, result.Output)
 			got, err := native[0].ReadItems(ctx, files)
 			require.NoError(t, err)
 			assert.Equal(t, []json.RawMessage{fixtureFile(t, fixture, "native.json")}, got)
-			key := [2]string{run, imageRef.Id}
-			assert.Equal(t, [][2]string{key, key}, files.Reads())
+			assert.Equal(t, []string{imageRef.Id, imageRef.Id}, files.Reads())
 		})
 	}
 }

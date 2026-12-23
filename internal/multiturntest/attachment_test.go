@@ -46,7 +46,7 @@ func TestRunViewHasAttachmentAfterCompaction(t *testing.T) {
 		gent.PhaseIterationReady, gent.PhaseTerminal}, recorder.phases)
 
 	view := gent.NewRunView(execCtx.RunId())
-	ref := tt.FileRef(view.RunId, "application/pdf", body)
+	ref := tt.FileRef(t, files.Writes()[0].Id, "application/pdf", body)
 	assert.False(t, view.HasAttachment(ref.Id))
 	for _, data := range recorder.batches {
 		applied, err := view.ApplyStoredBatch(data, nil, codecs)
@@ -114,7 +114,7 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 		value, result, err := runner.NewTurn(handle, gent.NewTask(gent.TextPart("Draw an image.")))
 		require.NoError(t, err)
 		assert.Equal(t, []gent.BinaryContent{file}, value)
-		ref := tt.FileRef(handle.RunId(), file.MIMEType, file.Data)
+		ref := tt.FileRef(t, files.Writes()[i].Id, file.MIMEType, file.Data)
 		assert.Equal(t, []gent.ContentPart{ref}, result.Output)
 		reads := files.Reads()
 		for _, batch := range recorder.batches[first:] {
@@ -152,7 +152,7 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []gent.BinaryContent{file}, got)
 		assert.Equal(t, result, accepted)
-		assert.Equal(t, append(reads, [2]string{ref.RunId, ref.Id}), files.Reads())
+		assert.Equal(t, append(reads, ref.Id), files.Reads())
 	}
 	archive, err := codecs.Marshal(view)
 	require.NoError(t, err)
@@ -172,21 +172,20 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 		assert.Equal(t, 0, bytes.Count(archive, encoded), "file in saved RunView")
 		assert.Equal(t, 0, bytes.Count(diagnostic, encoded), "file in diagnostic JSON")
 		before := files.Reads()
-		ref := tt.FileRef(handle.RunId(), "image/png", body)
+		ref := tt.FileRef(t, files.Writes()[i].Id, "image/png", body)
 		if i == 2 {
-			ref = tt.FileRef(handle.RunId(), "application/json", raw[i])
+			ref = tt.FileRef(t, files.Writes()[3].Id, "application/json", raw[i])
 		}
 		assert.True(t, restored.HasAttachment(ref.Id))
 		assert.Equal(t, before, files.Reads())
 		items, err := responses[i].ReadItems(ctx, files)
 		require.NoError(t, err)
 		assert.Equal(t, []json.RawMessage{raw[i]}, items)
-		assert.Equal(t, append(before, [2]string{ref.RunId, ref.Id}), files.Reads())
+		assert.Equal(t, append(before, ref.Id), files.Reads())
 		_, err = responses[i].ReadItems(ctx, tt.Files())
-		key := [2]string{ref.RunId, ref.Id}
 		assert.EqualError(t, err, fmt.Sprintf(
-			"gent: read test native item 0: gent: open attachment %q in run %q: missing file %q",
-			ref.Id, ref.RunId, key))
+			"gent: read test native item 0: gent: open attachment %q: missing file %q",
+			ref.Id, ref.Id))
 	}
 }
 
@@ -217,7 +216,11 @@ func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
 		Parts: []gent.ContentPart{gent.TextPart("Earlier.")}, Continuation: native}}, task.Messages...)
 	_, result, err := runner.NewTurn(handle, task)
 	require.NoError(t, err)
-	ref := tt.FileRef(handle.RunId(), file.MIMEType, file.Data)
+	writes := files.Writes()
+	require.Len(t, writes, 2)
+	upload := tt.FileRef(t, writes[0].Id, file.MIMEType, file.Data)
+	ref := tt.FileRef(t, writes[1].Id, file.MIMEType, file.Data)
+	assert.NotEqual(t, upload.Id, ref.Id)
 	want := &gent.ModelRefusal{Code: "unsupported", Content: []gent.ContentPart{ref}}
 	assert.Equal(t, want, result.Refusal)
 	assert.Equal(t, gent.TerminationRefused, result.TerminationReason)
@@ -230,9 +233,18 @@ func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, bytes.Count(archive, []byte(encoded)))
 	source := view.History.Entries[0].Messages[0].Continuation
+	assert.Equal(t, []*gent.AttachmentRef{upload}, source.FileItems[0].Files)
+	var response *gent.ProviderContinuation
+	for _, event := range view.Activity {
+		if call, ok := event.Payload.(*gent.AfterModelCallEvent); ok {
+			response = call.Response.Choices[0].Continuation
+		}
+	}
+	require.NotNil(t, response)
+	assert.Equal(t, []*gent.AttachmentRef{ref}, response.FileItems[0].Files)
 	reads := files.Reads()
 	got, err := source.ReadItems(ctx, files)
 	require.NoError(t, err)
 	assert.Equal(t, []json.RawMessage{raw}, got)
-	assert.Equal(t, append(reads, [2]string{ref.RunId, ref.Id}), files.Reads())
+	assert.Equal(t, append(reads, upload.Id), files.Reads())
 }
