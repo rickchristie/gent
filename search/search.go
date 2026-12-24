@@ -25,7 +25,9 @@
 //	    map[string]int{"bm25": 20, "semantic": 20},
 //	)
 //
-//	fusedIdx.Add(ctx, "doc-1", myDoc)
+//	if err := fusedIdx.Add(ctx, map[string]MyDoc{"doc-1": myDoc}); err != nil {
+//	    return err
+//	}
 //	results, err := fusedIdx.Search(ctx, "my query", 5)
 package search
 
@@ -107,16 +109,16 @@ type SearchIndex[Doc any] interface {
 	// Search returns the top-K most relevant documents for the query.
 	Search(ctx context.Context, query string, topK int) ([]SearchResult, error)
 
-	// Add indexes a single document. If a document with the same ID already exists,
-	// it is replaced.
-	Add(ctx context.Context, id string, doc Doc) error
+	// Add inserts or replaces the supplied IDs together. Omitted documents stay indexed.
+	// A nil or empty map makes no changes. Treat the map and documents as read-only.
+	Add(ctx context.Context, docs map[string]Doc) error
 
-	// Remove deletes a document by ID.
-	Remove(id string) error
+	// Remove deletes the supplied IDs together. Missing and repeated IDs have no extra
+	// effect. No IDs means no change. Treat the caller's slice as read-only.
+	Remove(ids ...string) error
 
-	// Swap atomically replaces the entire index contents. All existing documents are
-	// removed and replaced with the provided set. This is the preferred method for bulk
-	// updates (e.g., when the tool registry changes) because it avoids inconsistent
-	// intermediate states.
+	// Swap replaces the entire catalog in one publication, including removal of
+	// omitted IDs. Use it to install a new tool registry without exposing intermediate
+	// states. See [SyncIndex] to reconcile a catalog while reusing unchanged documents.
 	Swap(ctx context.Context, docs map[string]Doc) error
 }

@@ -156,8 +156,8 @@ func (m *mockPolicyIndex) Search(
 	return m.results, nil
 }
 
-func (m *mockPolicyIndex) Add(_ context.Context, _ string, _ *Policy) error { return nil }
-func (m *mockPolicyIndex) Remove(_ string) error                            { return nil }
+func (m *mockPolicyIndex) Add(_ context.Context, _ map[string]*Policy) error { return nil }
+func (m *mockPolicyIndex) Remove(_ ...string) error                          { return nil }
 func (m *mockPolicyIndex) Swap(_ context.Context, _ map[string]*Policy) error {
 	return nil
 }

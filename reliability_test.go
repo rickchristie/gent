@@ -265,7 +265,8 @@ type reviewIndex struct {
 	release chan struct{}
 }
 
-func (i *reviewIndex) Add(_ context.Context, _ string, value string) error {
+func (i *reviewIndex) Add(_ context.Context, docs map[string]string) error {
+	value := docs["doc"]
 	i.mu.Lock()
 	i.value = value
 	i.mu.Unlock()
@@ -282,7 +283,7 @@ func (i *reviewIndex) Search(context.Context, string, int) ([]search.SearchResul
 	return []search.SearchResult{{Id: "doc", Snippet: i.value}}, nil
 }
 
-func (i *reviewIndex) Remove(string) error {
+func (i *reviewIndex) Remove(...string) error {
 	i.mu.Lock()
 	i.value = ""
 	i.mu.Unlock()
@@ -290,7 +291,7 @@ func (i *reviewIndex) Remove(string) error {
 }
 
 func (i *reviewIndex) Swap(ctx context.Context, docs map[string]string) error {
-	return i.Add(ctx, "doc", docs["doc"])
+	return i.Add(ctx, docs)
 }
 
 func TestReliabilityFusedIndexConcurrentReplacement(t *testing.T) {
@@ -303,10 +304,10 @@ func TestReliabilityFusedIndexConcurrentReplacement(t *testing.T) {
 		expected expected
 	}
 	addOld := func(index *search.FusedIndex[string]) error {
-		return index.Add(context.Background(), "doc", "old")
+		return index.Add(context.Background(), map[string]string{"doc": "old"})
 	}
 	addNew := func(index *search.FusedIndex[string]) error {
-		return index.Add(context.Background(), "doc", "new")
+		return index.Add(context.Background(), map[string]string{"doc": "new"})
 	}
 	remove := func(index *search.FusedIndex[string]) error { return index.Remove("doc") }
 	swap := func(value string) operation {

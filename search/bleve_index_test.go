@@ -53,9 +53,11 @@ func TestBleveIndex_SearchReturnsMatches(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "billing", "billing payment invoice ledger"))
-	require.NoError(t, idx.Add(ctx, "notify", "send notification email sms"))
-	require.NoError(t, idx.Add(ctx, "checkout", "process checkout refund"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"billing":  "billing payment invoice ledger",
+		"notify":   "send notification email sms",
+		"checkout": "process checkout refund",
+	}))
 
 	results, err := idx.Search(ctx, "payment invoice", 5)
 	require.NoError(t, err)
@@ -72,7 +74,7 @@ func TestBleveIndex_SnippetFallsBackToID(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "my-doc", "some content"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"my-doc": "some content"}))
 
 	results, err := idx.Search(ctx, "content", 1)
 	require.NoError(t, err)
@@ -87,8 +89,8 @@ func TestBleveIndex_AddReplacesExisting(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "doc", "old content alpha"))
-	require.NoError(t, idx.Add(ctx, "doc", "new content beta"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc": "old content alpha"}))
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc": "new content beta"}))
 
 	// Searching for "alpha" should not find the old version.
 	results, err := idx.Search(ctx, "alpha", 5)
@@ -108,7 +110,7 @@ func TestBleveIndex_Remove(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "doc", "searchable content"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc": "searchable content"}))
 	require.NoError(t, idx.Remove("doc"))
 
 	results, err := idx.Search(ctx, "searchable", 5)
@@ -122,7 +124,7 @@ func TestBleveIndex_Swap(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "old", "old content alpha"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"old": "old content alpha"}))
 
 	err = idx.Swap(ctx, map[string]string{"new": "new content beta"})
 	require.NoError(t, err)
@@ -242,20 +244,16 @@ func TestBleveIndex_KneeTruncation(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	// Strong match: both "deploy" and "application" appear.
-	require.NoError(t, idx.Add(ctx, "deployment-guide",
-		"deploy application to production server using deployment pipeline"))
-	// Weak matches: only share the common term "application".
-	require.NoError(t, idx.Add(ctx, "monitoring",
-		"monitor application performance metrics alerting dashboard"))
-	require.NoError(t, idx.Add(ctx, "security",
-		"secure application authentication authorization access control"))
-	require.NoError(t, idx.Add(ctx, "testing",
-		"test application unit integration end to end coverage"))
-	require.NoError(t, idx.Add(ctx, "logging",
-		"application logging structured log aggregation search"))
-	require.NoError(t, idx.Add(ctx, "config",
-		"application configuration environment variables settings"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		// Strong match: both "deploy" and "application" appear.
+		"deployment-guide": "deploy application to production server using deployment pipeline",
+		// Weak matches: only share the common term "application".
+		"monitoring": "monitor application performance metrics alerting dashboard",
+		"security":   "secure application authentication authorization access control",
+		"testing":    "test application unit integration end to end coverage",
+		"logging":    "application logging structured log aggregation search",
+		"config":     "application configuration environment variables settings",
+	}))
 
 	results, err := idx.Search(ctx, "deploy application", 10)
 	require.NoError(t, err)
@@ -276,18 +274,14 @@ func TestBleveIndex_KneeTruncationDisabled(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "deployment-guide",
-		"deploy application to production server using deployment pipeline"))
-	require.NoError(t, idx.Add(ctx, "monitoring",
-		"monitor application performance metrics alerting dashboard"))
-	require.NoError(t, idx.Add(ctx, "security",
-		"secure application authentication authorization access control"))
-	require.NoError(t, idx.Add(ctx, "testing",
-		"test application unit integration end to end coverage"))
-	require.NoError(t, idx.Add(ctx, "logging",
-		"application logging structured log aggregation search"))
-	require.NoError(t, idx.Add(ctx, "config",
-		"application configuration environment variables settings"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"deployment-guide": "deploy application to production server using deployment pipeline",
+		"monitoring":       "monitor application performance metrics alerting dashboard",
+		"security":         "secure application authentication authorization access control",
+		"testing":          "test application unit integration end to end coverage",
+		"logging":          "application logging structured log aggregation search",
+		"config":           "application configuration environment variables settings",
+	}))
 
 	results, err := idx.Search(ctx, "deploy application", 10)
 	require.NoError(t, err)
@@ -305,9 +299,11 @@ func TestBleveIndex_KneeTruncationKeepsAllWhenNoKnee(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "a", "search engine optimization guide"))
-	require.NoError(t, idx.Add(ctx, "b", "search engine architecture design"))
-	require.NoError(t, idx.Add(ctx, "c", "search engine ranking algorithm"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"a": "search engine optimization guide",
+		"b": "search engine architecture design",
+		"c": "search engine ranking algorithm",
+	}))
 
 	results, err := idx.Search(ctx, "search engine", 10)
 	require.NoError(t, err)
@@ -322,9 +318,11 @@ func TestBleveIndex_TopKLimitsResults(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "a", "search keyword match"))
-	require.NoError(t, idx.Add(ctx, "b", "search keyword find"))
-	require.NoError(t, idx.Add(ctx, "c", "search keyword lookup"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"a": "search keyword match",
+		"b": "search keyword find",
+		"c": "search keyword lookup",
+	}))
 
 	results, err := idx.Search(ctx, "search keyword", 2)
 	require.NoError(t, err)

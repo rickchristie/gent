@@ -20,8 +20,8 @@ func keywordSearch(ctx context.Context) (results []search.SearchResult, err erro
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, index.Close()) }()
-	if err := index.Add(ctx, "refund", &policy.Policy{
-		Id: "refund", FullContent: "Refunds are available within 30 days.",
+	if err := index.Add(ctx, map[string]*policy.Policy{
+		"refund": {Id: "refund", FullContent: "Refunds are available within 30 days."},
 	}); err != nil {
 		return nil, err
 	}
@@ -32,8 +32,8 @@ func keywordSearch(ctx context.Context) (results []search.SearchResult, err erro
 func vectorSearch(ctx context.Context, embedder search.Embedder) ([]search.SearchResult, error) {
 	// docs:start search-vector
 	index := search.NewFlatIndex(&policy.PolicyChunkAdapter{}, embedder)
-	if err := index.Add(ctx, "refund", &policy.Policy{
-		Id: "refund", FullContent: "Refunds are available within 30 days.",
+	if err := index.Add(ctx, map[string]*policy.Policy{
+		"refund": {Id: "refund", FullContent: "Refunds are available within 30 days."},
 	}); err != nil {
 		return nil, err
 	}
@@ -68,8 +68,8 @@ func (ArticleChunks) Fingerprint(article Article) [32]byte {
 func articleSearch(ctx context.Context, embedder search.Embedder) ([]search.SearchResult, error) {
 	// docs:start search-article
 	index := search.NewFlatIndex(ArticleChunks{}, embedder)
-	if err := index.Add(ctx, "refund", Article{
-		Body: "Refunds are available within 30 days.",
+	if err := index.Add(ctx, map[string]Article{
+		"refund": {Body: "Refunds are available within 30 days."},
 	}); err != nil {
 		return nil, err
 	}
@@ -178,12 +178,12 @@ func restorePolicies(ctx context.Context, index *search.FusedIndex[*policy.Polic
 }
 
 func policyChanges(ctx context.Context, index *search.FusedIndex[*policy.Policy],
-	current *policy.Policy, removedId string) error {
+	changed map[string]*policy.Policy, removed []string) error {
 	// docs:start search-cache-events
-	if err := index.Add(ctx, current.Id, current); err != nil {
+	if err := index.Add(ctx, changed); err != nil {
 		return err
 	}
-	return index.Remove(removedId)
+	return index.Remove(removed...)
 	// docs:end search-cache-events
 }
 

@@ -148,7 +148,7 @@ func TestFlatIndexChunkLimitFailedBuild(t *testing.T) {
 			defer cancel()
 			trace := &chunkTrace{mockEmbedder: newMockEmbedder(map[string][]float32{"bad": {1}})}
 			index := NewFlatIndex(trace, trace, WithMaxChunks(2))
-			require.NoError(t, index.Add(ctx, "old", "original"))
+			require.NoError(t, index.Add(ctx, map[string]string{"old": "original"}))
 			trace.documents, trace.batches = nil, nil
 			trace.onChunk = func() error {
 				if tc.mocks.cancelLast && len(trace.documents) == len(tc.input.docs) {
@@ -240,7 +240,7 @@ func TestFlatIndexChunkLimitOnReplacement(t *testing.T) {
 				"rent": "price|deposit", "tour": "visit",
 			}))
 			trace.batches = nil
-			err := index.Add(ctx, tc.input.id, tc.input.doc)
+			err := index.Add(ctx, map[string]string{tc.input.id: tc.input.doc})
 			assert.ErrorIs(t, err, tc.expected.err)
 			assert.Equal(t, tc.expected.batches, trace.batches)
 			assert.Equal(t, tc.expected.count, index.ChunkCount())
@@ -250,7 +250,7 @@ func TestFlatIndexChunkLimitOnReplacement(t *testing.T) {
 
 			require.NoError(t, index.Remove("rent"))
 			assert.Equal(t, 1, index.ChunkCount())
-			require.NoError(t, index.Add(ctx, "food", "lunch|dinner"))
+			require.NoError(t, index.Add(ctx, map[string]string{"food": "lunch|dinner"}))
 			assert.Equal(t, 3, index.ChunkCount())
 			require.NoError(t, index.Swap(ctx, nil))
 			assert.Equal(t, 0, index.ChunkCount())
@@ -288,7 +288,7 @@ func TestFlatIndexChunkLimitDetachesInputs(t *testing.T) {
 		{Id: "b", Score: 1, Snippet: "3", SnippetLocation: &SnippetLocation{Start: 2}},
 		{Id: "a", Snippet: "A", SnippetLocation: &SnippetLocation{Start: 0}},
 	}, got)
-	require.NoError(t, index.Add(ctx, "b", ""))
+	require.NoError(t, index.Add(ctx, map[string]string{"b": ""}))
 	assert.Equal(t, 1, index.ChunkCount())
 	assert.ElementsMatch(t, [][]string{{"A"}, {"123"}}, trace.batches)
 }
@@ -304,7 +304,7 @@ func TestFlatIndexChunkLimitConcurrentWriters(t *testing.T) {
 	ctx := t.Context()
 	index := NewFlatIndex(&singleChunkAdapter{}, embedder, WithMaxChunks(1))
 	done := make(chan error, 1)
-	go func() { done <- index.Add(ctx, "one", "held document") }()
+	go func() { done <- index.Add(ctx, map[string]string{"one": "held document"}) }()
 	select {
 	case <-embedder.entered:
 	case <-time.After(2 * time.Second):
@@ -320,7 +320,7 @@ func TestFlatIndexChunkLimitConcurrentWriters(t *testing.T) {
 	waitCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 	blocked := make(chan error, 2)
-	go func() { blocked <- index.Add(waitCtx, "two", "other") }()
+	go func() { blocked <- index.Add(waitCtx, map[string]string{"two": "other"}) }()
 	go func() { blocked <- index.Swap(waitCtx, map[string]string{"two": "other"}) }()
 	for range 2 {
 		select {
@@ -332,7 +332,7 @@ func TestFlatIndexChunkLimitConcurrentWriters(t *testing.T) {
 	}
 	release()
 	require.NoError(t, <-done)
-	assert.ErrorIs(t, index.Add(ctx, "two", "other"), ErrChunkLimitExceeded)
+	assert.ErrorIs(t, index.Add(ctx, map[string]string{"two": "other"}), ErrChunkLimitExceeded)
 	assert.Equal(t, 1, index.ChunkCount())
 	got, err = index.Search(ctx, "query", 0)
 	require.NoError(t, err)

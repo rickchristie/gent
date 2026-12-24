@@ -123,9 +123,15 @@ storage options. Close an in-memory Bleve index to stop its worker.
   or inference. A fused load requires the same publication on every built-in source.
   An index from another keyword engine gives a cache miss. Rebuild it with a full `Sync`.
 - `index.Sync(ctx, docs)` reconciles the full catalog. Nil is an error. An empty map clears it.
-  Use one `Sync` for a burst of changes to avoid repeated Scorch commits and segment merges.
-- `index.Add(ctx, id, doc)` and `index.Remove(id)` persist one change. A vector update
-  appends a checksummed record. Periodic compaction reclaims old records.
+- `index.Add(ctx, changed)` accepts a map from ID to document. It inserts or replaces only
+  those IDs. For one document, use `index.Add(ctx, map[string]Article{id: article})`.
+- `index.Remove("a", "b")` or `index.Remove(ids...)` deletes only those IDs. Missing IDs,
+  repeated IDs and empty updates are safe. A nil or empty map passed to `Add` does nothing.
+
+Group related edits in one call. Gent can commit them in one Scorch batch and send the
+distinct missing inputs to the embedder together. One vector journal record covers the
+changes, with periodic compaction to reclaim old records. If inserts and deletions must
+appear together, send the complete catalog to `Sync` instead of making two calls.
 
 After a partial failure, retry `Sync` with the full source. Each source can reuse its own
 successful work. A `DocumentFingerprinter` avoids unchanged conversions and chunking. A vector

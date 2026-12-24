@@ -139,9 +139,7 @@ func TestFusedIndex_EndToEnd_BM25PlusSemantic(t *testing.T) {
 
 	ctx := context.Background()
 	corpus := testCorpus()
-	for id, doc := range corpus {
-		require.NoError(t, fusedIdx.Add(ctx, id, doc))
-	}
+	require.NoError(t, fusedIdx.Add(ctx, corpus))
 
 	t.Run("exact tool name ranks first", func(t *testing.T) {
 		// BM25 should dominate here — exact keyword match on the name field.

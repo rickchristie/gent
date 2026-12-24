@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 func (f *FlatIndex[Doc]) restore(ctx context.Context) (generation, bool, error) {
@@ -165,13 +166,14 @@ func (c *cachedCatalog) materialize(ctx context.Context) ([]storedVector, error)
 	return vectors, ctx.Err()
 }
 
-// Prepare bulk search data before a fused publication excludes readers. A single
-// changed ID only needs an in-place slice edit after its journal record is durable.
+// Prepare full catalog replacements before a fused publication excludes readers.
+// For partial updates, retain the published vectors until the journal write succeeds.
 func (b *flatBuild[Doc]) prepareVectors(ctx context.Context) error {
 	changes := len(b.patch.documents) + len(b.removed)
 	// A fresh index has no published generation, even if its cache holds every vector.
 	published := b.index.revision != (generation{}) && b.index.revision == b.base.revision
-	if !b.rebuild && published && changes <= 1 {
+	partial := b.operation == addDocuments || b.operation == removeDocuments
+	if !b.rebuild && published && (partial || changes <= 1) {
 		return ctx.Err()
 	}
 	full, err := b.snapshot(ctx)
@@ -211,6 +213,8 @@ func (b *flatBuild[Doc]) commit(ctx context.Context, revision generation) error 
 	}
 	// From a successful disk commit onward, finish publication even if the caller
 	// cancels. The next writer must see exactly the same generation as a restart.
+	// If all changed IDs are new, we can append without scanning old vectors.
+	appendsOnly := len(b.base.documents)+len(b.patch.documents) == b.stats.TotalDocuments
 	if full == nil {
 		full = b.base
 		full.apply(b.patch, b.removed)
@@ -223,11 +227,13 @@ func (b *flatBuild[Doc]) commit(ctx context.Context, revision generation) error 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if b.full == nil {
-		for _, id := range b.removed {
-			f.removeLocked(id)
+		if !appendsOnly {
+			// Compact once for the whole batch. DeleteFunc clears the unused tail.
+			f.vectors = slices.DeleteFunc(f.vectors, func(v storedVector) bool {
+				return b.patch.documents[v.docID] != nil || full.documents[v.docID] == nil
+			})
 		}
 		for id, doc := range b.patch.documents {
-			f.removeLocked(id)
 			for _, chunk := range doc.chunks {
 				f.vectors = append(f.vectors, storedVector{
 					id, chunk.snippet, chunk.offset, full.vectors[chunk.input],

@@ -12,6 +12,8 @@ import (
 type mockSearchIndex struct {
 	results     []SearchResult
 	addCalls    int
+	added       map[string]string
+	removed     []string
 	removeCalls int
 	swapCalls   int
 	addErr      error
@@ -24,12 +26,14 @@ func (m *mockSearchIndex) Search(
 	return m.results, m.searchErr
 }
 
-func (m *mockSearchIndex) Add(_ context.Context, _ string, _ string) error {
+func (m *mockSearchIndex) Add(_ context.Context, docs map[string]string) error {
+	m.added = docs
 	m.addCalls++
 	return m.addErr
 }
 
-func (m *mockSearchIndex) Remove(_ string) error {
+func (m *mockSearchIndex) Remove(ids ...string) error {
+	m.removed = ids
 	m.removeCalls++
 	return nil
 }
@@ -48,7 +52,7 @@ func TestFusedIndexKeepsSmallestTiedIDAtSourceLimit(t *testing.T) {
 	index := NewFusedIndex(&WeightedLinearFuser{Weights: map[string]float64{"vector": 1}},
 		map[string]SearchIndex[string]{"vector": source}, nil)
 	for _, id := range []string{"f", "e", "d", "c", "b", "a"} {
-		require.NoError(t, index.Add(ctx, id, "billing"))
+		require.NoError(t, index.Add(ctx, map[string]string{id: "billing"}))
 	}
 	want := []SearchResult{
 		{Id: "a", Score: 1, Snippet: "billing"},
@@ -129,10 +133,14 @@ func TestFusedIndex_AddForwardsToAll(t *testing.T) {
 		nil,
 	)
 
-	err := idx.Add(context.Background(), "doc-1", "content")
-	require.NoError(t, err)
-	assert.Equal(t, 1, idx1.addCalls)
-	assert.Equal(t, 1, idx2.addCalls)
+	ctx := t.Context()
+	require.NoError(t, idx.Add(ctx, nil))
+	require.NoError(t, idx.Add(ctx, map[string]string{}))
+	require.NoError(t, idx.Add(ctx, map[string]string{"one": "rent", "two": "visit"}))
+	for _, source := range []*mockSearchIndex{idx1, idx2} {
+		assert.Equal(t, 1, source.addCalls)
+		assert.Equal(t, map[string]string{"one": "rent", "two": "visit"}, source.added)
+	}
 }
 
 func TestFusedIndex_AddFailsFastOnError(t *testing.T) {
@@ -145,7 +153,7 @@ func TestFusedIndex_AddFailsFastOnError(t *testing.T) {
 		nil,
 	)
 
-	err := idx.Add(context.Background(), "doc-1", "content")
+	err := idx.Add(context.Background(), map[string]string{"doc-1": "content"})
 	assert.Error(t, err)
 }
 
@@ -159,10 +167,14 @@ func TestFusedIndex_RemoveForwardsToAll(t *testing.T) {
 		nil,
 	)
 
-	err := idx.Remove("doc-1")
-	require.NoError(t, err)
-	assert.Equal(t, 1, idx1.removeCalls)
-	assert.Equal(t, 1, idx2.removeCalls)
+	ids := []string{"two", "two", "one"}
+	require.NoError(t, idx.Remove())
+	require.NoError(t, idx.Remove(ids...))
+	assert.Equal(t, []string{"two", "two", "one"}, ids)
+	for _, source := range []*mockSearchIndex{idx1, idx2} {
+		assert.Equal(t, 1, source.removeCalls)
+		assert.Equal(t, []string{"two", "one"}, source.removed)
+	}
 }
 
 func TestFusedIndex_SwapForwardsToAll(t *testing.T) {

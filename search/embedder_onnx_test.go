@@ -89,12 +89,11 @@ func TestOnnxEmbedder_AllModels(t *testing.T) {
 				idx := NewFlatIndex(adapter, embedder)
 				ctx := context.Background()
 
-				require.NoError(t, idx.Add(ctx, "billing",
-					"Retrieve billing ledger entries and payment invoices for a customer"))
-				require.NoError(t, idx.Add(ctx, "notify",
-					"Send a notification via email or SMS"))
-				require.NoError(t, idx.Add(ctx, "wifi",
-					"Reset the wifi password for a guest room"))
+				require.NoError(t, idx.Add(ctx, map[string]string{
+					"billing": "Retrieve billing ledger entries and payment invoices for a customer",
+					"notify":  "Send a notification via email or SMS",
+					"wifi":    "Reset the wifi password for a guest room",
+				}))
 
 				results, err := idx.Search(ctx,
 					"look up customer invoice and payment history", 3)
@@ -112,10 +111,10 @@ func TestOnnxEmbedder_AllModels(t *testing.T) {
 					idx := NewFlatIndex(adapter, embedder)
 					ctx := context.Background()
 
-					require.NoError(t, idx.Add(ctx, "kos",
-						"Affordable boarding house near Sudirman"))
-					require.NoError(t, idx.Add(ctx, "hotel",
-						"Luxury 5-star hotel in central Jakarta"))
+					require.NoError(t, idx.Add(ctx, map[string]string{
+						"kos":   "Affordable boarding house near Sudirman",
+						"hotel": "Luxury 5-star hotel in central Jakarta",
+					}))
 
 					results, err := idx.Search(ctx, "cari kos murah di sudirman", 2)
 					require.NoError(t, err)

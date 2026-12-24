@@ -65,7 +65,7 @@ func TestOtherLexicalEngine(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, metadata, 0600))
 	f = openPair(t, cfg)
 	checkLoad(t, f.fused, false)
-	assert.ErrorIs(t, f.bleve.Add(ctx, "b", "visit"), errRequireSync)
+	assert.ErrorIs(t, f.bleve.Add(ctx, map[string]string{"b": "visit"}), errRequireSync)
 	assert.ErrorIs(t, f.bleve.Remove("a"), errRequireSync)
 	unchanged, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -103,8 +103,8 @@ func TestScorchSegmentDamage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, dir := t.Context(), t.TempDir()
 			idx := openLexical(t, dir)
-			require.NoError(t, idx.Add(ctx, "a", "old"))
-			require.NoError(t, idx.Add(ctx, "a", "new"))
+			require.NoError(t, idx.Add(ctx, map[string]string{"a": "old"}))
+			require.NoError(t, idx.Add(ctx, map[string]string{"a": "new"}))
 			want := matches(t, idx, "new")
 			require.Len(t, want, 1)
 			require.NoError(t, idx.Close())
@@ -146,7 +146,7 @@ func TestScorchSegmentDamage(t *testing.T) {
 func TestScorchProtectsUnrelatedFiles(t *testing.T) {
 	ctx, dir := t.Context(), t.TempDir()
 	idx := openLexical(t, dir)
-	require.NoError(t, idx.Add(ctx, "a", "original"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"a": "original"}))
 	want := matches(t, idx, "original")
 	require.NoError(t, idx.Close())
 
@@ -190,7 +190,9 @@ func TestScorchWriteFailure(t *testing.T) {
 			store := filepath.Join(dir, "gent-bleve", "store")
 			require.NoError(t, os.Rename(store, store+".offline"))
 			require.NoError(t, os.WriteFile(store, []byte("blocked"), 0600))
-			require.Error(t, idx.Add(ctx, "a", "unpublished"))
+			require.Error(t, idx.Add(ctx, map[string]string{
+				"a": "unpublished", "b": "unpublished",
+			}))
 			got, err := idx.Search(ctx, "unpublished", 1)
 			assert.Nil(t, got)
 			assert.ErrorIs(t, err, errRequireSync)

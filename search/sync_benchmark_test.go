@@ -114,7 +114,9 @@ func measuredDocs() map[string]string {
 
 func BenchmarkCatalogLifecycle(b *testing.B) {
 	for _, storage := range []string{"memory", "persistent"} {
-		for _, op := range []string{"cold", "warm", "unchanged", "one", "percent", "add", "remove"} {
+		ops := []string{"cold", "warm", "unchanged", "one", "percent", "add", "remove",
+			"edit20", "sync20", "remove20"}
+		for _, op := range ops {
 			if storage == "memory" && op == "warm" {
 				continue
 			}
@@ -134,7 +136,16 @@ func BenchmarkCatalogLifecycle(b *testing.B) {
 					pair = openMeasured(b, path, model)
 					require.NoError(b, pair.fused.Sync(ctx, docs))
 				}
-				changed := map[string]int{"one": 1, "percent": 5}[op]
+				changed := map[string]int{"one": 1, "percent": 5, "edit20": 20, "sync20": 20}[op]
+				edits := make(map[string]string)
+				var ids []string
+				if op == "remove20" {
+					for i := range 20 {
+						id := fmt.Sprint(i)
+						ids = append(ids, id)
+						edits[id] = docs[id]
+					}
+				}
 				// Reuse the initial catalog for calibration. Rebuilding it on every fast
 				// operation would dominate wall time and retain many temporary indexes.
 				for n := 0; n < b.N; n++ {
@@ -149,15 +160,21 @@ func BenchmarkCatalogLifecycle(b *testing.B) {
 						if n > 0 {
 							require.NoError(b, pair.fused.Remove("500"))
 						}
+					case "remove20":
+						if n > 0 {
+							require.NoError(b, pair.fused.Add(ctx, edits))
+						}
 					case "remove":
 						if n > 0 {
-							require.NoError(b, pair.fused.Add(ctx, "0", docs["0"]))
+							require.NoError(b, pair.fused.Add(ctx, map[string]string{"0": docs["0"]}))
 						}
 					}
 					for i := range changed {
-						docs[fmt.Sprint(i)] = fmt.Sprintf(
+						id := fmt.Sprint(i)
+						docs[id] = fmt.Sprintf(
 							"rent %[1]d|price %[1]d|visit %[1]d|terms %[1]d revision %[2]d", i, n,
 						)
+						edits[id] = docs[id]
 					}
 					before := measuredBytes(b, path)
 					b.StartTimer()
@@ -170,7 +187,13 @@ func BenchmarkCatalogLifecycle(b *testing.B) {
 					case "warm":
 						ready, err = pair.fused.Load(ctx)
 					case "add":
-						err = pair.fused.Add(ctx, "500", "rent 500|price 500|visit 500|terms 500")
+						err = pair.fused.Add(ctx, map[string]string{
+							"500": "rent 500|price 500|visit 500|terms 500",
+						})
+					case "edit20":
+						err = pair.fused.Add(ctx, edits)
+					case "remove20":
+						err = pair.fused.Remove(ids...)
 					case "remove":
 						err = pair.fused.Remove("0")
 					default:

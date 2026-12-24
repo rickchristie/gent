@@ -91,13 +91,15 @@ func TestPolicyLexicalCutoff(t *testing.T) {
 				}
 			}
 			// Put the first tied ID in a later segment, then change which ID wins.
-			require.NoError(t, index.Add(ctx, "b", &Policy{Id: "b", FullContent: body}))
-			require.NoError(t, index.Add(ctx, "z", &Policy{Id: "z", FullContent: "deposit"}))
-			require.NoError(t, index.Add(ctx, "a", &Policy{Id: "a", FullContent: body}))
+			require.NoError(t, index.Add(ctx, map[string]*Policy{"b": {Id: "b", FullContent: body}}))
+			require.NoError(t, index.Add(ctx, map[string]*Policy{
+				"z": {Id: "z", FullContent: "deposit"},
+			}))
+			require.NoError(t, index.Add(ctx, map[string]*Policy{"a": {Id: "a", FullContent: body}}))
 			verify(tc.expected.initial)
 			require.NoError(t, index.Remove("z"))
-			require.NoError(t, index.Add(ctx, "a", &Policy{Id: "a", FullContent: "visit"}))
-			require.NoError(t, index.Add(ctx, "a", &Policy{Id: "a", FullContent: body}))
+			require.NoError(t, index.Add(ctx, map[string]*Policy{"a": {Id: "a", FullContent: "visit"}}))
+			require.NoError(t, index.Add(ctx, map[string]*Policy{"a": {Id: "a", FullContent: body}}))
 			verify(tc.expected.edited)
 		})
 	}

@@ -53,7 +53,7 @@ func TestBlevePersistentIdentity(t *testing.T) {
 			require.NoError(t, err)
 			checkLoad(t, idx, tc.expected.ready)
 			if !tc.expected.ready {
-				assert.ErrorIs(t, idx.Add(ctx, "b", "visit"), errRequireSync)
+				assert.ErrorIs(t, idx.Add(ctx, map[string]string{"b": "visit"}), errRequireSync)
 			}
 			require.NoError(t, idx.Sync(ctx, docs))
 			assert.Equal(t, tc.expected.conversions, adapter.converted)
@@ -165,7 +165,7 @@ func TestDamagedCatalogRepair(t *testing.T) {
 			require.NoError(t, f.fused.Sync(ctx, docs))
 			base := readCacheFile(t, cfg)
 			docs["b"] = "visit"
-			require.NoError(t, f.fused.Add(ctx, "b", "visit"))
+			require.NoError(t, f.fused.Add(ctx, map[string]string{"b": "visit"}))
 			want := matches(t, f.fused, "visit")
 			f.close(t)
 			path := filepath.Join(cfg.Path, cacheFileName)
@@ -203,15 +203,15 @@ func TestJournalCompaction(t *testing.T) {
 	p := newCacheProbe()
 	index := NewFlatIndex(p, p, WithPersistentCache(cache))
 	ctx := t.Context()
-	require.NoError(t, index.Add(ctx, "a", "rent"))
+	require.NoError(t, index.Add(ctx, map[string]string{"a": "rent"}))
 	for i := range 20 {
 		text := "rent"
 		if i%2 == 1 {
 			text = "visit"
 		}
-		require.NoError(t, index.Add(ctx, "b", text))
+		require.NoError(t, index.Add(ctx, map[string]string{"b": text}))
 		require.NoError(t, index.Remove("a"))
-		require.NoError(t, index.Add(ctx, "a", "rent"))
+		require.NoError(t, index.Add(ctx, map[string]string{"a": "rent"}))
 		assert.LessOrEqual(t, len(readCacheFile(t, cfg)), cfg.MaxBytes)
 		checkLoad(t, index, true)
 	}
@@ -250,7 +250,7 @@ func TestSyncCancellationAndBudget(t *testing.T) {
 		"a": p.flat, "b": limited, "c": p.bleve,
 	}, nil)
 	assert.ErrorIs(t, pair.Sync(ctx, docs), ErrChunkLimitExceeded)
-	assert.ErrorIs(t, pair.Add(ctx, "a", "visit"), ErrChunkLimitExceeded)
+	assert.ErrorIs(t, pair.Add(ctx, map[string]string{"a": "visit"}), ErrChunkLimitExceeded)
 	assert.Nil(t, p.vec.calls.embedded)
 	assert.Equal(t, before, matches(t, p.fused, "rent"))
 }

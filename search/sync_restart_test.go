@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,12 +22,15 @@ func TestCatalogWorkerExit(t *testing.T) {
 		}
 		p := openPair(t, cfg)
 		ctx := t.Context()
-		require.NoError(t, p.fused.Sync(ctx, map[string]string{"a": "rent", "b": "extra"}))
-		require.NoError(t, p.fused.Remove("b"))
+		require.NoError(t, p.fused.Sync(ctx, map[string]string{
+			"a": "rent", "b": "extra", "c": "visit",
+		}))
+		require.NoError(t, p.fused.Remove("b", "c"))
+		edits := map[string]string{"a": "visit", "d": "rent"}
 		if os.Args[4] == "yes" {
-			require.NoError(t, p.bleve.Add(ctx, "a", "visit"))
+			require.NoError(t, p.bleve.Add(ctx, edits))
 		} else {
-			require.NoError(t, p.fused.Add(ctx, "a", "visit"))
+			require.NoError(t, p.fused.Add(ctx, edits))
 		}
 		os.Exit(stopped)
 	}
@@ -42,12 +46,14 @@ func TestCatalogWorkerExit(t *testing.T) {
 		input    input
 		expected expected
 	}
-	updated := []SearchResult{{Id: "a", Score: 1, Snippet: "visit"}}
+	updated := []SearchResult{
+		{Id: "a", Score: 1, Snippet: "visit"}, {Id: "d", Score: 0.25, Snippet: "rent"},
+	}
 	prior := []SearchResult{{Id: "a", Score: 0.25, Snippet: "rent"}}
-	text := []string{"visit"}
+	work := indexingCalls{[]string{"rent", "visit"}, []string{"rent", "visit"}, []string{"visit"}}
 	tests := []testCase{
 		{"after both commits", input{"no"}, expected{true, updated, indexingCalls{}}},
-		{"after first commit", input{"yes"}, expected{false, prior, indexingCalls{text, text, text}}},
+		{"after first commit", input{"yes"}, expected{false, prior, work}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,7 +73,9 @@ func TestCatalogWorkerExit(t *testing.T) {
 			checkLoad(t, p.fused, tc.expected.ready)
 			assert.Equal(t, tc.expected.flat, matches(t, p.flat, "query"))
 			assert.Equal(t, indexingCalls{}, p.vec.calls)
-			require.NoError(t, p.fused.Sync(t.Context(), map[string]string{"a": "visit"}))
+			require.NoError(t, p.fused.Sync(t.Context(), map[string]string{"a": "visit", "d": "rent"}))
+			slices.Sort(p.vec.calls.documents)
+			slices.Sort(p.vec.calls.tokens)
 			assert.Nil(t, p.lex.converted)
 			assert.Equal(t, tc.expected.work, p.vec.calls)
 			assert.Equal(t, updated, matches(t, p.flat, "query"))
@@ -89,8 +97,8 @@ func TestFlatJournalDamageAtEveryByte(t *testing.T) {
 	ctx := t.Context()
 	require.NoError(t, f.Sync(ctx, map[string]string{"a": "rent", "b": "visit"}))
 	old := readCacheFile(t, cfg)
-	require.NoError(t, f.Add(ctx, "c", "rent|extra"))
-	require.NoError(t, f.Remove("a"))
+	require.NoError(t, f.Add(ctx, map[string]string{"c": "rent|extra", "d": "extra"}))
+	require.NoError(t, f.Remove("a", "d"))
 	data := readCacheFile(t, cfg)
 	path := filepath.Join(cfg.Path, cacheFileName)
 	check := func(damaged []byte, action string, pos int) {
@@ -130,7 +138,7 @@ func TestFlatJournalSpaceFailure(t *testing.T) {
 	ctx := t.Context()
 	cache := openTestCache(t, cfg)
 	initial := NewFlatIndex(p, p, WithPersistentCache(cache))
-	require.NoError(t, initial.Add(ctx, "a", "visit"))
+	require.NoError(t, initial.Add(ctx, map[string]string{"a": "visit"}))
 	before := readCacheFile(t, cfg)
 	require.NoError(t, cache.Close())
 	cfg.MaxBytes = len(before)
@@ -147,9 +155,10 @@ func TestFlatJournalSpaceFailure(t *testing.T) {
 		assert.Equal(t, stats, f.IndexingStats())
 		checkLoad(t, f, true)
 	}
-	checkRejected(f.Add(ctx, "a", "visit|extra"))
+	checkRejected(f.Add(ctx, map[string]string{"a": "visit|extra"}))
+	checkRejected(f.Add(ctx, map[string]string{"a": "rent", "b": "extra"}))
 	checkRejected(f.Sync(ctx, map[string]string{"a": "visit|extra"}))
-	require.NoError(t, f.Add(ctx, "a", "rent"))
+	require.NoError(t, f.Add(ctx, map[string]string{"a": "rent"}))
 	require.NoError(t, cache.Close())
 	f = NewFlatIndex(p, p, WithPersistentCache(openTestCache(t, cfg)))
 	checkLoad(t, f, true)

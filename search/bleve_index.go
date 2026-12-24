@@ -264,14 +264,15 @@ func (b *BleveIndex[Doc]) Load(ctx context.Context) (bool, error) {
 	return loadIndex[Doc](ctx, b)
 }
 
-// Add replaces one document, unless its fingerprint is unchanged.
-func (b *BleveIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
-	return updateIndex(ctx, b, change[Doc]{op: addDocument, id: id, docs: map[string]Doc{id: doc}})
+// Add inserts or replaces the supplied IDs in one Scorch batch. A matching fingerprint
+// skips conversion. Omitted documents stay indexed. A nil or empty map makes no changes.
+func (b *BleveIndex[Doc]) Add(ctx context.Context, docs map[string]Doc) error {
+	return updateIndex(ctx, b, change[Doc]{op: addDocuments, docs: docs})
 }
 
-// Remove deletes the document and its fingerprint together.
-func (b *BleveIndex[Doc]) Remove(id string) error {
-	return updateIndex(context.Background(), b, change[Doc]{op: removeDocument, id: id})
+// Remove deletes the specified documents and fingerprints in one Scorch batch.
+func (b *BleveIndex[Doc]) Remove(ids ...string) error {
+	return updateIndex(context.Background(), b, removal[Doc](ids))
 }
 
 // Swap atomically replaces the entire catalog, converting each document again.

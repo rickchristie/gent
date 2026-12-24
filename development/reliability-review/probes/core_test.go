@@ -297,7 +297,8 @@ type reviewIndex struct {
 	release chan struct{}
 }
 
-func (i *reviewIndex) Add(_ context.Context, _ string, value string) error {
+func (i *reviewIndex) Add(_ context.Context, docs map[string]string) error {
+	value := docs["doc"]
 	i.mu.Lock()
 	i.value = value
 	i.mu.Unlock()
@@ -314,7 +315,7 @@ func (i *reviewIndex) Search(context.Context, string, int) ([]search.SearchResul
 	return []search.SearchResult{{Id: "doc", Snippet: i.value}}, nil
 }
 
-func (i *reviewIndex) Remove(string) error                           { return nil }
+func (i *reviewIndex) Remove(...string) error                        { return nil }
 func (i *reviewIndex) Swap(context.Context, map[string]string) error { return nil }
 
 func TestReviewFusedIndexConcurrentReplacement(t *testing.T) {
@@ -325,10 +326,10 @@ func TestReviewFusedIndexConcurrentReplacement(t *testing.T) {
 	index := search.NewFusedIndex(&search.WeightedLinearFuser{},
 		map[string]search.SearchIndex[string]{"left": left, "right": right}, nil)
 	done := make(chan error, 1)
-	go func() { done <- index.Add(context.Background(), "doc", "old") }()
+	go func() { done <- index.Add(context.Background(), map[string]string{"doc": "old"}) }()
 	<-entered
 	newDone := make(chan error, 1)
-	go func() { newDone <- index.Add(context.Background(), "doc", "new") }()
+	go func() { newDone <- index.Add(context.Background(), map[string]string{"doc": "new"}) }()
 	select {
 	case err := <-newDone:
 		assert.NoError(t, err)

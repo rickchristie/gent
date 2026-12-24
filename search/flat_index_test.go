@@ -129,9 +129,11 @@ func TestFlatIndex_SearchReturnsBestMatch(t *testing.T) {
 	idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
 	ctx := context.Background()
 
-	require.NoError(t, idx.Add(ctx, "billing-tool", "billing"))
-	require.NoError(t, idx.Add(ctx, "notify-tool", "notification"))
-	require.NoError(t, idx.Add(ctx, "checkout-tool", "checkout"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"billing-tool":  "billing",
+		"notify-tool":   "notification",
+		"checkout-tool": "checkout",
+	}))
 
 	results, err := idx.Search(ctx, "payments", 2)
 	require.NoError(t, err)
@@ -152,7 +154,7 @@ func TestFlatIndex_MultiChunkDedup(t *testing.T) {
 	idx := NewFlatIndex(&multiChunkAdapter{}, embedder)
 	ctx := context.Background()
 
-	require.NoError(t, idx.Add(ctx, "doc-1", "chunk1|chunk2|chunk3"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc-1": "chunk1|chunk2|chunk3"}))
 
 	results, err := idx.Search(ctx, "query", 5)
 	require.NoError(t, err)
@@ -173,8 +175,8 @@ func TestFlatIndex_AddReplacesExisting(t *testing.T) {
 	idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
 	ctx := context.Background()
 
-	require.NoError(t, idx.Add(ctx, "doc", "old"))
-	require.NoError(t, idx.Add(ctx, "doc", "new")) // replace
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc": "old"}))
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc": "new"})) // replace
 
 	results, err := idx.Search(ctx, "query", 5)
 	require.NoError(t, err)
@@ -230,7 +232,7 @@ func TestFlatIndex_AddValidatesEmbeddingBatchShape(t *testing.T) {
 			embedder := newShapeTestEmbedder(tt.input.embeddings, nil, tt.input.dimensions)
 			idx := NewFlatIndex(tt.input.adapter, embedder)
 
-			err := idx.Add(context.Background(), "doc", tt.input.doc)
+			err := idx.Add(context.Background(), map[string]string{"doc": tt.input.doc})
 
 			assert.EqualError(t, err, tt.expected.err)
 		})
@@ -247,8 +249,10 @@ func TestFlatIndex_Remove(t *testing.T) {
 	idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
 	ctx := context.Background()
 
-	require.NoError(t, idx.Add(ctx, "doc-a", "a"))
-	require.NoError(t, idx.Add(ctx, "doc-b", "b"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"doc-a": "a",
+		"doc-b": "b",
+	}))
 	require.NoError(t, idx.Remove("doc-a"))
 
 	results, err := idx.Search(ctx, "query", 5)
@@ -267,7 +271,7 @@ func TestFlatIndex_RemoveClearsMemory(t *testing.T) {
 	ctx := context.Background()
 
 	// Add doc with 2 chunks, then remove. Backing array tail should be zeroed.
-	require.NoError(t, idx.Add(ctx, "doc", "a|b"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc": "a|b"}))
 	assert.Len(t, idx.vectors, 2)
 
 	require.NoError(t, idx.Remove("doc"))
@@ -292,7 +296,7 @@ func TestFlatIndex_Swap(t *testing.T) {
 	idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
 	ctx := context.Background()
 
-	require.NoError(t, idx.Add(ctx, "old-doc", "old"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"old-doc": "old"}))
 
 	// Swap replaces everything.
 	require.NoError(t, idx.Swap(ctx, map[string]string{"new-doc": "new"}))
@@ -344,7 +348,7 @@ func TestFlatIndex_SearchValidatesEmbeddingShape(t *testing.T) {
 			input: input{setup: func(t *testing.T) *FlatIndex[string] {
 				embedder := newShapeTestEmbedder([][]float32{{1, 0}}, nil, 2)
 				idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
-				require.NoError(t, idx.Add(context.Background(), "doc", "a"))
+				require.NoError(t, idx.Add(context.Background(), map[string]string{"doc": "a"}))
 				embedder.query = []float32{1, 0, 0}
 				embedder.dimensions = 3
 				return idx
@@ -389,9 +393,11 @@ func TestFlatIndex_TopKLimitsResults(t *testing.T) {
 	idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
 	ctx := context.Background()
 
-	require.NoError(t, idx.Add(ctx, "a", "a"))
-	require.NoError(t, idx.Add(ctx, "b", "b"))
-	require.NoError(t, idx.Add(ctx, "c", "c"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"a": "a",
+		"b": "b",
+		"c": "c",
+	}))
 
 	results, err := idx.Search(ctx, "query", 2)
 	require.NoError(t, err)

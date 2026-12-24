@@ -108,12 +108,19 @@ Open from ten.`
 func TestRestorePolicies(t *testing.T) {
 	ctx := t.Context()
 	path := t.TempDir()
-	initial := &policy.Policy{Id: "tour", FullContent: "Open from noon."}
-	current := &policy.Policy{Id: "fee", FullContent: "The fee is ten."}
+	initial := map[string]*policy.Policy{
+		"tour": {Id: "tour", FullContent: "Open from noon."},
+		"keys": {Id: "keys", FullContent: "Collect at the desk."},
+		"fee":  {Id: "fee", FullContent: "The fee is ten."},
+	}
+	changed := map[string]*policy.Policy{
+		"fee":  {Id: "fee", FullContent: "The fee is five."},
+		"mail": {Id: "mail", FullContent: "Collect at reception."},
+	}
 	calls := 0
 	readAll := func(context.Context) (map[string]*policy.Policy, error) {
 		calls++
-		return map[string]*policy.Policy{"tour": initial}, nil
+		return initial, nil
 	}
 	open := func() (*search.FusedIndex[*policy.Policy], func()) {
 		cache, err := openPolicyCache(filepath.Join(path, "vectors"), "constant-v1")
@@ -129,17 +136,17 @@ func TestRestorePolicies(t *testing.T) {
 	}
 	index, closeIndex := open()
 	require.NoError(t, restorePolicies(ctx, index, readAll))
-	require.NoError(t, policyChanges(ctx, index, current, initial.Id))
-	before, err := index.Search(ctx, "appointment", 1)
+	require.NoError(t, policyChanges(ctx, index, changed, []string{"tour", "keys"}))
+	before, err := index.Search(ctx, "appointment", 5)
 	require.NoError(t, err)
-	require.Len(t, before, 1)
-	assert.Equal(t, current.Id, before[0].Id)
+	require.Len(t, before, 2)
+	assert.ElementsMatch(t, []string{"fee", "mail"}, []string{before[0].Id, before[1].Id})
 	closeIndex()
 	index, closeIndex = open()
 	defer closeIndex()
 	require.NoError(t, restorePolicies(ctx, index, readAll))
 	assert.Equal(t, 1, calls)
-	after, err := index.Search(ctx, "appointment", 1)
+	after, err := index.Search(ctx, "appointment", 5)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
 }

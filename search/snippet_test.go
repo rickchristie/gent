@@ -49,8 +49,10 @@ func TestBleveIndex_SnippetContainsHighlightedTerms(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "billing", "€100 & billing payment invoice ledger entries"))
-	require.NoError(t, idx.Add(ctx, "notify", "send notification email sms message"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"billing": "€100 & billing payment invoice ledger entries",
+		"notify":  "send notification email sms message",
+	}))
 
 	results, err := idx.Search(ctx, "payment invoice", 5)
 	require.NoError(t, err)
@@ -73,7 +75,7 @@ func TestBleveIndex_SnippetFallsBackToIDWhenNoHighlight(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "my-doc-id", "some searchable content here"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"my-doc-id": "some searchable content here"}))
 
 	results, err := idx.Search(ctx, "searchable", 1)
 	require.NoError(t, err)
@@ -115,8 +117,9 @@ func TestBleveIndex_SnippetWithMultipleMatchedTerms(t *testing.T) {
 	defer idx.Close()
 
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "policy",
-		"cancellation policy allows full refund within thirty days of purchase"))
+	require.NoError(t, idx.Add(ctx, map[string]string{
+		"policy": "cancellation policy allows full refund within thirty days of purchase",
+	}))
 
 	results, err := idx.Search(ctx, "cancellation refund", 5)
 	require.NoError(t, err)
@@ -150,7 +153,7 @@ func TestFlatIndex_SnippetIsChunkText(t *testing.T) {
 
 	idx := NewFlatIndex(&singleChunkAdapter{}, embedder)
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "billing", "billing entries"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"billing": "billing entries"}))
 
 	results, err := idx.Search(ctx, "query", 5)
 	require.NoError(t, err)
@@ -176,7 +179,7 @@ func TestFlatIndex_SnippetIsBestMatchingChunk(t *testing.T) {
 	}}}
 	idx := NewFlatIndex(adapter, embedder)
 	ctx := context.Background()
-	require.NoError(t, idx.Add(ctx, "policy-doc", "policy-doc"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"policy-doc": "policy-doc"}))
 	// The index saves the offset value, not the adapter's mutable pointer.
 	winnerOffset = 999
 	results, err := idx.Search(ctx, "find refund policy", 5)
@@ -204,8 +207,8 @@ func TestFlatIndex_SnippetUpdatesOnReplace(t *testing.T) {
 	}}, embedder)
 	ctx := context.Background()
 
-	require.NoError(t, idx.Add(ctx, "doc", "old content"))
-	require.NoError(t, idx.Add(ctx, "doc", "new content"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc": "old content"}))
+	require.NoError(t, idx.Add(ctx, map[string]string{"doc": "new content"}))
 
 	results, err := idx.Search(ctx, "query", 5)
 	require.NoError(t, err)
@@ -226,7 +229,7 @@ func TestFlatIndex_SnippetAfterSwap(t *testing.T) {
 	}}, embedder)
 	ctx := context.Background()
 
-	require.NoError(t, idx.Add(ctx, "old", "old content"))
+	require.NoError(t, idx.Add(ctx, map[string]string{"old": "old content"}))
 	require.NoError(t, idx.Swap(ctx, map[string]string{"new": "swapped content"}))
 
 	results, err := idx.Search(ctx, "query", 5)
@@ -255,7 +258,7 @@ func TestFlatIndex_RejectsNegativeSnippetOffset(t *testing.T) {
 	}
 	for _, tc := range []testCase{
 		{"add", input{func(index *FlatIndex[string], ctx context.Context) error {
-			return index.Add(ctx, "policy", "replacement")
+			return index.Add(ctx, map[string]string{"policy": "replacement"})
 		}}},
 		{"swap", input{func(index *FlatIndex[string], ctx context.Context) error {
 			return index.Swap(ctx, map[string]string{"policy": "replacement"})
@@ -271,7 +274,7 @@ func TestFlatIndex_RejectsNegativeSnippetOffset(t *testing.T) {
 			})
 			index := NewFlatIndex(adapter, embedder)
 			ctx := context.Background()
-			require.NoError(t, index.Add(ctx, "policy", "original"))
+			require.NoError(t, index.Add(ctx, map[string]string{"policy": "original"}))
 			assert.EqualError(t, tc.input.update(index, ctx), want.message)
 			got, err := index.Search(ctx, "query", 1)
 			require.NoError(t, err)
@@ -312,7 +315,7 @@ func TestBleveIndex_SnippetLocation(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { assert.NoError(t, idx.Close()) }()
 		ctx := context.Background()
-		require.NoError(t, idx.Add(ctx, "doc", map[string]any{"body": "refund policy"}))
+		require.NoError(t, idx.Add(ctx, map[string]map[string]any{"doc": {"body": "refund policy"}}))
 		results, err := idx.Search(ctx, "refund", 1)
 		require.NoError(t, err)
 		require.Len(t, results, 1)
@@ -326,8 +329,10 @@ func TestBleveIndex_SnippetLocation(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { assert.NoError(t, idx.Close()) }()
 		ctx := context.Background()
-		require.NoError(t, idx.Add(ctx, "doc", map[string]any{
-			"title": "Policy", "body": "refund policy",
+		require.NoError(t, idx.Add(ctx, map[string]map[string]any{
+			"doc": {
+				"title": "Policy", "body": "refund policy",
+			},
 		}))
 		results, err := idx.Search(ctx, "refund", 1)
 		require.NoError(t, err)
@@ -343,8 +348,10 @@ func TestBleveIndex_SnippetLocation(t *testing.T) {
 		defer func() { assert.NoError(t, idx.Close()) }()
 		ctx := context.Background()
 		// Field order is unspecified; both fields must have the same display text.
-		require.NoError(t, idx.Add(ctx, "doc", map[string]any{
-			"title": "refund policy", "body": "refund policy",
+		require.NoError(t, idx.Add(ctx, map[string]map[string]any{
+			"doc": {
+				"title": "refund policy", "body": "refund policy",
+			},
 		}))
 		results, err := idx.Search(ctx, "refund", 1)
 		require.NoError(t, err)
@@ -359,8 +366,10 @@ func TestBleveIndex_SnippetLocation(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { assert.NoError(t, idx.Close()) }()
 		ctx := context.Background()
-		require.NoError(t, idx.Add(ctx, "doc", map[string]any{
-			"tags": [][]string{{"billing"}, {"other", "€ refund guide", "€ refund guide"}},
+		require.NoError(t, idx.Add(ctx, map[string]map[string]any{
+			"doc": {
+				"tags": [][]string{{"billing"}, {"other", "€ refund guide", "€ refund guide"}},
+			},
 		}))
 		results, err := idx.Search(ctx, "refund", 1)
 		require.NoError(t, err)

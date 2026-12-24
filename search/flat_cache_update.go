@@ -122,48 +122,68 @@ func (b *flatBuild[Doc]) begin(ctx context.Context, complete bool) error {
 	return nil
 }
 
-func (b *flatBuild[Doc]) collect(ctx context.Context, c change[Doc]) error {
+func (b *flatBuild[Doc]) plan(ctx context.Context, c change[Doc]) error {
 	base := b.base
-	if c.complete() {
-		b.stats.TotalDocuments = len(c.docs)
-		for id := range base.documents {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if c.removes(id) {
-				b.removed = append(b.removed, id)
-			}
-		}
-	} else {
-		b.stats.TotalDocuments = len(base.documents)
+	total, removed, err := planDocuments(ctx, c, base.documents)
+	if err != nil {
+		return err
+	}
+	b.stats.TotalDocuments = total
+	b.removed = removed
+	if !c.complete() {
+		// Free the old chunks for every replacement before counting any new ones.
+		// A growing document can use space released by a later ID in the same map.
 		b.stats.TotalChunks = base.chunks
-		if old := base.documents[c.id]; old != nil {
-			b.stats.TotalChunks -= len(old.chunks)
-			if c.op == removeDocument {
-				b.removed = append(b.removed, c.id)
-				b.stats.TotalDocuments--
+		for _, id := range removed {
+			b.stats.TotalChunks -= len(base.documents[id].chunks)
+		}
+		for id := range c.docs {
+			if old := base.documents[id]; old != nil {
+				b.stats.TotalChunks -= len(old.chunks)
 			}
-		} else if c.op == addDocument {
-			b.stats.TotalDocuments++
 		}
 	}
 	b.stats.RemovedDocuments = len(b.removed)
-	if err := b.countChunks(0); err != nil {
+	return b.countChunks(0)
+}
+
+func (b *flatBuild[Doc]) collect(ctx context.Context, c change[Doc]) error {
+	if err := b.plan(ctx, c); err != nil {
 		return err
 	}
+	// The caller chooses the size of each Add. Submit its missing inputs together.
+	// For complete catalogs, keep the size of each request to one document.
+	var batch embeddingBatch
 	for id, doc := range c.docs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := b.collectOne(ctx, id, doc); err != nil {
+		if err := b.collectOne(ctx, id, doc, &batch); err != nil {
 			return err
 		}
+		if c.op == addDocuments || len(batch.inputs) == 0 {
+			continue
+		}
+		batch.docID = id
+		if c.op == swapCatalog && !b.persist && b.index.maxChunks < 0 {
+			if err := b.embed(ctx, batch); err != nil {
+				return err
+			}
+		} else {
+			b.missing = append(b.missing, batch)
+		}
+		batch = embeddingBatch{}
+	}
+	if len(batch.inputs) > 0 {
+		b.missing = append(b.missing, batch)
 	}
 	b.stats.ReusedDocuments = b.stats.TotalDocuments - b.stats.ProcessedDocuments
 	return ctx.Err()
 }
 
-func (b *flatBuild[Doc]) collectOne(ctx context.Context, id string, doc Doc) error {
+func (b *flatBuild[Doc]) collectOne(
+	ctx context.Context, id string, doc Doc, batch *embeddingBatch,
+) error {
 	f := b.index
 	var fingerprint cacheDigest
 	fingerprinter, canSkip := f.adapter.(DocumentFingerprinter[Doc])
@@ -181,9 +201,6 @@ func (b *flatBuild[Doc]) collectOne(ctx context.Context, id string, doc Doc) err
 	}
 	chunks, err := f.adapter.Chunks(doc, f.embedder, f.embedder.MaxTokens())
 	if err != nil {
-		if b.operation == addDocument {
-			return fmt.Errorf("search: chunk adapter failed: %w", err)
-		}
 		return fmt.Errorf("search: chunk adapter failed for %s: %w", id, err)
 	}
 	if err := ctx.Err(); err != nil {
@@ -194,7 +211,6 @@ func (b *flatBuild[Doc]) collectOne(ctx context.Context, id string, doc Doc) err
 	}
 	b.stats.ProcessedDocuments++
 	entry := &cachedDocument{fingerprint: fingerprint, chunks: make([]cachedChunk, len(chunks))}
-	batch := embeddingBatch{docID: id}
 	for i, chunk := range chunks {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -224,13 +240,6 @@ func (b *flatBuild[Doc]) collectOne(ctx context.Context, id string, doc Doc) err
 		return nil
 	}
 	b.patch.documents[id] = entry
-	if len(batch.inputs) == 0 {
-		return nil
-	}
-	if fresh && f.maxChunks < 0 {
-		return b.embed(ctx, batch)
-	}
-	b.missing = append(b.missing, batch)
 	return nil
 }
 
@@ -251,9 +260,9 @@ func (b *flatBuild[Doc]) countChunks(n int) error {
 }
 
 func (b *flatBuild[Doc]) embed(ctx context.Context, batch embeddingBatch) error {
-	where := " for " + batch.docID
-	if b.operation == addDocument {
-		where = ""
+	where := ""
+	if b.operation != addDocuments {
+		where = " for " + batch.docID
 	}
 	vectors, err := b.index.embedBatch(ctx, batch.texts, where)
 	if err != nil {

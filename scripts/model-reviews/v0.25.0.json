@@ -1,0 +1,148 @@
+{
+  "release": "v0.25.0",
+  "checkedOn": "2026-12-24",
+  "providers": {
+    "OpenAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "gpt-6-luna",
+      "imageModel": "gpt-6-luna",
+      "cases": {
+        "TestLiveProviderUnfinishedResume": {
+          "model": "gpt-4.1-mini",
+          "reason": "Reach the accepted tool result before testing cancellation and restore."
+        },
+        "TestLiveProviderToolJSON": {
+          "model": "gpt-4.1-mini",
+          "reason": "Complete one lookup and both JSON rounds under the 2,048-token limit."
+        }
+      },
+      "comparison": [
+        "The v0.24.0 gate made 54 GPT-6 Luna requests and nine GPT-4.1 mini requests.",
+        "Use standard synchronous rates in USD per million input, cache-read and output tokens.",
+        "The traces include request counts only. They cannot establish the billed cost.",
+        "GPT-6 Luna costs $0.10/$0.01/$0.50 through 272K input tokens and $0.20/$0.02/$0.75",
+        "above 272K. Standard cache writes cost $0.125 or $0.25 per million tokens.",
+        "GPT-5.6 Luna costs $0.20/$0.02/$1.20 and GPT-5.4 nano costs $0.20/$0.02/$1.25.",
+        "The GPT-5.4 mini default costs $0.75/$0.075/$4.50. GPT-4o mini costs $0.15/$0.075/$0.60.",
+        "GPT-4.1 mini costs $0.40/$0.10/$1.60. These short tool calls have little cached input.",
+        "All six are available. GPT-5 nano is absent. GPT-6 Luna has the lowest short rates.",
+        "GPT-4o mini and GPT-4.1 mini retire January 14, 2027. Recheck the two exceptions then.",
+        "Responses image generation adds a tool charge. GPT Image 2.6 Flare and Sunburst",
+        "each cost $8/$2/$30 per million image tokens. Image token counts are unavailable."
+      ],
+      "coverage": [
+        "Keep GPT-6 Luna for text, vision, native and programmatic tools, structured output,",
+        "concurrency, cancellation, chat, the browser and multi-turn recovery. Use the same",
+        "Responses host for JPEG generation, correction and attachment integrity checks.",
+        "Keep GPT-4.1 mini for ToolJSON and UnfinishedResume. In v0.22.0 Luna ran out of",
+        "output tokens before the lookup. GPT-4o mini made two lookups. GPT-5.6 Luna and",
+        "GPT-5.4 nano missed the cancellation point. GPT-4.1 mini and GPT-5.4 mini passed",
+        "both test groups within the original 2,048-token limit. GPT-4.1 mini costs less.",
+        "Both selected models passed their assigned v0.24.0 cases. Retain the same limits."
+      ],
+      "sources": [
+        "https://developers.openai.com/api/docs/models",
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+        "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+        "https://developers.openai.com/api/docs/models/gpt-5.4-nano",
+        "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+        "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+        "https://developers.openai.com/api/docs/deprecations",
+        "https://developers.openai.com/api/docs/guides/tools-image-generation",
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst"
+      ]
+    },
+    "Anthropic": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "claude-haiku-5-5",
+      "cases": {
+        "TestLiveProviderToolJSON": {
+          "model": "claude-haiku-4-5-20251001",
+          "reason": "Haiku 5.5 requested two lookups in one response. This test requires one."
+        },
+        "chat-airline": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Keep adaptive thinking across the policy hook's changes to the system prefix."
+        },
+        "chat-ecommerce": {
+          "model": "claude-sonnet-4-6",
+          "reason": "Haiku rejected the saved thinking signature after the system prefix changed."
+        }
+      },
+      "comparison": [
+        "The v0.24.0 gate made 34 Haiku 5.5, six Haiku 4.5 and 16 Sonnet 4.6 requests.",
+        "The account lists all six models below. Compare standard USD per million input,",
+        "cache-read and output tokens. No billed token counts appear in the request log.",
+        "Haiku 5.5 costs $0.10/$0.01/$0.50 through 100K input tokens and $0.50/$0.05/$2.50",
+        "above 100K. Five-minute cache writes cost $0.125 or $0.625 per million tokens.",
+        "Haiku 4.5 costs $1/$0.10/$5. The Sonnet 4.6 default costs $3/$0.30/$15.",
+        "Sonnet 5 costs $2/$0.20/$10. Sonnet 5.5 and 5.6 cost $2/$0.10/$10 each.",
+        "Haiku 5.5 is the least expensive in both input tiers."
+      ],
+      "coverage": [
+        "Use Haiku 5.5 without sampling parameters for vision, native and programmatic tools,",
+        "structured output, concurrency, cancellation and recovery. There is no image generator",
+        "for Anthropic in this gate. Haiku 5.5 previously requested two lookups at once.",
+        "Use Haiku 4.5 for the single lookup and both JSON correction paths.",
+        "The two HTTP chat scenarios change the prefix after thinking and use temperature 1.",
+        "Haiku 4.5 lacks adaptive thinking. Haiku 5.5 rejected the changed prefix.",
+        "Sonnet 5 rejects the sampling control. Sonnet 5.5 can reject the changed prefix",
+        "and Sonnet 5.6 rejects it. Keep Sonnet 4.6 for these cases.",
+        "All three selected models passed their assigned v0.24.0 cases."
+      ],
+      "sources": [
+        "https://platform.claude.com/docs/en/models/overview",
+        "https://platform.claude.com/docs/en/about-claude/pricing",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+        "https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide",
+        "https://platform.claude.com/docs/en/build-with-claude/thinking",
+        "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks",
+        "https://platform.claude.com/docs/en/models/sonnet-5/overview",
+        "https://platform.claude.com/docs/en/models/haiku-4-5/overview",
+        "https://platform.claude.com/docs/en/models/sonnet-4-6/overview",
+        "https://platform.claude.com/docs/en/models/sonnet-5-6/overview"
+      ]
+    },
+    "xAI": {
+      "configuredModel": "",
+      "configuredImageModel": "",
+      "model": "grok-4.3",
+      "imageModel": "grok-4.7",
+      "pins": {
+        "grok-4.3": "Six streaming scenarios exercise the baseline model and its stream behavior.",
+        "grok-4.20-0309-reasoning": "Check the reasoning stream from the dated 4.20 model.",
+        "grok-4.7": "Keep the airline and billing regression runs on their original tool planner."
+      },
+      "comparison": [
+        "The v0.24.0 gate made 58 Grok 4.3 requests, 22 Grok 4.7 and one 4.20 reasoning.",
+        "Use standard USD per million input, cached input and output tokens.",
+        "Grok 4.3 and dated 4.20 reasoning cost $1.25/$0.20/$2.50. Grok 4.5 costs $2/$0.30/$6.",
+        "Grok 4.6 and 4.7 cost $2/$0.50/$6. From 200K tokens the rates for 4.3 and 4.20",
+        "are $2.50/$0.40/$5. Grok 4.7 then costs $4/$1/$12. No cheaper text model is listed.",
+        "Grok Imagine Image 2.0 costs $0.01 per input image and $0.04 to $0.08 per output.",
+        "The traces omit billed token counts, image resolution and quality."
+      ],
+      "coverage": [
+        "The account lists all three pinned models. Keep the Grok 4.3 default for text, vision,",
+        "tools, structured output, concurrent streams, chat and recovery. Use Grok 4.7 to test",
+        "the native image tool, JPEG correction, image edit tag and accepted attachment.",
+        "The standalone $0.02 image endpoint does not exercise the Responses tool.",
+        "Keep the 4.3 streams, dated 4.20 reasoning stream and 4.7 integration scenarios.",
+        "All three models passed the assigned v0.24.0 checks."
+      ],
+      "sources": [
+        "https://docs.grok.com/developers/models",
+        "https://docs.grok.com/developers/models/grok-4.3",
+        "https://docs.grok.com/developers/models/grok-4.20-reasoning",
+        "https://docs.grok.com/developers/tools/image-generation",
+        "https://docs.grok.com/developers/pricing",
+        "https://docs.grok.com/developers/models/grok-4.7"
+      ]
+    }
+  }
+}

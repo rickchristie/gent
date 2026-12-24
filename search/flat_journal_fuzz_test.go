@@ -12,6 +12,7 @@ import (
 func FuzzFlatCatalogUpdates(f *testing.F) {
 	f.Add([]byte{2, 34, 3, 5, 6, 129, 47, 128, 48, 79, 1, 0})
 	f.Add([]byte{1, 17, 33, 32, 68, 0, 252, 4, 5, 148})
+	f.Add([]byte{65, 66, 18, 72, 114, 64, 36, 112, 128})
 	f.Fuzz(func(t *testing.T, steps []byte) {
 		if len(steps) > 48 {
 			return
@@ -27,20 +28,29 @@ func FuzzFlatCatalogUpdates(f *testing.F) {
 			"extra|visit|extra", "rent|rent", "extra"}
 		for i, step := range steps {
 			id := string('a' + (step>>4)%4)
+			next := string('a' + ((step>>4)+1)%4)
 			doc := values[step%8]
 			switch {
 			case step == 0:
 				clear(docs)
 				require.NoError(t, actual.Sync(ctx, docs))
+			case step&15 == 0 && step&64 != 0:
+				delete(docs, id)
+				delete(docs, next)
+				require.NoError(t, actual.Remove(id, next, next))
 			case step&15 == 0:
 				delete(docs, id)
 				require.NoError(t, actual.Remove(id))
+			case step&64 != 0:
+				other := values[(step>>1)%8]
+				docs[id], docs[next] = doc, other
+				require.NoError(t, actual.Add(ctx, map[string]string{id: doc, next: other}))
 			case step&128 == 0:
 				docs[id] = doc
-				require.NoError(t, actual.Add(ctx, id, doc))
+				require.NoError(t, actual.Add(ctx, map[string]string{id: doc}))
 			default:
 				docs[id] = doc
-				delete(docs, string('a'+((step>>4)+1)%4))
+				delete(docs, next)
 				require.NoError(t, actual.Sync(ctx, docs))
 			}
 			probe := newCacheProbe()

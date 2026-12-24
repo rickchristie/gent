@@ -46,7 +46,7 @@ func TestFlatIndexCancellationDoesNotPublishUpdates(t *testing.T) {
 		return err
 	}
 	add := func(ctx context.Context, index *FlatIndex[string]) error {
-		return index.Add(ctx, "new", "new")
+		return index.Add(ctx, map[string]string{"new": "new"})
 	}
 	swap := func(ctx context.Context, index *FlatIndex[string]) error {
 		return index.Swap(ctx, map[string]string{"new": "new"})
@@ -66,7 +66,7 @@ func TestFlatIndexCancellationDoesNotPublishUpdates(t *testing.T) {
 				"old": {1, 0, 0}, "new": {0, 1, 0}, "query": {1, 0, 0},
 			}), func() {}}
 			index := NewFlatIndex[string](&singleChunkAdapter{}, embedder)
-			assert.NoError(t, index.Add(context.Background(), "old", "old"))
+			assert.NoError(t, index.Add(context.Background(), map[string]string{"old": "old"}))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			embedder.cancel = cancel

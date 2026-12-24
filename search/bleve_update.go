@@ -117,27 +117,12 @@ func (u *bleveBuild[Doc]) prepareBatch(ctx context.Context, c change[Doc]) error
 func (u *bleveBuild[Doc]) collect(ctx context.Context, c change[Doc]) error {
 	b := u.index
 	fingerprinter, canSkip := b.adapter.(DocumentFingerprinter[Doc])
-	if c.complete() {
-		u.stats.TotalDocuments = len(c.docs)
-		for id := range b.fingerprints {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if c.removes(id) {
-				u.removed = append(u.removed, id)
-			}
-		}
-	} else {
-		u.stats.TotalDocuments = len(b.fingerprints)
-		_, exists := b.fingerprints[c.id]
-		if c.op == removeDocument && exists {
-			u.removed = append(u.removed, c.id)
-			u.stats.TotalDocuments--
-		}
-		if c.op == addDocument && !exists {
-			u.stats.TotalDocuments++
-		}
+	total, removed, err := planDocuments(ctx, c, b.fingerprints)
+	if err != nil {
+		return err
 	}
+	u.stats.TotalDocuments = total
+	u.removed = removed
 	for _, id := range u.removed {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -163,9 +148,6 @@ func (u *bleveBuild[Doc]) collect(ctx context.Context, c change[Doc]) error {
 		}
 		value, err := b.adapter.Convert(doc)
 		if err != nil {
-			if c.op == addDocument {
-				return fmt.Errorf("search: bleve adapter convert failed: %w", err)
-			}
 			return fmt.Errorf("search: bleve adapter convert failed for %s: %w", id, err)
 		}
 		if err := ctx.Err(); err != nil {

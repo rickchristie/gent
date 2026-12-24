@@ -79,7 +79,9 @@ func runFusedOperation(ctx context.Context, index *FusedIndex[string], name stri
 		results, err := index.Search(ctx, "query", 10)
 		return fusedOperationResult{results, err}
 	case "add":
-		return fusedOperationResult{err: index.Add(ctx, "unexpected", "unexpected")}
+		return fusedOperationResult{err: index.Add(ctx, map[string]string{
+			"unexpected": "unexpected",
+		})}
 	case "swap":
 		return fusedOperationResult{err: index.Swap(ctx, map[string]string{"unexpected": "unexpected"})}
 	default:
@@ -141,7 +143,7 @@ func TestFusedIndexCanceledLockWait(t *testing.T) {
 				switch tc.input.holder {
 				case "add":
 					holderDone <- fusedOperationResult{
-						err: index.Add(context.Background(), "held", "held document")}
+						err: index.Add(context.Background(), map[string]string{"held": "held document"})}
 				case "swap":
 					holderDone <- fusedOperationResult{err: index.Swap(context.Background(),
 						map[string]string{"held": "held document"})}
@@ -214,7 +216,7 @@ func TestFusedIndexCanceledLockWait(t *testing.T) {
 			results, err := index.Search(live, "query", 10)
 			assert.Equal(t, fusedOperationResult{want, nil}, fusedOperationResult{results, err})
 			// Both lock modes must remain usable; a canceled waiter must not keep any permits.
-			if !assert.NoError(t, index.Add(live, "after", "after")) {
+			if !assert.NoError(t, index.Add(live, map[string]string{"after": "after"})) {
 				return
 			}
 			if !assert.NoError(t, index.Swap(live, map[string]string{"after": "after"})) {

@@ -35,28 +35,73 @@ const (
 	syncCatalog indexOperation = "sync"
 	// swapCatalog requests the existing bulk replacement behavior.
 	swapCatalog indexOperation = "swap"
-	// addDocument inserts or replaces a single ID.
-	addDocument indexOperation = "add"
-	// removeDocument deletes a single ID.
-	removeDocument indexOperation = "remove"
+	// addDocuments inserts or replaces the supplied IDs.
+	addDocuments indexOperation = "add"
+	// removeDocuments deletes the supplied IDs.
+	removeDocuments indexOperation = "remove"
 )
 
 type change[Doc any] struct {
 	op   indexOperation
 	docs map[string]Doc
-	id   string
+	ids  []string
+}
+
+// Deduplicate once for all sources. Keep the caller's order and slice intact.
+func removal[Doc any](ids []string) change[Doc] {
+	if len(ids) < 2 {
+		return change[Doc]{op: removeDocuments, ids: ids}
+	}
+	seen := make(map[string]bool, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	return change[Doc]{op: removeDocuments, ids: unique}
 }
 
 func (c change[Doc]) complete() bool {
 	return c.op == syncCatalog || c.op == swapCatalog
 }
 
-func (c change[Doc]) removes(id string) bool {
-	if !c.complete() {
-		return c.op == removeDocument && id == c.id
+func (c change[Doc]) empty() bool {
+	return !c.complete() && len(c.docs) == 0 && len(c.ids) == 0
+}
+
+// Both indexes must count the same IDs for the publication. Only a complete
+// catalog needs a scan of IDs that the caller did not supply.
+func planDocuments[Doc, Entry any](
+	ctx context.Context, c change[Doc], current map[string]Entry,
+) (total int, removed []string, err error) {
+	if c.complete() {
+		for id := range current {
+			if err := ctx.Err(); err != nil {
+				return 0, nil, err
+			}
+			if _, present := c.docs[id]; !present {
+				removed = append(removed, id)
+			}
+		}
+		return len(c.docs), removed, nil
 	}
-	_, present := c.docs[id]
-	return !present
+	for _, id := range c.ids {
+		if _, present := current[id]; present {
+			removed = append(removed, id)
+		}
+	}
+	total = len(current) - len(removed)
+	for id := range c.docs {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, err
+		}
+		if _, present := current[id]; !present {
+			total++
+		}
+	}
+	return total, removed, nil
 }
 
 // A generation is a receipt for one publication across the built-in indexes.
@@ -102,6 +147,9 @@ type backend[Doc any] interface {
 }
 
 func updateIndex[Doc any](ctx context.Context, index backend[Doc], c change[Doc]) error {
+	if c.empty() {
+		return ctx.Err()
+	}
 	w := index.writerLock()
 	if err := w.Acquire(ctx, 1); err != nil {
 		return err

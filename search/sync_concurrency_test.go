@@ -28,7 +28,7 @@ func TestFusedSearchDuringPreparation(t *testing.T) {
 			"flat_raw": 1.0, "flat_normalized": 1.0, "flat_weighted": 1.0,
 		}}}, context.DeadlineExceeded}
 	tests := []testCase{
-		{"add", input{addDocument}, before},
+		{"add", input{addDocuments}, before},
 		{"swap", input{swapCatalog}, before},
 		{"sync", input{syncCatalog}, before},
 	}
@@ -36,13 +36,14 @@ func TestFusedSearchDuringPreparation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			idx, model, release := newHeldFusedIndex(t)
 			ctx := t.Context()
-			require.NoError(t, idx.Add(ctx, "prior", "after"))
+			require.NoError(t, idx.Add(ctx, map[string]string{"prior": "after"}))
 			done := make(chan error, 1)
 			go func() {
 				docs := map[string]string{"held": "held document"}
 				switch tc.input.op {
-				case addDocument:
-					done <- idx.Add(ctx, "held", docs["held"])
+				case addDocuments:
+					docs["prior"] = "held document"
+					done <- idx.Add(ctx, docs)
 				case swapCatalog:
 					done <- idx.Swap(ctx, docs)
 				case syncCatalog:

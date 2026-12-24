@@ -214,15 +214,16 @@ func (f *FlatIndex[Doc]) Load(ctx context.Context) (bool, error) {
 	return loadIndex[Doc](ctx, f)
 }
 
-// Add inserts or replaces a document. It checks the new chunk count before embedding.
-// With a cache, a write failure returns an error and keeps the previous live document.
-func (f *FlatIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
-	return updateIndex(ctx, f, change[Doc]{op: addDocument, id: id, docs: map[string]Doc{id: doc}})
+// Add inserts or replaces the supplied IDs together. It checks the final chunk count
+// before embedding. A failed write keeps the previous live documents. Omitted IDs stay
+// indexed. A nil or empty map makes no changes.
+func (f *FlatIndex[Doc]) Add(ctx context.Context, docs map[string]Doc) error {
+	return updateIndex(ctx, f, change[Doc]{op: addDocuments, docs: docs})
 }
 
-// Remove deletes all chunks for one ID, including its cached fingerprint.
-func (f *FlatIndex[Doc]) Remove(id string) error {
-	return updateIndex(context.Background(), f, change[Doc]{op: removeDocument, id: id})
+// Remove deletes the chunks and cached fingerprints for the supplied IDs together.
+func (f *FlatIndex[Doc]) Remove(ids ...string) error {
+	return updateIndex(context.Background(), f, removal[Doc](ids))
 }
 
 // Swap replaces all documents. As before, a cache failure permits an in-memory
@@ -261,23 +262,6 @@ func (f *FlatIndex[Doc]) embedBatch(
 		return nil, fmt.Errorf("search: embedding shape invalid%s: %w", where, err)
 	}
 	return embeddings, nil
-}
-
-// removeLocked removes all vectors for a document ID. Caller must hold f.mu write lock.
-// Unused capacity is zeroed to release references.
-func (f *FlatIndex[Doc]) removeLocked(id string) {
-	n := 0
-	for _, sv := range f.vectors {
-		if sv.docID != id {
-			f.vectors[n] = sv
-			n++
-		}
-	}
-	// Zero out unused tail to release memory.
-	for i := n; i < len(f.vectors); i++ {
-		f.vectors[i] = storedVector{}
-	}
-	f.vectors = f.vectors[:n]
 }
 
 func validateEmbeddingBatch(embeddings [][]float32, chunkCount int, wantDim int) error {

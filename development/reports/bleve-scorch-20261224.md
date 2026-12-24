@@ -29,9 +29,9 @@ amd64, Go 1.24.10, a Ryzen 7 5800HS and local storage. Each process ran on two c
 | One full Sync with the same 20 edits | 19.60 ms | 13.89 ms |
 | Bytes written for one Sync through Close | 1.64 MiB | 0.34 MiB |
 
-Use one `Sync` for a burst of edits if the application already has the full catalog.
-Each separate `Add` can write a segment and cause a merge. Keep `Add` for changes that
-must be published individually. Gent does not delay publication to combine writes.
+In v0.24.0, one `Sync` avoided repeated writes when the full catalog was available.
+Each separate `Add` can write a segment and cause a merge. Starting in v0.25.0, applications
+can send [only the edited documents in one call](search-batches-20261224.md).
 
 In memory, the median build fell from 382 to 220 ms and search p95 from 8.11 to 2.30 ms.
 The 20 separate edits took 25.14 and 26.99 ms. Their timing ranges overlapped.

@@ -90,14 +90,15 @@ func (f *FusedIndex[Doc]) Search(
 	return f.fuser.Fuse(results, topK)
 }
 
-// Add inserts or replaces one document in all sources.
-func (f *FusedIndex[Doc]) Add(ctx context.Context, id string, doc Doc) error {
-	return f.update(ctx, change[Doc]{op: addDocument, id: id, docs: map[string]Doc{id: doc}})
+// Add sends the supplied replacements and insertions to each source in one call.
+// Omitted IDs stay indexed. A nil or empty map makes no changes.
+func (f *FusedIndex[Doc]) Add(ctx context.Context, docs map[string]Doc) error {
+	return f.update(ctx, change[Doc]{op: addDocuments, docs: docs})
 }
 
-// Remove deletes one document from all sources.
-func (f *FusedIndex[Doc]) Remove(id string) error {
-	return f.update(context.Background(), change[Doc]{op: removeDocument, id: id})
+// Remove sends the distinct IDs to each source in one call. No IDs means no change.
+func (f *FusedIndex[Doc]) Remove(ids ...string) error {
+	return f.update(context.Background(), removal[Doc](ids))
 }
 
 // Swap replaces the complete catalog. Each built-in FlatIndex with a chunk limit
@@ -203,6 +204,9 @@ func (f *FusedIndex[Doc]) Load(ctx context.Context) (bool, error) {
 }
 
 func (f *FusedIndex[Doc]) update(ctx context.Context, c change[Doc]) error {
+	if c.empty() {
+		return ctx.Err()
+	}
 	release, err := f.lock(ctx)
 	if err != nil {
 		return err
@@ -211,7 +215,7 @@ func (f *FusedIndex[Doc]) update(ctx context.Context, c change[Doc]) error {
 	plans := make(map[string]*indexBuild)
 	var first generation
 	same, changed := true, false
-	// Check all chunk budgets before embedding, including for a one-document replacement.
+	// Check all chunk budgets before embedding, including partial replacements.
 	for _, name := range f.prepareNames {
 		source := f.source(name)
 		if source == nil {
@@ -248,7 +252,7 @@ func (f *FusedIndex[Doc]) update(ctx context.Context, c change[Doc]) error {
 			return err
 		}
 		if build := plans[name]; build != nil {
-			// A retry of one document cannot certify unrelated documents after a partial
+			// Retrying a subset cannot certify unrelated documents after a partial
 			// write. Only a complete reconciliation can issue a new common receipt.
 			next := revision
 			if !same && !c.complete() {
@@ -270,10 +274,10 @@ func (f *FusedIndex[Doc]) update(ctx context.Context, c change[Doc]) error {
 
 func (c change[Doc]) apply(ctx context.Context, index SearchIndex[Doc]) error {
 	switch c.op {
-	case addDocument:
-		return index.Add(ctx, c.id, c.docs[c.id])
-	case removeDocument:
-		return index.Remove(c.id)
+	case addDocuments:
+		return index.Add(ctx, c.docs)
+	case removeDocuments:
+		return index.Remove(c.ids...)
 	case syncCatalog:
 		if incremental, ok := index.(SyncIndex[Doc]); ok {
 			return incremental.Sync(ctx, c.docs)

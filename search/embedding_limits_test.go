@@ -131,7 +131,7 @@ func TestTruncatedCacheCannotBypassInputLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, want, 1)
 	replace()
-	err = index.Add(ctx, "id", long)
+	err = index.Add(ctx, map[string]string{"id": long})
 	assert.ErrorIs(t, err, ErrInputTooLong)
 	assert.EqualError(t, err, "search: embedding failed: "+failure)
 	hits, err := index.Search(ctx, long, 1)

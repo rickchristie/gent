@@ -182,8 +182,16 @@ func TestPolicySyncMatchesRebuild(t *testing.T) {
 					Keywords:         []string{"deposit", n, "rent"},
 					SyntheticQueries: []string{"How to pay? " + n},
 				}
+				second := "policy-" + strconv.Itoa((step+1)%21)
+				if second == id {
+					second = "policy-" + strconv.Itoa(step%21)
+				}
 				switch rng.Intn(8) {
-				case 0, 1:
+				case 0:
+					delete(docs, id)
+					delete(docs, second)
+					require.NoError(t, active.both.Remove(id, second, id))
+				case 1:
 					delete(docs, id)
 					require.NoError(t, active.both.Remove(id))
 				case 2:
@@ -194,9 +202,15 @@ func TestPolicySyncMatchesRebuild(t *testing.T) {
 				case 4:
 					docs[id] = doc
 					require.NoError(t, active.both.Swap(ctx, docs))
+				case 5, 6:
+					other := &Policy{Id: second, FullContent: "Pay deposit " + n}
+					docs[id], docs[second] = doc, other
+					require.NoError(t, active.both.Add(ctx, map[string]*Policy{
+						id: doc, second: other,
+					}))
 				default:
 					docs[id] = doc
-					require.NoError(t, active.both.Add(ctx, id, doc))
+					require.NoError(t, active.both.Add(ctx, map[string]*Policy{id: doc}))
 				}
 				fresh := openPolicyCatalog(t, model, "", tc.input.snippets)
 				require.NoError(t, fresh.both.Swap(ctx, docs))

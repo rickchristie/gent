@@ -1,4 +1,4 @@
-Use `Add` and `Remove` for individual changes. Give `Sync` the complete catalog to repair missed
+Use `Add` and `Remove` for changed IDs. Give `Sync` the complete catalog to repair missed
 updates. Use `Load` to start from disk without reading source documents. All three built-in
 indexes support these operations. In-memory indexing remains the default.
 
@@ -99,10 +99,12 @@ Implement `SearchIndex[Doc]` for another store. Implement ChunkAdapter for vecto
 BleveAdapter for keyword fields and queries. A custom Fuser combines named source results. Keep
 concurrent updates and reads safe. Close owned resources after their users finish.
 
-The original `SearchIndex` interface is unchanged. Implement `SyncIndex[Doc]` for incremental
-updates. Otherwise `FusedIndex.Sync` calls your `Swap`. Implement `LoadableIndex` to check and
-restore your own saved catalog. Without it, a fused load returns false. A custom index must
-verify its own consistency. Gent can compare publication IDs only for its built-in sources.
+Implement `Add(ctx context.Context, docs map[string]Doc) error` and `Remove(ids ...string) error`
+alongside `Search` and `Swap`. Each method receives the whole update. Keep the input read-only.
+Implement `SyncIndex[Doc]` for incremental reconciliation. Otherwise `FusedIndex.Sync` calls
+your `Swap`. Implement `LoadableIndex` to check and restore your own saved catalog. Without it,
+a fused load returns false. A custom index must verify its own consistency. Gent can compare
+publication IDs only for its built-in sources.
 
 ## Replace the catalog
 
@@ -131,7 +133,8 @@ chunk field. An explicit zero allows only an empty index. Use a nonnegative limi
 a limit or a cache, `Swap` embeds one document at a time.
 
 `ChunkCount()` reads the published index. A rejected replacement leaves its count and results
-unchanged. `Add` excludes chunks for the ID it replaces. `Remove` frees that space.
+unchanged. `Add` excludes all chunks it replaces before checking the new count. One document
+can grow if another shrinks in the same update. `Remove` frees space for future updates.
 
 `FusedIndex` checks each directly registered vector index with a limit before the first
 embedding or publication. Each limit applies to its own source.
@@ -185,20 +188,25 @@ A damaged file or exceeded limit gives `false` and an error. Gent only reads a c
 For a vector file written before Gent v0.22.0, use `Sync` with the full catalog. This recomputes
 every vector before publishing the new index. A partial update cannot repair the old file.
 
-### Apply individual changes
+### Apply changed IDs
 
-Read the latest document from your source. In this example one policy changed and another
-was removed. Both calls also update persistent storage when configured.
+If 20 of 1,000 policies changed, pass just those 20 in `changed`, a map from ID to the latest
+policy. Put deleted IDs in `removed`, a slice of strings. The other policies stay indexed.
 
 {{example:search-cache-events}}
 
-The writer serializes updates. Searches can use the last publication during conversion and
-embedding. A search can wait during publication. Use a context with a deadline for work
-that can wait on another writer. A native transaction already in progress can finish.
+For a single policy, use `index.Add(ctx, map[string]*policy.Policy{doc.Id: doc})`. A nil or
+empty map makes no changes. Use `index.Remove("tour", "fee")` to delete two policies.
+No arguments, repeated IDs and missing IDs need no special handling.
 
-For many edits at once, use one `Sync` when the full catalog is available. Each separate
-Scorch commit can write and merge segments. Always include unchanged documents in `Sync`.
-Gent removes IDs missing from the catalog.
+Group related edits to avoid repeated Scorch commits and segment merges. Each `Add` checks
+all changed documents before inference and sends distinct missing inputs to the embedder in
+one batch. Choose a batch size that fits your embedder. A search can still use the previous
+publication during preparation. It can wait during publication. A native transaction already
+in progress can finish even if the context expires.
+
+Each call publishes separately. If a search must see insertions and deletions together, use
+one `Sync` with all 1,000 current policies. Any ID missing from `Sync` is removed.
 
 ### Reconcile the full catalog
 
@@ -215,7 +223,7 @@ document inference and cache writes when fingerprints match.
 
 There is no transaction across the two engines. A write can succeed for one source and fail
 for another. A failed update identifies the source. Retry `Sync` with the latest full catalog.
-A successful retry of just one ID cannot certify other IDs after a partial write. Only a full
+A successful retry of a subset cannot certify other IDs after a partial write. Only a full
 reconciliation gives the sources a common publication ID again.
 
 ### Define what changes a document

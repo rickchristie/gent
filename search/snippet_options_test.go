@@ -38,7 +38,7 @@ func TestBleveWithoutSnippetText(t *testing.T) {
 				idx, err := NewBleveIndex(&offsetBleveAdapter{termVectors: tc.input.vectors}, opts...)
 				require.NoError(t, err)
 				t.Cleanup(func() { assert.NoError(t, idx.Close()) })
-				require.NoError(t, idx.Add(t.Context(), "policy", tc.input.doc))
+				require.NoError(t, idx.Add(t.Context(), map[string]map[string]any{"policy": tc.input.doc}))
 				hits, err := idx.Search(t.Context(), "refund", 1)
 				require.NoError(t, err)
 				return hits
@@ -100,13 +100,12 @@ func TestFlatWithoutSnippetText(t *testing.T) {
 				}
 			}
 			docs := map[string]string{"a": "policy", "b": "synthetic"}
-			require.NoError(t, idx.Add(t.Context(), "a", docs["a"]))
-			require.NoError(t, idx.Add(t.Context(), "b", docs["b"]))
+			require.NoError(t, idx.Add(t.Context(), docs))
 			check()
 			require.NoError(t, idx.Swap(t.Context(), docs))
 			check()
 			probe.calls = indexingCalls{}
-			assert.EqualError(t, idx.Add(t.Context(), "a", "invalid"), tc.expected.err)
+			assert.EqualError(t, idx.Add(t.Context(), map[string]string{"a": "invalid"}), tc.expected.err)
 			err := idx.Swap(t.Context(), map[string]string{"a": "invalid"})
 			assert.EqualError(t, err, tc.expected.err)
 			assert.Equal(t, indexingCalls{}, probe.calls)
