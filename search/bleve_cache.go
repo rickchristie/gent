@@ -8,13 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/blevesearch/bleve/v2"
-	"github.com/blevesearch/bleve/v2/index/upsidedown"
-	"github.com/blevesearch/bleve/v2/index/upsidedown/store/boltdb"
+	"github.com/blevesearch/bleve/v2/index/scorch"
 	"github.com/blevesearch/bleve/v2/mapping"
 	"github.com/gofrs/flock"
 )
@@ -28,7 +26,8 @@ type BleveCacheConfig struct {
 	IndexVersion string
 }
 
-// WithBlevePersistentCache uses native Bleve storage. One index owns Path until Close.
+// WithBlevePersistentCache uses Scorch storage. One index owns Path until Close.
+// An index from another engine needs a complete Sync before it can serve searches.
 func WithBlevePersistentCache(config BleveCacheConfig) BleveOption {
 	return func(c *bleveConfig) { c.cache = &config }
 }
@@ -36,6 +35,7 @@ func WithBlevePersistentCache(config BleveCacheConfig) BleveOption {
 type bleveStore struct {
 	lock     *flock.Flock
 	path     string
+	mapping  mapping.IndexMapping
 	identity cacheDigest
 	exists   bool
 	active   bool
@@ -56,7 +56,7 @@ func openBleveStore(
 	if err != nil {
 		return nil, fmt.Errorf("search: encode Bleve mapping: %w", err)
 	}
-	key := fmt.Appendf(fields, " gent-bleve-v1 %q %t", cfg.IndexVersion, canSkip)
+	key := fmt.Appendf(fields, " gent-bleve-v2 %s %q %t", scorch.Name, cfg.IndexVersion, canSkip)
 	path, err := filepath.Abs(cfg.Path)
 	if err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func openBleveStore(
 		return nil, fmt.Errorf("search: Bleve cache %q already has a writer", path)
 	}
 	return &bleveStore{
-		path: filepath.Join(path, "gent-bleve"), identity: sha256.Sum256(key), lock: lock,
+		path: filepath.Join(path, "gent-bleve"), mapping: m, identity: sha256.Sum256(key), lock: lock,
 	}, nil
 }
 
@@ -83,19 +83,13 @@ func (s *bleveStore) receipt(revision generation, docs int) []byte {
 	return binary.LittleEndian.AppendUint64(data, uint64(docs))
 }
 
-func (s *bleveStore) create(m mapping.IndexMapping) (bleve.Index, error) {
-	// Only replace Gent's own files. Never recursively delete an application path.
+func (s *bleveStore) create() (bleve.Index, error) {
 	if s.exists {
-		for _, name := range []string{"checksum", "index_meta.json", "store"} {
-			err := os.Remove(filepath.Join(s.path, name))
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
+		if err := s.clear(); err != nil {
+			return nil, err
 		}
 	}
-	// The same index type as NewMemOnly preserves scoring and term locations.
-	// Bolt commits the document changes and private metadata as one durable batch.
-	idx, err := bleve.NewUsing(s.path, m, upsidedown.Name, boltdb.Name, nil)
+	idx, err := newScorchIndex(s.path, s.mapping)
 	if err != nil {
 		return nil, fmt.Errorf("search: create Bleve catalog: %w", err)
 	}
@@ -121,7 +115,8 @@ func (s *bleveStore) open(ctx context.Context) (
 		return nil, none, nil, errors.New("search: Bleve catalog path must be a local directory")
 	}
 	s.exists = true
-	if err := s.verify(ctx); err != nil {
+	compatible, latest, err := s.verify(ctx)
+	if err != nil || !compatible {
 		if errors.Is(err, os.ErrNotExist) {
 			err = errors.Join(errBleveDamage, err)
 		}
@@ -131,19 +126,22 @@ func (s *bleveStore) open(ctx context.Context) (
 	if err != nil {
 		return nil, none, nil, fmt.Errorf("%w: open: %w", errBleveDamage, err)
 	}
-	rev, docs, err := s.read(ctx, idx)
+	rev, docs, err := s.read(ctx, idx, latest)
 	if err != nil || docs == nil {
 		return nil, none, nil, errors.Join(err, idx.Close())
 	}
 	return idx, rev, docs, nil
 }
 
-func (s *bleveStore) read(ctx context.Context, idx bleve.Index) (
+func (s *bleveStore) read(ctx context.Context, idx bleve.Index, latest []byte) (
 	revision generation, docs map[string]cacheDigest, err error,
 ) {
 	record, err := idx.GetInternal(catalogKey)
 	if err != nil {
 		return revision, nil, err
+	}
+	if latest != nil && !bytes.Equal(record, latest) {
+		return revision, nil, fmt.Errorf("%w: Scorch opened an older catalog", errBleveDamage)
 	}
 	if len(record) != sha256.Size+len(revision)+8 {
 		return revision, nil, errBleveDamage
@@ -196,64 +194,6 @@ func (s *bleveStore) read(ctx context.Context, idx bleve.Index) (
 		return revision, nil, errBleveDamage
 	}
 	return revision, docs, nil
-}
-
-// Bolt protects transaction boundaries. Check the closed files too, since a damaged
-// posting list can leave the document count and the fingerprints unchanged. Hash once
-// on shutdown and startup, never on the single-document update path.
-func (s *bleveStore) checksum(ctx context.Context) ([]byte, error) {
-	digest := sha256.New()
-	buf := make([]byte, 64<<10)
-	for _, name := range []string{"index_meta.json", "store"} {
-		path := filepath.Join(s.path, name)
-		info, err := os.Lstat(path)
-		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() || info.Size() == 0 {
-			return nil, errBleveDamage
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			return nil, err
-		}
-		for err == nil {
-			if err = ctx.Err(); err != nil {
-				break
-			}
-			var n int
-			n, err = file.Read(buf)
-			digest.Write(buf[:n])
-		}
-		if err == io.EOF {
-			err = nil
-		}
-		if err = errors.Join(err, file.Close()); err != nil {
-			return nil, err
-		}
-	}
-	return digest.Sum(nil), nil
-}
-
-func (s *bleveStore) verify(ctx context.Context) error {
-	path := filepath.Join(s.path, "checksum")
-	expected, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	digest, err := s.checksum(ctx)
-	if err != nil {
-		return err
-	}
-	// After an unclean exit, Bolt recovers the last commit. The native receipt
-	// and per-document fingerprints must still pass all checks in read.
-	if expected == nil {
-		return nil
-	}
-	if !bytes.Equal(expected, digest) {
-		return errBleveDamage
-	}
-	return os.Remove(path)
 }
 
 func (s *bleveStore) close() error {

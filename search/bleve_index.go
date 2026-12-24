@@ -5,13 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/blevesearch/bleve/v2"
+	"github.com/blevesearch/bleve/v2/index/scorch"
 	"github.com/blevesearch/bleve/v2/mapping"
 	blevesearch "github.com/blevesearch/bleve/v2/search"
 )
@@ -107,7 +110,7 @@ func WithKneeTruncation(enabled bool) BleveOption {
 	return func(c *bleveConfig) { c.kneeTruncation = enabled }
 }
 
-// BleveIndex provides BM25 full-text search via Bleve.
+// BleveIndex provides full-text search with Bleve's Scorch engine.
 //
 // Documents are converted to Bleve's format via a [BleveAdapter], which controls the index
 // schema, document conversion, and query construction. BleveIndex handles the Bleve lifecycle,
@@ -130,12 +133,20 @@ type BleveIndex[Doc any] struct {
 	fingerprints map[string]cacheDigest
 	revision     generation
 	stats        IndexingStats
+	cleanup      runtime.Cleanup
 	closed       bool
+}
+
+// NewMemOnly selects UpsideDown even when the default disk index uses Scorch. An
+// empty path tells Scorch to keep segments in memory and start no disk workers.
+func newScorchIndex(path string, m mapping.IndexMapping) (bleve.Index, error) {
+	return bleve.NewUsing(path, m, scorch.Name, scorch.Name, nil)
 }
 
 // NewBleveIndex creates a BleveIndex with the given adapter. The adapter's Mapping() is used
 // to initialize the index. With [WithBlevePersistentCache], the constructor reserves the
 // directory. Load or the first update opens the catalog with the caller's context.
+// Call [BleveIndex.Close] to release the index and stop its workers.
 func NewBleveIndex[Doc any](
 	adapter BleveAdapter[Doc], opts ...BleveOption,
 ) (*BleveIndex[Doc], error) {
@@ -143,24 +154,35 @@ func NewBleveIndex[Doc any](
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	idx, err := bleve.NewMemOnly(adapter.Mapping())
+	idx, err := newScorchIndex("", adapter.Mapping())
 	if err != nil {
 		return nil, fmt.Errorf("search: bleve index creation failed: %w", err)
 	}
 	b := &BleveIndex[Doc]{adapter: adapter, index: idx, config: cfg, writers: newIndexWriter(),
 		fingerprints: make(map[string]cacheDigest)}
-	if cfg.cache != nil {
-		_, hasFingerprint := adapter.(DocumentFingerprinter[Doc])
-		b.store, err = openBleveStore(*cfg.cache, idx.Mapping(), hasFingerprint)
-		if err != nil {
-			return nil, errors.Join(err, idx.Close())
-		}
+	if cfg.cache == nil {
+		// Policy and tool searchers own private memory indexes. Scorch runs a worker
+		// even without a directory. Stop it when the last owner disappears.
+		b.cleanup = runtime.AddCleanup(b, closeMemoryIndex, idx)
+		return b, nil
+	}
+	_, hasFingerprint := adapter.(DocumentFingerprinter[Doc])
+	b.store, err = openBleveStore(*cfg.cache, idx.Mapping(), hasFingerprint)
+	if err != nil {
+		return nil, errors.Join(err, idx.Close())
 	}
 	return b, nil
 }
 
+func closeMemoryIndex(idx bleve.Index) {
+	if err := idx.Close(); err != nil {
+		log.Printf("search: close memory index: %v", err)
+	}
+}
+
 // Search returns the top-K most relevant documents for the query. The adapter's Query() builds
 // the Bleve query with field-specific boosting; BleveIndex controls the result count via topK.
+// Equal scores use ascending document ID order before the limit is applied.
 //
 // If the adapter implements [BleveIDFProvider], each result's Metadata includes the theoretical
 // maximum BM25 score under [TheoreticalMaxKey]. This enables the Fuser to normalize BM25
@@ -177,6 +199,8 @@ func (b *BleveIndex[Doc]) Search(
 	}
 
 	req := bleve.NewSearchRequestOptions(q, topK, 0, false)
+	// Segment order can change on merge. Break ties in Bleve before it discards any hits.
+	req.SortBy([]string{"-_score", "_id"})
 	if b.config.snippetText {
 		req.Highlight = bleve.NewHighlight()
 	}
@@ -184,6 +208,10 @@ func (b *BleveIndex[Doc]) Search(
 
 	var theoreticalMax float64
 	b.mu.RLock()
+	if b.index == nil {
+		b.mu.RUnlock()
+		return nil, errRequireSync
+	}
 	bleveResults, err := b.index.SearchInContext(ctx, req)
 	if err == nil && b.config.theoreticalMaxNormalization {
 		if provider, ok := b.adapter.(BleveIDFProvider); ok {
@@ -279,7 +307,13 @@ func (b *BleveIndex[Doc]) Close() error {
 		return nil
 	}
 	b.closed = true
-	err := b.index.Close()
+	if b.store == nil {
+		b.cleanup.Stop()
+	}
+	var err error
+	if b.index != nil {
+		err = b.index.Close()
+	}
 	if b.store != nil {
 		err = errors.Join(err, b.store.close())
 	}

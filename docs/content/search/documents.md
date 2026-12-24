@@ -8,6 +8,10 @@ This example uses the existing policy document adapter:
 
 {{example:search-keywords}}
 
+Gent uses Bleve's Scorch engine in memory and on disk. It sorts matches by descending score,
+then by ascending document ID before applying the result limit. This keeps the same documents
+in a tie when Scorch merges segments. Close the index to stop its workers, even in memory.
+
 ## Search vectors
 
 Use an existing embedder whose owner controls its lifetime:
@@ -173,6 +177,10 @@ Apply pending changes before serving if your application requires current result
 check access to the current document before disclosing it.
 
 A missing index, incompatible settings or different publication IDs give `false, nil`.
+An index built with a different keyword engine also gives `false, nil`. Call `Sync` with the
+complete source catalog before serving queries. Gent builds a new Scorch index and can reuse
+compatible vectors. No change to `IndexVersion` is necessary for the engine switch.
+
 A damaged file or exceeded limit gives `false` and an error. Gent only reads a complete journal.
 For a vector file written before Gent v0.22.0, use `Sync` with the full catalog. This recomputes
 every vector before publishing the new index. A partial update cannot repair the old file.
@@ -187,6 +195,10 @@ was removed. Both calls also update persistent storage when configured.
 The writer serializes updates. Searches can use the last publication during conversion and
 embedding. A search can wait during publication. Use a context with a deadline for work
 that can wait on another writer. A native transaction already in progress can finish.
+
+For many edits at once, use one `Sync` when the full catalog is available. Each separate
+Scorch commit can write and merge segments. Always include unchanged documents in `Sync`.
+Gent removes IDs missing from the catalog.
 
 ### Reconcile the full catalog
 
@@ -227,9 +239,15 @@ Read `IndexingStats()` on each source. `TotalDocuments` counts the published cat
 `ComputedEmbeddings` counts new vectors. Reuse includes identical inputs in the same build.
 After a successful startup load, all documents and embeddings count as reused.
 
-Bleve commits each batch with its fingerprints. The vector cache writes a checksummed change
-log and syncs it to disk before returning. Gent compacts it during later updates. Old records
-can remain on disk until compaction. Keep space for both the old file and a replacement.
+Scorch commits each batch with its fingerprints and publication ID. Gent checks the closed
+index files on startup. After a worker exits without closing the index, Gent checks that the
+loaded publication matches the latest committed one. A failed disk write can leave an edit
+visible in Scorch memory. Gent closes that handle to prevent searches from seeing the edit.
+Correct the storage problem and call `Sync` with the full catalog.
+
+The vector cache writes a checksummed change log and syncs it to disk before returning.
+Gent compacts it during later updates. Old records can remain on disk until compaction.
+Keep space for both the old file and a replacement.
 `MaxBytes` limits each vector file to 256 MiB by default. The chunk limit applies separately.
 A crash during a write can require a rebuild from the source catalog.
 

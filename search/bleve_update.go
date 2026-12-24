@@ -68,6 +68,9 @@ func (b *BleveIndex[Doc]) install(
 	b.index, b.revision, b.fingerprints = idx, revision, docs
 	b.store.active = true
 	b.stats = IndexingStats{TotalDocuments: len(docs), ReusedDocuments: len(docs)}
+	if old == nil {
+		return nil
+	}
 	return old.Close()
 }
 
@@ -81,18 +84,34 @@ func (b *BleveIndex[Doc]) prepare(ctx context.Context, c change[Doc]) (*indexBui
 		stats.CacheError = err
 	}
 	// A partial update cannot reconstruct missing documents from an incompatible index.
-	if !c.complete() && b.store != nil && !b.store.active && b.store.exists {
+	if !c.complete() && b.store != nil && !b.store.active && (b.store.exists || b.index == nil) {
 		return nil, errRequireSync
 	}
-	build := &bleveBuild[Doc]{index: b, batch: b.index.NewBatch(), stats: stats,
+	build := &bleveBuild[Doc]{index: b, stats: stats,
 		updated: make(map[string]cacheDigest)}
-	if err := build.collect(ctx, c); err != nil {
+	if err := build.prepareBatch(ctx, c); err != nil {
 		return nil, err
 	}
 	return &indexBuild{
 		previous: b.revision, commit: build.commit,
 		changed: b.revision == (generation{}) || len(build.updated)+len(build.removed) > 0,
 	}, nil
+}
+
+func (u *bleveBuild[Doc]) prepareBatch(ctx context.Context, c change[Doc]) error {
+	b := u.index
+	if b.index != nil {
+		u.batch = b.index.NewBatch()
+		return u.collect(ctx, c)
+	}
+	// The last write failed and no valid catalog could reopen. Prepare the replacement
+	// with the original mapping without exposing an empty index to searches.
+	tmp, err := newScorchIndex("", b.store.mapping)
+	if err != nil {
+		return err
+	}
+	u.batch = tmp.NewBatch()
+	return errors.Join(u.collect(ctx, c), tmp.Close())
 }
 
 func (u *bleveBuild[Doc]) collect(ctx context.Context, c change[Doc]) error {
@@ -176,7 +195,7 @@ func (u *bleveBuild[Doc]) commit(ctx context.Context, revision generation) error
 	// Conversion and all chunk checks must succeed before replacing a stale
 	// native index. The new store uses the same mapping as this prepared batch.
 	if b.store != nil && !b.store.active {
-		idx, err := b.store.create(b.index.Mapping())
+		idx, err := b.store.create()
 		if err != nil {
 			return err
 		}
@@ -198,7 +217,7 @@ func (u *bleveBuild[Doc]) commit(ctx context.Context, revision generation) error
 		// Bleve commits documents, fingerprints and the receipt in the same transaction.
 		// Advance the in-memory comparison keys only when that transaction succeeds.
 		if err := b.index.Batch(u.batch); err != nil {
-			return err
+			return b.failedBatch(err)
 		}
 		for _, id := range u.removed {
 			delete(b.fingerprints, id)
@@ -210,4 +229,17 @@ func (u *bleveBuild[Doc]) commit(ctx context.Context, revision generation) error
 	}
 	b.stats = u.stats
 	return nil
+}
+
+// Scorch can publish a segment in memory before its disk write fails. Stop the retry
+// worker before unlocking. The next load or update must read the durable fingerprints
+// again, even if the caller retries with the exact catalog from before the failure.
+func (b *BleveIndex[Doc]) failedBatch(err error) error {
+	if b.store == nil {
+		return err
+	}
+	failed := b.index
+	b.index, b.fingerprints, b.revision = nil, nil, generation{}
+	b.store.active = false
+	return errors.Join(err, failed.Close())
 }

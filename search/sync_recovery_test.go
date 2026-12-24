@@ -170,7 +170,7 @@ func TestDamagedCatalogRepair(t *testing.T) {
 			f.close(t)
 			path := filepath.Join(cfg.Path, cacheFileName)
 			if tc.input.lexical {
-				path = filepath.Join(cfg.Path, "gent-bleve", "store")
+				path = filepath.Join(cfg.Path, "gent-bleve", "store", "root.bolt")
 			}
 			data, err := os.ReadFile(path)
 			require.NoError(t, err)

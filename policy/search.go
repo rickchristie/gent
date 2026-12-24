@@ -2,6 +2,7 @@ package policy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -110,6 +111,7 @@ func NewPolicySearchTool(
 	}
 
 	if err := fusedIdx.Swap(ctx, docs); err != nil {
+		err = errors.Join(err, bleveIdx.Close())
 		return nil, fmt.Errorf("policy: failed to index policies: %w", err)
 	}
 

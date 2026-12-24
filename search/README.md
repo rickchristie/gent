@@ -113,21 +113,25 @@ for the number of chunks in the published vector index. See the
 
 ### Reuse document embeddings
 
-Use `WithBlevePersistentCache(BleveCacheConfig{Path: words, IndexVersion: "v1"})` for
-native lexical storage. Open one `FlatIndexCache` for vectors and pass it to
-`WithPersistentCache(cache)`. Use private local directories. Close the Bleve index and cache
-when finished. In-memory indexes need no storage options.
+Bleve uses Scorch in memory and on disk. Use
+`WithBlevePersistentCache(BleveCacheConfig{Path: words, IndexVersion: "v1"})` for disk storage.
+Open one `FlatIndexCache` for vectors and pass it to `WithPersistentCache(cache)`. Use private
+local directories. Close the Bleve index and cache when finished. In-memory indexes need no
+storage options. Close an in-memory Bleve index to stop its worker.
 
 - `loaded, err := index.Load(ctx)` restores a compatible catalog without source documents
   or inference. A fused load requires the same publication on every built-in source.
+  An index from another keyword engine gives a cache miss. Rebuild it with a full `Sync`.
 - `index.Sync(ctx, docs)` reconciles the full catalog. Nil is an error. An empty map clears it.
+  Use one `Sync` for a burst of changes to avoid repeated Scorch commits and segment merges.
 - `index.Add(ctx, id, doc)` and `index.Remove(id)` persist one change. A vector update
   appends a checksummed record. Periodic compaction reclaims old records.
 
 After a partial failure, retry `Sync` with the full source. Each source can reuse its own
 successful work. A `DocumentFingerprinter` avoids unchanged conversions and chunking. A vector
 can serve identical embedding inputs. Read each source's `IndexingStats()` for the counts.
-If a query matches several indexed fields, Bleve uses field name order to select the first
+Bleve sorts by descending score and then ascending document ID before the result limit.
+If a query matches several indexed fields, Gent uses field name order to select the first
 available highlight and the first matching location. Ranking uses a stable term order.
 The application decides when data is fresh and checks access before disclosing a result.
 See [setup and recovery](../docs/content/search/documents.md#reuse-embeddings-across-restarts).

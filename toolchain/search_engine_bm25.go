@@ -22,7 +22,7 @@ func NewBleveToolSearcher() *IndexToolSearcher {
 		search.WithTheoreticalMaxConfidenceThreshold(0),
 	)
 	if err != nil {
-		// BleveIndex with NewMemOnly should never fail — this would be a programming error.
+		// The in-memory index has a fixed mapping. A failure here is a programming error.
 		panic("toolchain: failed to create BleveIndex: " + err.Error())
 	}
 	return NewIndexToolSearcher("bm25", bleveIdx).
