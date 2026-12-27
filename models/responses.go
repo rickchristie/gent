@@ -1,6 +1,7 @@
 package models
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -389,11 +390,24 @@ type responseEnvelope struct {
 	} `json:"usage"`
 }
 type responseError struct {
+	Type    string `json:"type"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
-func (e *responseError) Error() string { return fmt.Sprintf("Responses %s: %s", e.Code, e.Message) }
+func (e *responseError) Error() string {
+	code := cmp.Or(e.Code, e.Type)
+	switch {
+	case code == "" && e.Message == "":
+		return "Responses error without provider details"
+	case code == "":
+		return "Responses error: " + e.Message
+	case e.Message == "":
+		return "Responses " + code
+	default:
+		return fmt.Sprintf("Responses %s: %s", code, e.Message)
+	}
+}
 
 func (m *Responses) readResponse(ctx context.Context, response *http.Response,
 	stream *providerStream, options *gent.CallOptions,
@@ -425,6 +439,7 @@ func (m *Responses) readResponse(ctx context.Context, response *http.Response,
 			Type         string           `json:"type"`
 			Delta        string           `json:"delta"`
 			Response     responseEnvelope `json:"response"`
+			Error        *responseError   `json:"error"`
 			Code         string           `json:"code"`
 			Message      string           `json:"message"`
 			OutputIndex  int              `json:"output_index"`
@@ -474,7 +489,12 @@ func (m *Responses) readResponse(ctx context.Context, response *http.Response,
 			result, err = m.convertResponse(&event.Response, options)
 			return true, err
 		case "error":
-			return false, &responseError{Code: event.Code, Message: event.Message}
+			// OpenAI can report quota failures inside an error object after HTTP 200.
+			// Other streams put the code and message directly on the event.
+			detail := cmp.Or(event.Error, &responseError{})
+			detail.Code = cmp.Or(detail.Code, event.Code)
+			detail.Message = cmp.Or(detail.Message, event.Message)
+			return false, detail
 		}
 		return false, nil
 	})
