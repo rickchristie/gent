@@ -22,7 +22,7 @@ func (s Script) toolChain() gent.ToolChain {
 		if !ok {
 			continue
 		}
-		tool := gent.DefineTool(call.Name, func(context.Context, map[string]any) (
+		tool := gent.DefineTool(call.Name, func(context.Context, gent.LoopData, map[string]any) (
 			*gent.ToolExecutionResponse, error,
 		) {
 			if call.Err != nil {

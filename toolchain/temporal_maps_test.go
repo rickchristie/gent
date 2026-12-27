@@ -79,7 +79,7 @@ func TestNativeInputValidatesDurationMapKeys(t *testing.T) {
 					return map[string]any{"type": "object", "additionalProperties": item}
 				}
 				duration := map[string]any{"type": "string", "pattern": "^[0-9]+s$"}
-				tool := gent.DefineTool("schedule", func(_ context.Context, input request) (
+				tool := gent.DefineTool("schedule", func(_ context.Context, _ gent.LoopData, input request) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					received, calls = input, calls+1

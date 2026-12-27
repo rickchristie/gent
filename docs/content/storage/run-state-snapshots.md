@@ -45,5 +45,8 @@ Do not use retained slice lengths as absolute history positions. References to a
 remain valid after those records leave execution state. A capture must not retain the whole archive
 merely because active state refers to it.
 
-Large custom LoopData can still make RunState large. Every SaveBatch must carry complete accepted
-custom data and control state. A periodic RunStateSnapshot cannot repair missing batch data.
+RunState and RunView each keep the latest checkpoint. A large [LoopData](/extend/loop-data/)
+value still adds to the size of each standalone document. A batch can reuse unchanged checkpoint
+components from the accepted prefix. The snapshot includes the current values, so a worker can
+load it and apply the tail without fetching earlier batches. You still need all accepted batches
+to reconstruct a full archive from the beginning.

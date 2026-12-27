@@ -76,6 +76,9 @@ func validateCheckpointState(checkpoint *Checkpoint, runtime RuntimeState) error
 		}
 	}
 	if checkpoint.Outcome != nil {
+		if checkpoint.Outcome.LoopData != nil {
+			return fmt.Errorf("gent: checkpoint outcome cannot contain standalone LoopData")
+		}
 		if err := validateSavedOutcome(checkpoint.Outcome); err != nil {
 			return err
 		}
@@ -86,6 +89,9 @@ func validateCheckpointState(checkpoint *Checkpoint, runtime RuntimeState) error
 		}
 	}
 	if checkpoint.LastOutcome != nil {
+		if checkpoint.LastOutcome.LoopData != nil {
+			return fmt.Errorf("gent: prior outcome cannot contain standalone LoopData")
+		}
 		if err := validateSavedOutcome(checkpoint.LastOutcome); err != nil {
 			return err
 		}

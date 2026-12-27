@@ -100,7 +100,9 @@ func TestParallelOperationFailureCancelsPeers(t *testing.T) {
 			allowFinish := make(chan struct{})
 			peerDone := make(chan bool, 1)
 			base := toolchain.New()
-			base.RegisterTool(gent.DefineTool("wait", func(ctx context.Context, _ struct{}) (
+			base.RegisterTool(gent.DefineTool("wait", func(
+				ctx context.Context, _ gent.LoopData, _ struct{},
+			) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				close(waitStarted)
@@ -113,7 +115,7 @@ func TestParallelOperationFailureCancelsPeers(t *testing.T) {
 					return &gent.ToolExecutionResponse{Status: gent.ToolExecuted}, nil
 				}
 			}).MustBuild())
-			base.RegisterTool(gent.DefineTool("fail", func(context.Context, struct{}) (
+			base.RegisterTool(gent.DefineTool("fail", func(context.Context, gent.LoopData, struct{}) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				return nil, test.input.failure

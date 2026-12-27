@@ -24,12 +24,21 @@ func (runner *Runner[T]) HasRecorder() bool { return runner.config.Recorder != n
 func (runner *Runner[T]) NewExecutionContext(
 	ctx context.Context, name string,
 ) (*ExecutionContext, error) {
+	return runner.newExecutionContext(ctx, name, nil)
+}
+
+func (runner *Runner[T]) newExecutionContext(
+	ctx context.Context, name string, data LoopData,
+) (*ExecutionContext, error) {
 	config, err := resolveConfig(runner.config)
 	if err != nil {
 		return nil, fmt.Errorf("gent: prepare execution configuration: %w", err)
 	}
+	if data == nil {
+		data = config.NewLoopData()
+	}
 	execCtx := &ExecutionContext{ownerCtx: ctx, config: config, runner: runner,
-		goCtx: ctx, cancel: func(error) {}, name: name, data: config.NewLoopData(),
+		goCtx: ctx, cancel: func(error) {}, name: name, data: data,
 		limits: config.Limits, startTime: time.Now()}
 	prepared := false
 	defer func() {
@@ -84,6 +93,12 @@ func (runner *Runner[T]) NewExecutionContext(
 
 func (runner *Runner[T]) NewTurn(
 	execCtx *ExecutionContext, task *Task,
+) (T, *ExecutionResult, error) {
+	return runner.newTurn(execCtx, task, nil)
+}
+
+func (runner *Runner[T]) newTurn(
+	execCtx *ExecutionContext, task *Task, initial LoopData,
 ) (value T, result *ExecutionResult, err error) {
 	attempt, result, err := execCtx.beginAttempt(runner, false)
 	if attempt == nil {
@@ -106,6 +121,22 @@ func (runner *Runner[T]) NewTurn(
 			return value, nil, err
 		}
 	}
+	if task != nil && task.InitialLoopData != nil {
+		if execCtx.TurnId() != "" {
+			return value, nil, errors.New("gent: initial LoopData requires a new run")
+		}
+		// A caller with an explicit context supplies the task only now. RunOnce has
+		// already configured the loop with the correct instance.
+		if initial == nil {
+			initial, err = execCtx.Codecs().initialData(task.InitialLoopData)
+			if err != nil {
+				return value, nil, err
+			}
+		}
+		// Never freeze or retain a second copy in the admitted task. Restore uses only
+		// the latest accepted root extension, even on a retry of the first model call.
+		task = &Task{Messages: task.Messages, Instructions: task.Instructions}
+	}
 	owned, err := execCtx.prepareTask(task)
 	if err != nil {
 		return value, nil, fmt.Errorf("gent: validate NewTurn input for run %q: %w", execCtx.RunId(), err)
@@ -116,7 +147,7 @@ func (runner *Runner[T]) NewTurn(
 			execCtx.RunId(), err)
 	}
 	if observePrefix != nil {
-		observePrefix(prefix.Messages)
+		observePrefix(prefix)
 	}
 	if err = execCtx.startDelivery(attempt); err != nil {
 		return value, nil, err
@@ -134,7 +165,7 @@ func (runner *Runner[T]) NewTurn(
 			return value, nil, err
 		}
 	}
-	if err = execCtx.admitTurn(owned, prefix); err != nil {
+	if err = execCtx.admitTurn(owned, prefix, initial); err != nil {
 		return value, nil, err
 	}
 	return runner.execute(execCtx)

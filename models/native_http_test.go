@@ -78,7 +78,9 @@ func TestNativeHTTP_ToolRoundTrip(t *testing.T) {
 			agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput()).
 				WithCallOptions(gent.WithTemperature(0.5), gent.WithTopP(1), gent.WithMaxTokens(100))
 			chain := toolchain.New().RegisterTool(gent.DefineTool("lookup",
-				func(_ context.Context, args map[string]any) (*gent.ToolExecutionResponse, error) {
+				func(
+					_ context.Context, _ gent.LoopData, args map[string]any,
+				) (*gent.ToolExecutionResponse, error) {
 					got = append(got, args)
 					return capturedToolResponse("record", nil)
 				}).Description("Read a record").ParameterSchema(nil).MustBuild())

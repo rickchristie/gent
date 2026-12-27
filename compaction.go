@@ -31,37 +31,33 @@ import (
 //	}
 type CompactionTrigger = core.CompactionTrigger
 
-// CompactionStrategy decides HOW to compact the scratchpad.
-//
-// The strategy receives read-only records and their IDs, then proposes appended summary entries and
-// a resulting selection. The executor accepts the decision, selection, trigger baseline, stats,
-// and checkpoint together. Original entries remain available even when absent from the selection.
-//
-// # Error Handling
-//
-// If Compact returns an error, the attempt ends without a terminal error save. Fix the cause,
-// restore accepted state, and Continue. Silent failure would permit unbounded context growth;
-// accepting a partial compaction would instead lose the saved correspondence between summary,
-// selection, custom data, and counters.
-//
-// # Available Implementations
-//
-//   - compaction.NewSlidingWindow: keeps last N entries
-//   - compaction.NewSummarization: progressive summarization
-//     with configurable keep-recent window
-//
-// # Implementing Custom Strategies
-//
-//	type MyStrategy struct{}
-//
-//	func (s *MyStrategy) Compact(
-//	    execCtx *ExecutionContext, input *CompactionInput,
-//	) (*HistoryUpdate, error) {
-//	    return &HistoryUpdate{
-//	        ExpectedDraftRevision: input.Revision, Active: input.EntryIds(),
-//	    }, nil
-//	}
+// CompactionStrategy prepares the next conversation with public message operations.
+// The Runner accepts its plan, source links and statistics together at a savepoint.
 type CompactionStrategy = core.CompactionStrategy
 
-// CompactionInput is a borrowed read-only view of exactly the entries selected for this decision.
-type CompactionInput = core.CompactionInput
+// CompactionSession belongs to one Compact call. Its selections have independent slice slots.
+type CompactionSession = core.CompactionSession
+
+// CompactionPlan is the validated result of CompactionSession.Compose.
+type CompactionPlan = core.CompactionPlan
+
+// CompactionInfo describes the attempt before any summary calls.
+type CompactionInfo = core.CompactionInfo
+
+// CompactionMessage is a read-only message handle valid in one session.
+type CompactionMessage = core.CompactionMessage
+
+// Messages is an ordered selection of complete message groups.
+type Messages = core.Messages
+
+// ContextRefresh renders a named application message from current LoopData.
+type ContextRefresh = core.ContextRefresh
+
+// ContextRefreshInput borrows the current text, data and frozen attempt statistics.
+type ContextRefreshInput = core.ContextRefreshInput
+
+// ContextRefreshResult supplies the complete new text parts.
+type ContextRefreshResult = core.ContextRefreshResult
+
+// SummaryOptions selects the model, renderer and optional prompts for Summarize.
+type SummaryOptions = core.SummaryOptions

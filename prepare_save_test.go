@@ -23,7 +23,7 @@ func (save prepareRecorder) Save(_ context.Context, batch *gent.SaveBatch,
 	return save(batch, capture)
 }
 
-// Compare the complete transaction with the documents a recorder used to write separately.
+// Construct the transaction from the accepted components without using PrepareSave.
 func expectedSave(t *testing.T, codecs *gent.CodecRegistry, batch *gent.SaveBatch,
 	document []byte,
 ) *gent.PreparedSave {
@@ -32,8 +32,10 @@ func expectedSave(t *testing.T, codecs *gent.CodecRegistry, batch *gent.SaveBatc
 	if batch.Checkpoint == nil || batch.Checkpoint.Outcome == nil {
 		return want
 	}
-	outcome := batch.Checkpoint.Outcome
-	data, err := codecs.Marshal(outcome)
+	outcome := *batch.Checkpoint.Outcome
+	dataState := batch.Checkpoint.Contexts[0].Extensions["data"]
+	outcome.LoopData = &dataState
+	data, err := codecs.Marshal(&outcome)
 	assert.NoError(t, err)
 	want.Outcome = &gent.StoredOutcome{
 		Document: data, Status: outcome.Result.Status,
@@ -179,8 +181,11 @@ func TestPrepareSaveWithoutAnswer(t *testing.T) {
 			row := rows[len(rows)-1]
 			save, err := codecs.PrepareSave(row.Batch(t, codecs), nil, 0)
 			require.NoError(t, err)
-			current := run.RunState(t).CurrentTurnOutcome()
-			document, err := codecs.Marshal(current)
+			checkpoint := run.RunView(t).Checkpoint
+			current := *checkpoint.Outcome
+			data := checkpoint.Contexts[0].Extensions["data"]
+			current.LoopData = &data
+			document, err := codecs.Marshal(&current)
 			require.NoError(t, err)
 			require.Equal(t, &gent.PreparedSave{Batch: row, Outcome: &gent.StoredOutcome{
 				Document: document, Status: tc.want.status, TerminationReason: tc.want.reason,

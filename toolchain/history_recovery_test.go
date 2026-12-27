@@ -48,6 +48,7 @@ func TestRecoveryObservesUnfinishedBatchWithoutRetry(t *testing.T) {
 			defer cancel()
 			calls := 0
 			chain := New().RegisterTool(gent.DefineTool("book", func(_ context.Context,
+				_ gent.LoopData,
 				input checkpointInput) (
 				*gent.ToolExecutionResponse, error,
 			) {
@@ -75,7 +76,9 @@ func TestRecoveryObservesUnfinishedBatchWithoutRetry(t *testing.T) {
 			freshChain := New()
 			recoveries := 0
 			if !test.input.missing {
-				freshChain.RegisterTool(gent.DefineTool("book", func(context.Context, checkpointInput) (
+				freshChain.RegisterTool(gent.DefineTool("book", func(
+					context.Context, gent.LoopData, checkpointInput,
+				) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					calls++
@@ -143,7 +146,9 @@ func TestRecoveryObservesUnfinishedBatchWithoutRetry(t *testing.T) {
 }
 
 func TestCompletedToolRecordsNeedNoOldBindings(t *testing.T) {
-	chain := New().RegisterTool(gent.DefineTool("old", func(_ context.Context, input checkpointInput) (
+	chain := New().RegisterTool(gent.DefineTool("old", func(
+		_ context.Context, _ gent.LoopData, input checkpointInput,
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		parts, err := gent.NewParts().Data(input).PDF([]byte("%PDF-original")).Build()

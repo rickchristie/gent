@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/schema"
@@ -142,18 +143,13 @@ func checkTypedOutput[T any](t *testing.T, expectedValue T) {
 	assert.Nil(t, restored.Context)
 }
 
-// This strategy deliberately discards every entry. The core must preserve the pending correction
-// even when a custom strategy does not know how the agent grouped its validation feedback.
+// Discard optional work. Gent selects the complete required correction group.
 type discardHistory struct{}
 
 func (discardHistory) Compact(
-	_ *gent.ExecutionContext,
-	input *gent.CompactionInput,
-) (
-	*gent.HistoryUpdate,
-	error,
-) {
-	return &gent.HistoryUpdate{ExpectedDraftRevision: input.Revision}, nil
+	_ context.Context, s *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
+	return s.Compose(s.Protected)
 }
 
 type alwaysCompact struct{}
@@ -330,9 +326,9 @@ func TestOutputCorrectionSurvivesCompactionAndRestore(t *testing.T) {
 				savedTask, err := fresh.Task()
 				assert.NoError(t, err)
 				assert.Equal(t, task, savedTask)
-				snapshot, err := fresh.CompactionInput()
+				snapshot, err := core.ProposeCompaction(fresh, discardHistory{})
 				assert.NoError(t, err)
-				assert.Empty(t, snapshot.Required)
+				assert.Empty(t, snapshot.Active)
 			},
 		)
 	}

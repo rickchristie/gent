@@ -197,7 +197,7 @@ func TestTypedWorkerResumesCorrection(t *testing.T) {
 	h.At(genttest.BeforeModelCall(3)).FailOnce(failure)
 	cfg.Runtime = h.Runtime()
 	cfg.ToolChain = toolchain.New().RegisterTool(gent.DefineTool("lookup",
-		func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+		func(context.Context, gent.LoopData, map[string]any) (*gent.ToolExecutionResponse, error) {
 			return &gent.ToolExecutionResponse{
 				Status: gent.ToolExecuted, Parts: []gent.ContentPart{gent.TextPart(right)},
 			}, nil

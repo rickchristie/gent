@@ -27,7 +27,7 @@ func TestCatalogKeepsHistoricalInputsWithoutActivatingTools(t *testing.T) {
 		}).MustBuild()
 	calls := 0
 	err := RegisterTool(catalog, spec, func(
-		context.Context, *currentSearch, *searchConfig,
+		context.Context, gent.LoopData, *currentSearch, *searchConfig,
 	) (*gent.ToolExecutionResponse, error) {
 		calls++
 		return nil, context.Canceled
@@ -82,7 +82,7 @@ func TestCatalogRegistrationConflict(t *testing.T) {
 	conflict := gent.DefineToolSpec[currentSearch]("renamed").
 		InputCodec("different.input", 1).MustBuild()
 	require.NoError(t, RegisterTool(catalog, conflict, func(
-		context.Context, currentSearch, readConfig,
+		context.Context, gent.LoopData, currentSearch, readConfig,
 	) (*gent.ToolExecutionResponse, error) {
 		return nil, context.Canceled
 	}))
@@ -118,8 +118,10 @@ func TestBoundToolReusesOnlyItsOwnInputSchema(t *testing.T) {
 	validated := first.GetToolSchema("search")
 	require.NotNil(t, validated)
 	assert.Same(t, validated, second.GetToolSchema("search"))
-	handler := func(ctx context.Context, input *currentSearch) (*gent.ToolExecutionResponse, error) {
-		return searchPolicies(ctx, input, config)
+	handler := func(
+		ctx context.Context, data gent.LoopData, input *currentSearch,
+	) (*gent.ToolExecutionResponse, error) {
+		return searchPolicies(ctx, data, input, config)
 	}
 	search := NewSearch(SearchHintDomainCategories).RegisterTool(spec.Bind(handler))
 	assert.Same(t, validated, search.GetToolSchema("search"))

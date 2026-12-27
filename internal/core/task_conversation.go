@@ -108,7 +108,10 @@ func (execCtx *ExecutionContext) appendTaskRecords(messages []*ModelMessage) err
 	for _, message := range messages {
 		if entry == nil {
 			entry = &HistoryEntry{Origin: RecordOriginal}
-			if message.Role == ChatMessageTypeHuman {
+			entry.SetMetadata(taskSourceKey, taskSource{TurnId: execCtx.TurnId(), Key: message.ContextKey})
+			if message.ContextKey != "" {
+				entry.Origin = RecordSystemInjected
+			} else if message.Role == ChatMessageTypeHuman {
 				entry.Origin = RecordUserInput
 			}
 		}
@@ -123,11 +126,39 @@ func (execCtx *ExecutionContext) appendTaskRecords(messages []*ModelMessage) err
 			}
 		}
 		if pending == 0 {
-			if err := execCtx.AppendRecord(entry, true); err != nil {
+			if err := execCtx.appendTaskGroup(entry); err != nil {
 				return err
 			}
 			entry = nil
 		}
 	}
 	return nil
+}
+
+// A superseding block removes the old block from the selection only. The archive still
+// has both, and the new position follows the order supplied by the new task.
+func (execCtx *ExecutionContext) appendTaskGroup(entry *HistoryEntry) error {
+	key := taskOrigin(entry).Key
+	if key == "" {
+		return execCtx.AppendRecord(entry, true)
+	}
+	current, err := execCtx.NewHistoryEntry(entry)
+	if err != nil {
+		return err
+	}
+	draft := execCtx.ContextDraft()
+	active := draft.Active[:0]
+	execCtx.run.mu.RLock()
+	for _, id := range draft.Active {
+		previous, found := execCtx.run.working.Entry(id)
+		if found && taskOrigin(previous).Key == key {
+			current.Replaces = append(current.Replaces, id)
+			continue
+		}
+		active = append(active, id)
+	}
+	execCtx.run.mu.RUnlock()
+	return execCtx.UpdateHistory(HistoryUpdate{ExpectedDraftRevision: draft.Revision,
+		AppendedEntries: []*HistoryEntry{current}, Active: append(active, current.Id),
+		Reason: ContextReplace})
 }

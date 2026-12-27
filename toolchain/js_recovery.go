@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/rickchristie/gent"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/toolchain/jsruntime"
 )
 
@@ -217,6 +218,7 @@ Review the results and make a new plan.`, program.Script)}
 	if err != nil {
 		return nil, err
 	}
+	result = core.WithProgramCalls(result, results)
 	execCtx.PublishAfterToolCall(call.Name, nil, result, 0, nil,
 		gent.WithToolCallId(call.Id), gent.WithToolCallAttempt(program.AttemptId))
 	if err := execCtx.RecordingError(); err != nil {

@@ -41,7 +41,9 @@ func newNativeRecoveryAgent(
 	model *nativeRecoveryModel, calls *[]gent.ToolIdentity,
 ) (*react.Agent[string], *gent.Config) {
 	var chain gent.ToolChain = toolchain.New().RegisterTool(gent.DefineTool("policy",
-		func(ctx context.Context, input recoveryInput) (*gent.ToolExecutionResponse, error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input recoveryInput,
+		) (*gent.ToolExecutionResponse, error) {
 			identity, _ := gent.ToolIdentityFromContext(ctx)
 			*calls = append(*calls, identity)
 			return capturedToolResponse(input.Id+": exact original text", nil)

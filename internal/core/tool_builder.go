@@ -31,7 +31,7 @@ type definitionBuilder[I, R any] struct {
 // DefineTool starts a tool definition. The function can be a bound method on a service.
 // Use Build to check the definition, or MustBuild for fixed application configuration.
 func DefineTool[I any](
-	name string, call func(context.Context, I) (*ToolExecutionResponse, error),
+	name string, call func(context.Context, LoopData, I) (*ToolExecutionResponse, error),
 ) *ToolBuilder[I] {
 	b := &ToolBuilder[I]{tool: ToolSpec[I]{name: name}}
 	if call != nil {
@@ -228,7 +228,9 @@ func (t *ToolSpec[I]) UnrecoverableErrorInstructions() string { return t.errorIn
 
 // Bind connects a required handler to the checked specification. It does not change the
 // definition, so each worker can supply a handler with its own configuration.
-func (t *ToolSpec[I]) Bind(call func(context.Context, I) (*ToolExecutionResponse, error)) Tool[I] {
+func (t *ToolSpec[I]) Bind(call func(
+	context.Context, LoopData, I,
+) (*ToolExecutionResponse, error)) Tool[I] {
 	if call == nil {
 		panic(fmt.Errorf("tool %q: call handler is required", t.name))
 	}
@@ -237,7 +239,7 @@ func (t *ToolSpec[I]) Bind(call func(context.Context, I) (*ToolExecutionResponse
 
 type definedTool[I any] struct {
 	*ToolSpec[I]
-	call func(context.Context, I) (*ToolExecutionResponse, error)
+	call func(context.Context, LoopData, I) (*ToolExecutionResponse, error)
 }
 
 // CompileToolSchema reuses the validator only for Gent's own bound tools. A custom tool can
@@ -253,8 +255,10 @@ func (t *definedTool[I]) compiledParameters() *schema.Schema {
 	return t.parameters
 }
 
-func (t *definedTool[I]) Call(ctx context.Context, input I) (*ToolExecutionResponse, error) {
-	return t.call(ctx, input)
+func (t *definedTool[I]) Call(ctx context.Context, data LoopData, input I) (
+	*ToolExecutionResponse, error,
+) {
+	return t.call(ctx, data, input)
 }
 
 func (t *definedTool[I]) Recover(ctx context.Context, request *ToolRecoveryRequest[I]) (

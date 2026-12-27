@@ -31,22 +31,34 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
 
 ## Task, custom data, history, and state
 
-- Task.Instructions supplies system prefix messages. Nil keeps the prefix; a non-nil slice replaces
-  it, including an empty slice that clears it. Task.Messages holds conversation input with at least
-  one user message. NewTask(parts...) creates one user message.
+- Each NewTurn takes caller instructions from that task. Nil and empty slices both omit them.
+  Continue uses the accepted prefix. Task.Messages requires an unkeyed user message.
+  A human message with a context key is application data. Only its content reaches a model.
+- The Runner owns each CompactionSession and accepts its plan at one checkpoint. Strategies
+  select complete groups. Replacements keep source links. Summary coverage follows selected
+  summaries and retained work by identity. See [compaction](../req-compaction.md#locked-decisions).
+  RunView.ToolCalls reads the archive. Session queries read only the selected active records.
 - Task messages enter compactable history, including the original prompt. Instructions stay outside
   compaction. Hooks cannot change the saved task; they can change effective request input.
 - LoopData embeds CheckpointState and TurnResetter. BasicLoopData is an empty default
   implementation.
-- Config.NewLoopData creates an empty instance. Restore fills its saved fields; NewTurn keeps it and
-  resets only declared turn fields. ResetTurn must perform local assignment only.
+- Config.NewLoopData supplies the default for a new run. Task.SetInitialLoopData freezes private
+  data for the first turn. LoopDataCodec selects a trusted factory by checkpoint type and version.
+  Reset fresh data before applying an initial value. Consume it before saving the admitted Task.
+  Restore uses the accepted extension, with Config.NewLoopData as the fallback for a matching
+  contract. Later turns keep the instance. ResetTurn must perform local assignment only.
+- PrepareSave copies the root extension from the same checkpoint into a standalone outcome.
+  Outcome.RestoreLoopData checks the destination contract and gives it a private buffer.
+  Keep the component out of the batch's outcome and LastOutcome to preserve cross-batch reuse.
 - History keeps stable absolute identities and saved origin. UpdateHistory proposes appended records
   and a complete ordered selection. Approved saves accept the state and evidence together.
 - Private RunState holds compact execution state. RunView reconstructs the complete accepted
   archive.
   A compact RunStateSnapshot cannot replace earlier batches for archive reconstruction.
-- RunState capture is optional replay acceleration. Every SaveBatch carries complete custom data and
-  control state. The Recorder capture callback returns a stable value for that exact batch.
+- RunState capture is optional replay acceleration. The Recorder sees complete checkpoint values.
+  A stored batch can reference unchanged components in the last accepted checkpoint. Apply checks
+  and resolves them before advancing. The capture callback returns a stable, complete state for
+  that exact batch. The worker needs no older batches to load it.
 - CodecRegistry validates format, integrity, and typed data. Register codecs before decoding. Apply,
   UnmarshalRunState, and Restore report expected outcomes with typed results.
   ApplyStoredBatch checks the stored bytes and optional batch.Receipt() before changing RunState
@@ -76,7 +88,12 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
 
 - Registry, SearchChain, and JsToolChainWrapper implement native ToolChain in `toolchain/`.
 - Catalog checks `gent.ToolConfig` at admission and worker startup. A `gent.ToolHandler[I, C]`
-  receives model input `I` and read-only settings `C`. Only `I` determines the model's schema.
+  receives the call context, execution LoopData, model input `I` and read-only settings `C`.
+  Only `I` determines the model's schema. Use sequential execution for shared data changes.
+  A parallel handler can overlap another call's checkpoint.
+- Preserve registration order in Registry and saved selection order in Catalog. Filter deprecated
+  entries without sorting. Local search lists pinned tools in registration order. This keeps
+  the provider's tools array stable when rebuilding the same configuration after recovery.
 - NativeTools selects definitions; PrepareCalls proposes a plan; ExecuteNext runs a managed step.
 - Save effective validated input before a tool starts; accept result, prepared reply, and plan
   progress together afterward. Fresh Executed/Blocked reset call-error gauges; invalid input and

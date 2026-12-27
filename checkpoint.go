@@ -45,8 +45,11 @@ type SavedCheckpointState = core.SavedCheckpointState
 
 // SavedOutcome keeps the typed value with the result from one accepted completion or pause.
 // Only a Finished outcome replaces RunState's last completed result.
+// PrepareSave includes the current root LoopData only in the standalone document.
 type SavedOutcome = core.SavedOutcome
 
+// CheckpointState supplies complete local state at each approved savepoint. Stable JSON lets
+// Gent reuse an unchanged component in later batches. Restore receives the complete value.
 type CheckpointState = core.CheckpointState
 
 var ErrIncompatibleCheckpoint = core.ErrIncompatibleCheckpoint

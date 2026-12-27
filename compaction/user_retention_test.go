@@ -1,103 +1,133 @@
 package compaction
 
 import (
+	"context"
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
+type keepWhole struct{ policy gent.RetentionPolicy }
+
+func (k keepWhole) Compact(
+	_ context.Context, s *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
+	users, err := s.Retain(s.Users, &k.policy)
+	if err != nil {
+		return nil, err
+	}
+	return s.Compose(users)
+}
+
+func TestRetentionMeasuresTheWholeAttachmentWithoutReading(t *testing.T) {
+	type input struct{ limit int }
+	type expected struct{ keep bool }
+	type row struct {
+		name string
+		in   input
+		want expected
+	}
+	for _, tc := range []row{
+		{"exact", input{9}, expected{true}},
+		{"no caption fragment", input{8}, expected{false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := tt.Files()
+			execCtx := tt.NewContext(t, &gent.Config{AttachmentStore: files})
+			caption := gent.TextPart("Read.")
+			setTestRecords(t, execCtx, []*gent.HistoryEntry{{Origin: gent.RecordUserInput,
+				Messages: []*gent.MessageContent{{Role: gent.ChatMessageTypeHuman,
+					Parts: []gent.ContentPart{caption, gent.PDFPart([]byte("data"))}}}}})
+			stored := files.Writes()
+			require.Len(t, stored, 1)
+			want := []gent.ContentPart{gent.TextPart("!")}
+			if tc.want.keep {
+				want = []gent.ContentPart{caption, &stored[0]}
+			}
+			for range 2 {
+				policy := keepWhole{gent.RetentionPolicy{MaxBytes: tc.in.limit, Marker: "!"}}
+				require.NoError(t, applyTestCompaction(execCtx, policy))
+				active := testScratchpad(t, execCtx)
+				require.Len(t, active, 1)
+				assert.Equal(t, want, active[0].Messages[0].Parts)
+				assert.Empty(t, files.Reads())
+			}
+		})
+	}
+}
+
 func TestUserRetentionBoundarySelection(t *testing.T) {
-	message := func(id gent.EntryId, parts ...gent.ContentPart) *gent.UserMessageRetentionEntry {
-		return &gent.UserMessageRetentionEntry{EntryId: id, Message: &gent.ModelMessage{
-			Role: gent.ChatMessageTypeHuman, Parts: parts}}
-	}
-	clipped := func(id gent.EntryId, parts ...gent.ContentPart) *gent.UserMessageRetentionEntry {
-		entry := message(id, parts...)
-		entry.Truncated = true
-		return entry
-	}
-	data, err := gent.DataPart(map[string]any{"a": 1})
-	if !assert.NoError(t, err) {
-		return
-	}
-	cache := &gent.CacheControl{Type: "ephemeral"}
+	type parts = []gent.ContentPart
 	type input struct {
-		messages []*gent.UserMessageRetentionEntry
-		max      int
-		omitted  bool
+		messages []parts
+		limit    int
+		marker   string
 	}
 	type expected struct {
-		result    *gent.UserMessageRetentionResult
-		errorText string
+		messages []parts
+		err      string
 	}
-	type testCase struct {
-		name     string
-		input    input
-		expected expected
+	type row struct {
+		name string
+		in   input
+		want expected
 	}
-	cases := []testCase{
-		{"unchanged", input{[]*gent.UserMessageRetentionEntry{
-			message("a", gent.TextPart("first")), message("b", gent.TextPart("last"))}, 9, false},
-			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
-				message("a", gent.TextPart("first")), message("b", gent.TextPart("last"))},
-				RetainedBytes: 9}, ""}},
-		{"boundary and newest", input{[]*gent.UserMessageRetentionEntry{
-			message("a", gent.TextPart("first")), message("b", gent.TextPart("last"))}, 7, false},
-			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
-				clipped("a", gent.TextPart("st")), message("b", gent.TextPart("last"))},
-				RetainedBytes: 7, EarlierContentOmitted: true}, ""}},
-		{"UTF-8 boundary", input{[]*gent.UserMessageRetentionEntry{
-			message("a", gent.TextPart("older界é"))}, 5, false},
-			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
-				clipped("a", gent.TextPart("é"))}, RetainedBytes: 3, EarlierContentOmitted: true}, ""}},
-		{"indivisible media boundary", input{[]*gent.UserMessageRetentionEntry{
-			message("a", gent.TextPart("older"), gent.BinaryPart("image/png", []byte{1, 2, 3, 4}),
-				gent.TextPart("new"))}, 6, false},
-			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
-				clipped("a", gent.TextPart("new"))}, RetainedBytes: 4, EarlierContentOmitted: true}, ""}},
-		{"referenced media has the same boundary", input{[]*gent.UserMessageRetentionEntry{
-			message("a", gent.TextPart("older"), &gent.AttachmentRef{Id: "file",
-				MIMEType: "image/png", SizeBytes: 4}, gent.TextPart("new"))}, 6, false},
-			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
-				clipped("a", gent.TextPart("new"))}, RetainedBytes: 4, EarlierContentOmitted: true}, ""}},
-		{"notice only", input{[]*gent.UserMessageRetentionEntry{
-			message("a", gent.TextPart("new"))}, 1, false},
-			expected{&gent.UserMessageRetentionResult{RetainedBytes: 1, EarlierContentOmitted: true}, ""}},
-		{"previous omission", input{[]*gent.UserMessageRetentionEntry{
-			message("a", gent.TextPart("new"))}, 8, true},
-			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
-				message("a", gent.TextPart("new"))}, RetainedBytes: 4, EarlierContentOmitted: true}, ""}},
-		{"structured bytes", input{[]*gent.UserMessageRetentionEntry{message("a", data)}, 7, false},
-			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
-				message("a", data)}, RetainedBytes: 7}, ""}},
-		{"wrapped suffix", input{[]*gent.UserMessageRetentionEntry{message("a", gent.CachedContent{
-			ContentPart: gent.TextPart("abcdef"), CacheControl: cache})}, 4, false},
-			expected{&gent.UserMessageRetentionResult{Messages: []*gent.UserMessageRetentionEntry{
-				clipped("a", gent.CachedContent{ContentPart: gent.TextPart("def"), CacheControl: cache})},
-				RetainedBytes: 4, EarlierContentOmitted: true}, ""}},
-		{"invalid allowance", input{nil, 0, false}, expected{nil,
-			"gent: user retention allowance 0 must fit the complete 1-byte notice"}},
-	}
-	for _, test := range cases {
+	text := func(s string) parts { return parts{gent.TextPart(s)} }
+	data, err := gent.DataPart(map[string]any{"a": 1})
+	require.NoError(t, err)
+	cached := gent.CachedContent{ContentPart: gent.TextPart("abcdef"),
+		CacheControl: &gent.CacheControl{Type: "ephemeral"}}
+	image := gent.ImageURLContent{URL: "image-url"}
+	for _, test := range []row{
+		{"full", input{[]parts{text("123"), text("456")}, 6, "!"},
+			expected{[]parts{text("123"), text("456")}, ""}},
+		{"boundary", input{[]parts{text("123"), text("456")}, 5, "!"},
+			expected{[]parts{text("!"), text("456")}, ""}},
+		{"booking", input{[]parts{text("Do not book this visit.")}, 21, "[cut]"},
+			expected{[]parts{text("[cut]")}, ""}},
+		{"booking exact", input{[]parts{text("Do not book this visit.")}, 23, "[cut]"},
+			expected{[]parts{text("Do not book this visit.")}, ""}},
+		{"booking short", input{[]parts{text("Do not book this visit.")}, 22, "[cut]"},
+			expected{[]parts{text("[cut]")}, ""}},
+		{"UTF-8", input{[]parts{text("é中")}, 4, "!"}, expected{[]parts{text("!")}, ""}},
+		{"no skipping", input{[]parts{text("A"), text("123456")}, 5, "!"},
+			expected{[]parts{text("!")}, ""}},
+		{"multipart", input{[]parts{{image, gent.TextPart("new")}}, 6, "!"},
+			expected{[]parts{text("!")}, ""}},
+		{"notice only", input{[]parts{text("new")}, 1, "!"}, expected{[]parts{text("!")}, ""}},
+		{"structured", input{[]parts{{data}}, 7, "!"}, expected{[]parts{{data}}, ""}},
+		{"wrapped", input{[]parts{{cached}}, 4, "!"}, expected{[]parts{text("!")}, ""}},
+		{"bad notice", input{[]parts{text("new")}, 3, "\xff"},
+			expected{nil, "gent: retention allowance 3 must fit a valid 1-byte notice"}},
+		{"invalid allowance", input{nil, 1, "!!"},
+			expected{nil, "gent: retention allowance 1 must fit a valid 2-byte notice"}},
+	} {
 		t.Run(test.name, func(t *testing.T) {
-			input := &gent.UserMessageRetentionInput{Messages: test.input.messages,
-				MaxBytes: test.input.max, Marker: "!", EarlierContentOmitted: test.input.omitted}
-			codecs := gent.NewCodecRegistry()
-			before, err := codecs.Marshal(input)
-			if !assert.NoError(t, err) {
-				return
+			execCtx := tt.NewContext(t, &gent.Config{})
+			var original []*gent.HistoryEntry
+			for _, p := range test.in.messages {
+				original = append(original, &gent.HistoryEntry{Origin: gent.RecordUserInput,
+					Messages: []*gent.MessageContent{{Role: gent.ChatMessageTypeHuman,
+						Parts: p}}})
 			}
-			result, err := (boundaryUserRetention{}).Retain(input)
-			if test.expected.errorText == "" {
-				assert.NoError(t, err)
-			} else {
-				assert.EqualError(t, err, test.expected.errorText)
+			setTestRecords(t, execCtx, original)
+			policy := keepWhole{gent.RetentionPolicy{MaxBytes: test.in.limit, Marker: test.in.marker}}
+			for range 2 {
+				err := applyTestCompaction(execCtx, policy)
+				if test.want.err != "" {
+					assert.EqualError(t, err, test.want.err)
+					return
+				}
+				require.NoError(t, err)
+				var actual []parts
+				for _, entry := range testScratchpad(t, execCtx) {
+					actual = append(actual, entry.Messages[0].Parts)
+				}
+				assert.Equal(t, test.want.messages, actual)
 			}
-			assert.Equal(t, test.expected.result, result)
-			after, err := codecs.Marshal(input)
-			assert.NoError(t, err)
-			assert.Equal(t, before, after)
 		})
 	}
 }

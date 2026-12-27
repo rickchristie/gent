@@ -12,7 +12,7 @@ import (
 // InvalidArguments reply during execution, so the model can repair the selected call.
 func TestNativePreparationDoesNotInvokeTools(t *testing.T) {
 	calls := 0
-	tool := gent.DefineTool("read", func(context.Context, struct{}) (
+	tool := gent.DefineTool("read", func(context.Context, gent.LoopData, struct{}) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		calls++
@@ -38,7 +38,7 @@ func TestNativePreparationDoesNotInvokeTools(t *testing.T) {
 
 func TestNativeCallIdentitySurvivesSharedExecution(t *testing.T) {
 	chain := NewSearch(SearchHintSimpleList).RegisterEngine(NewRegexToolSearcher())
-	chain.RegisterTool(gent.DefineTool("read", func(context.Context, struct{}) (
+	chain.RegisterTool(gent.DefineTool("read", func(context.Context, gent.LoopData, struct{}) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse("saved", nil)

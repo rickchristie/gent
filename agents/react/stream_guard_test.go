@@ -116,7 +116,7 @@ func TestRefusalBeforeResponseGuards(t *testing.T) {
 			config.Action = agentutil.RepetitionTerminate
 			loop.WithRepetitionConfig(config)
 			chain := toolchain.New().RegisterTool(gent.DefineTool("effect",
-				func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+				func(context.Context, gent.LoopData, map[string]any) (*gent.ToolExecutionResponse, error) {
 					toolCalls++
 					return capturedToolResponse("done", nil)
 				}).Description("Perform an operation").ParameterSchema(nil).MustBuild())

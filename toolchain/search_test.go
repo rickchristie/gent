@@ -21,7 +21,7 @@ func newIndexableTool(name, description, domain string, categories, keywords []s
 func newIndexableToolWithSchema(name, description, domain string, categories, keywords []string,
 	inputSchema map[string]any, call func(context.Context, map[string]any) (string, error),
 ) indexableToolFunc {
-	return gent.DefineTool(name, func(ctx context.Context, args map[string]any) (
+	return gent.DefineTool(name, func(ctx context.Context, _ gent.LoopData, args map[string]any) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse(call(ctx, args))
@@ -74,7 +74,7 @@ func searchTestFormat() gent.TextFormat { return testFormat() }
 
 func TestSharedSearchAndTargetExecution(t *testing.T) {
 	calls := 0
-	tool := gent.DefineTool("lookup", func(_ context.Context, input validationInput) (
+	tool := gent.DefineTool("lookup", func(_ context.Context, _ gent.LoopData, input validationInput) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		calls++

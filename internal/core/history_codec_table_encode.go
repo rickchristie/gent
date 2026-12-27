@@ -248,7 +248,7 @@ func (builder *tableBuilder) envelope(value encodingValue) (int, error) {
 	}
 	var child int
 	if fields, ok := value.Data.(map[string]encodingValue); ok {
-		child, err = builder.fields(value.Type, fields)
+		child, err = builder.fields(value.Type, value.Version, fields)
 	} else {
 		child, err = builder.value(value.Data)
 	}
@@ -258,8 +258,12 @@ func (builder *tableBuilder) envelope(value encodingValue) (int, error) {
 	return builder.object(id, builder.copyChildren(child), true)
 }
 
-func (builder *tableBuilder) fields(name string, values map[string]encodingValue) (int, error) {
-	key := tableLayoutKey{kind: tableFieldsLayout, name: name}
+// One task can mix keyed and ordinary messages. A program can also contain plain tool
+// records. Each version must use its own complete field set regardless of traversal order.
+func (builder *tableBuilder) fields(
+	name string, version int, values map[string]encodingValue,
+) (int, error) {
+	key := tableLayoutKey{kind: tableFieldsLayout, name: name, version: version}
 	id, err := builder.layout(key, func() []tableBuildField {
 		names := make([]string, 0, len(values))
 		for name := range values {

@@ -279,21 +279,25 @@ func (m *MessageContent) GetMetadata(
 	return val, ok
 }
 
-// Task supplies new conversation input and optional system messages. Nil Instructions inherits
-// the caller's previous messages. A non-nil slice replaces them and an empty slice clears them.
+// Task supplies conversation input and optional system messages for one turn. Supply
+// Instructions on each NewTurn. Nil and empty slices both omit caller instructions.
 // Config.IncludeOutputInstructions can add guidance after these messages. Replacement can increase
 // input work and latency when a provider cannot reuse its prompt cache. No cache hit is guaranteed.
-// Messages must include a user message and must not contain system instructions. Gent freezes
+// Messages must include an unkeyed user message. WithContextKey marks text-only application
+// context in the human role. Keep system instructions in Instructions. Gent freezes
 // input at admission; later requests use the prefix and selected history, not the whole Task again.
 // Assistant content and complete tool request/reply groups can supply prior conversation. Gent
 // keeps each tool group in one history record so record selection cannot separate its replies.
 type Task struct {
 	Instructions []*ModelMessage
 	Messages     []*ModelMessage
+	// InitialLoopData belongs to the queue document only. Use SetInitialLoopData to
+	// populate it. Admission moves the data into the root checkpoint extension.
+	InitialLoopData *SavedCheckpointState `json:"-" gent:"loopData"`
 }
 
-// NewTask creates one user message and inherits the caller's system messages. Use
-// Task.Instructions to replace them. Set Config.IncludeOutputInstructions to let Gent append
+// NewTask creates one user message without system messages. Supply them in
+// Task.Instructions on each turn. Set Config.IncludeOutputInstructions to let Gent append
 // the output's guidance at admission.
 func NewTask(parts ...ContentPart) *Task {
 	return &Task{Messages: []*ModelMessage{{Role: ChatMessageTypeHuman, Parts: parts}}}

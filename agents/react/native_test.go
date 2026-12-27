@@ -42,10 +42,10 @@ type nativeMediaTool struct {
 	gent.Tool[map[string]any]
 }
 
-func (tool *nativeMediaTool) Call(ctx context.Context, args map[string]any) (
+func (tool *nativeMediaTool) Call(ctx context.Context, data gent.LoopData, args map[string]any) (
 	*gent.ToolExecutionResponse, error,
 ) {
-	result, err := tool.Tool.Call(ctx, args)
+	result, err := tool.Tool.Call(ctx, data, args)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,9 @@ func (tool *nativeMediaTool) Call(ctx context.Context, args map[string]any) (
 func TestNativeAgent_RequestAndToolHistory(t *testing.T) {
 	var inputs []map[string]any
 	tool := &nativeMediaTool{gent.DefineTool("lookup",
-		func(_ context.Context, args map[string]any) (*gent.ToolExecutionResponse, error) {
+		func(
+			_ context.Context, data gent.LoopData, args map[string]any,
+		) (*gent.ToolExecutionResponse, error) {
 			inputs = append(inputs, args)
 			return capturedToolResponse("record", nil)
 		}).Description("Read a record").ParameterSchema(nil).MustBuild()}
@@ -187,7 +189,7 @@ Expected input schema:
 			model := newMockModel(nativeTestResponse(test.input.choice),
 				nativeTestResponse(answerChoice("Done.")))
 			chain := toolchain.New().RegisterTool(gent.DefineTool("lookup",
-				func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+				func(context.Context, gent.LoopData, map[string]any) (*gent.ToolExecutionResponse, error) {
 					t.Error("invalid response must not execute tools")
 					return capturedToolResponse("", nil)
 				}).Description("Read").ParameterSchema(nil).MustBuild())
@@ -315,7 +317,7 @@ func TestNativeAgent_FinalOnlySizeAndRepetition(t *testing.T) {
 				WithMaxResponseChars(test.input.max).
 				WithRepetitionConfig(config)
 			chain := toolchain.New().RegisterTool(gent.DefineTool("lookup",
-				func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+				func(context.Context, gent.LoopData, map[string]any) (*gent.ToolExecutionResponse, error) {
 					t.Error("truncated response must not execute tools")
 					return capturedToolResponse("", nil)
 				}).Description("Read").ParameterSchema(nil).MustBuild())
@@ -364,7 +366,7 @@ func TestNativeAgent_ToolLimits(t *testing.T) {
 			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			chain := toolchain.New()
 			for _, name := range []string{"first", "second"} {
-				chain.RegisterTool(gent.DefineTool(name, func(context.Context, map[string]any) (
+				chain.RegisterTool(gent.DefineTool(name, func(context.Context, gent.LoopData, map[string]any) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					effects = append(effects, name)
@@ -406,7 +408,7 @@ func TestNativeAgent_MissingCallID(t *testing.T) {
 	)
 	chain := toolchain.New().RegisterTool(
 		gent.DefineTool("lookup",
-			func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+			func(context.Context, gent.LoopData, map[string]any) (*gent.ToolExecutionResponse, error) {
 				return capturedToolResponse("ok", nil)
 			}).Description("Read").
 			ParameterSchema(nil).MustBuild())

@@ -103,8 +103,10 @@ type ContextRuntime struct {
 // if present, and any RunStateSnapshot selected by SaveBatch.ShouldCaptureRunStateSnapshot.
 // For a custom policy, use CodecRegistry.Marshal to preserve concrete content and metadata types.
 // Store Receipt with the bytes for ApplyStoredBatch. Use MarshalRunState for the captured state.
+// The Recorder sees complete checkpoint components. A stored batch can refer to the matching
+// component in the last accepted checkpoint. Apply resolves these references before acceptance.
 type SaveBatch struct {
-	texts *runTextBasis `gent:"runtime"`
+	texts *runContentBasis `gent:"runtime"`
 	// SchemaVersion identifies this request's saved format and must equal RunSchemaVersion.
 	SchemaVersion int `json:"schemaVersion"`
 
@@ -313,7 +315,7 @@ func (run *executionRun) accept(ctx context.Context, input *SaveBatch) (*SaveBat
 		return nil, err
 	}
 	batch := &SaveBatch{
-		texts:                       &runTextBasis{prefix: prefix},
+		texts:                       &runContentBasis{prefix: prefix},
 		SchemaVersion:               RunSchemaVersion,
 		RunId:                       view.RunId,
 		PreviousEventSequenceNumber: view.LastAppliedEventSequenceNumber,
@@ -342,6 +344,7 @@ func (run *executionRun) accept(ctx context.Context, input *SaveBatch) (*SaveBat
 		checkpoint := *input.Checkpoint
 		checkpoint.EventSequenceNumber = batch.Events[len(batch.Events)-1].EventSequenceNumber
 		batch.Checkpoint = &checkpoint
+		batch.texts.components = run.codecs.repeatedComponents(view.Checkpoint, &checkpoint)
 	}
 	encoder := newValueEncoder(run.codecs)
 	digest, receipt, err := batchDigest(batch, encoder)
@@ -350,7 +353,8 @@ func (run *executionRun) accept(ctx context.Context, input *SaveBatch) (*SaveBat
 	}
 	batch.BatchId = digest
 	// A retained batch needs only the identities it actually reused from its prefix.
-	batch.texts = &runTextBasis{external: encoder.texts.reused}
+	batch.texts.prefix = nil
+	batch.texts.external = encoder.texts.reused
 	return run.save(ctx, view, batch, receipt)
 }
 
@@ -447,10 +451,9 @@ type batchEncoding struct {
 func batchDigest(batch *SaveBatch, encoder *valueEncoder) (string, batchEncoding, error) {
 	copy := *batch
 	copy.BatchId = ""
-	// Receipt identity uses the complete typed value, independent of storage tables or sharing.
-	// A wire optimization must not change an accepted batch's receipt. Numeric and custom types
-	// still distinguish values which ordinary JSON would render alike. If a later run schema adds
-	// a field, keep this historical encoding for schema 8 or old retries will change identity.
+	// Receipt identity uses the typed batch and its original content references, independent
+	// of storage tables and compression. An older inline value stays inline on verification.
+	// If a later run schema adds a field, keep this encoding for schema 8 so retries still match.
 	value, err := encoder.documentValue(&copy)
 	if err != nil {
 		return "", batchEncoding{}, err

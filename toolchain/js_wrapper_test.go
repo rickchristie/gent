@@ -28,7 +28,7 @@ func TestProgramAutomaticResultsAndForwarding(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			tool := gent.DefineTool("receipt", func(context.Context, struct{}) (
+			tool := gent.DefineTool("receipt", func(context.Context, gent.LoopData, struct{}) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				parts, err := gent.NewParts().Data(map[string]any{"id": "O1"}).PDF([]byte("%PDF-saved")).Build()
@@ -96,7 +96,9 @@ tool.forward(reply.parts.filter(p=>p.kind==="bytes"));`
 
 func TestProgramErrorGuidanceIsAutomatic(t *testing.T) {
 	config := &gent.Config{SteeringMessages: &gent.SteeringMessages{ToolError: "SAFE ERROR"}}
-	chain := New().RegisterTool(gent.DefineTool("fail", func(context.Context, struct{}) (
+	chain := New().RegisterTool(gent.DefineTool("fail", func(
+		context.Context, gent.LoopData, struct{},
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
@@ -137,7 +139,7 @@ func TestProgramPrevalidationAndRuntimeCorrection(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
-			tool := gent.DefineTool("read", func(context.Context, validationInput) (
+			tool := gent.DefineTool("read", func(context.Context, gent.LoopData, validationInput) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				calls++

@@ -141,7 +141,7 @@ func TestProvidersTypedOutputCorrection(t *testing.T) {
 				var calls []providerLookupInput
 				agent := react.NewLoop(gent.DefaultModelId, out)
 				chain := toolchain.New().RegisterTool(
-					gent.DefineTool("lookup", func(_ context.Context, input providerLookupInput) (
+					gent.DefineTool("lookup", func(_ context.Context, _ gent.LoopData, input providerLookupInput) (
 						*gent.ToolExecutionResponse, error,
 					) {
 						calls = append(calls, input)

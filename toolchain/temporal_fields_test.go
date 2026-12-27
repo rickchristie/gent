@@ -38,7 +38,7 @@ func TestNativeInputUsesJSONFieldNames(t *testing.T) {
 			test.name,
 			func(t *testing.T) {
 				actual := expected{}
-				tool := gent.DefineTool("schedule", func(_ context.Context, value request) (
+				tool := gent.DefineTool("schedule", func(_ context.Context, _ gent.LoopData, value request) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					actual.value, actual.calls = value, actual.calls+1
@@ -97,7 +97,7 @@ func TestNativeInputChecksRenamedHookField(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var value request
 			calls := 0
-			tool := gent.DefineTool("schedule", func(_ context.Context, input request) (
+			tool := gent.DefineTool("schedule", func(_ context.Context, _ gent.LoopData, input request) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				value, calls = input, calls+1
@@ -164,7 +164,7 @@ func TestNativeInputUsesEmbeddedJSONFields(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var received request
 			calls := 0
-			tool := gent.DefineTool("schedule", func(_ context.Context, input request) (
+			tool := gent.DefineTool("schedule", func(_ context.Context, _ gent.LoopData, input request) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				received, calls = input, calls+1
@@ -216,7 +216,7 @@ func TestTransformArgsMatchesJSONDecodingNames(t *testing.T) {
 			expected{value: request{First: 2 * time.Second}}},
 		{"renamed Go name stays unknown", input{map[string]any{"Hidden": "1s"}}, expected{}},
 	}
-	tool := gent.DefineTool("schedule", func(context.Context, request) (
+	tool := gent.DefineTool("schedule", func(context.Context, gent.LoopData, request) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		panic("conversion must not call the tool")

@@ -64,7 +64,9 @@ func checkProviderCompaction(t *testing.T, base context.Context, model gent.Mode
 		err          error
 	}
 	actual := expected{}
-	tool := gent.DefineTool("lookup", func(_ context.Context, input providerLookupInput) (
+	tool := gent.DefineTool("lookup", func(
+		_ context.Context, _ gent.LoopData, input providerLookupInput,
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		actual.calls = append(actual.calls, input)

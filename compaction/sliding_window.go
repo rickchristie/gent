@@ -1,6 +1,10 @@
 package compaction
 
-import "github.com/rickchristie/gent"
+import (
+	"context"
+
+	"github.com/rickchristie/gent"
+)
 
 // SlidingWindowStrategy keeps the last N entries in the
 // scratchpad, discarding older ones. Pinned entries
@@ -30,35 +34,20 @@ func NewSlidingWindow(
 	return &SlidingWindowStrategy{windowSize: windowSize}
 }
 
-// Compact implements gent.CompactionStrategy.
+// Compact counts only optional groups. Protected groups keep their original positions.
 func (s *SlidingWindowStrategy) Compact(
-	_ *gent.ExecutionContext, input *gent.CompactionInput,
-) (*gent.HistoryUpdate, error) {
-	result := &gent.HistoryUpdate{ExpectedDraftRevision: input.Revision}
-	unpinned := 0
-	for _, entry := range input.Entries {
-		if !isPinned(entry) {
-			unpinned++
+	_ context.Context, session *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
+	protected := make(map[*gent.CompactionMessage]bool, len(session.Protected))
+	for _, m := range session.Protected {
+		protected[m] = true
+	}
+	var optional gent.Messages
+	for _, m := range session.Active {
+		if !protected[m] {
+			optional = append(optional, m)
 		}
 	}
-	// Pinned entries are bonus slots. Keep relative order, including pins between retained records.
-	discard := max(0, unpinned-s.windowSize)
-	for _, entry := range input.Entries {
-		if !isPinned(entry) && discard > 0 {
-			discard--
-			continue
-		}
-		result.Active = append(result.Active, entry.Id)
-	}
-	return result, nil
+	_, recent := session.Split(optional, s.windowSize)
+	return session.Compose(session.InOrder(recent, session.Protected))
 }
-
-// isPinned returns true if the entry has an importance
-// score >= ImportanceScorePinned (10.0).
-func isPinned(entry *gent.HistoryEntry) bool {
-	score, ok := gent.GetImportanceScore(entry)
-	return ok && score >= gent.ImportanceScorePinned
-}
-
-// Compile-time check.
-var _ gent.CompactionStrategy = (*SlidingWindowStrategy)(nil)

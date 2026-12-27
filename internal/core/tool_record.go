@@ -77,7 +77,19 @@ func (r *ModelToolCallResponse) WithParts(parts ...ContentPart) (*ModelToolCallR
 // Returned pointers, maps, and slices are read-only and stay valid while the record is retained.
 type ToolCallRecord struct{ data toolCallRecordData }
 
+// WithProgramCalls keeps the accepted inner operations with their native group. After
+// restore a strategy only has active history. The event archive is not available to it.
+func WithProgramCalls(outer *ToolCallRecord, inner []*ToolCallRecord) *ToolCallRecord {
+	if len(inner) == 0 {
+		return outer
+	}
+	record := *outer
+	record.data.ProgramCalls = inner
+	return &record
+}
+
 type toolCallRecordData struct {
+	ProgramCalls     []*ToolCallRecord `json:",omitempty"`
 	ToolCallID       string
 	AttemptID        string
 	Name             string

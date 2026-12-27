@@ -1,5 +1,7 @@
 package gent
 
+import "context"
+
 // CompactionTrigger decides WHEN scratchpad compaction should
 // run.
 //
@@ -41,59 +43,39 @@ type CompactionTrigger interface {
 	NotifyCompacted(execCtx *ExecutionContext) error
 }
 
-// CompactionStrategy decides HOW to compact the scratchpad.
-//
-// The strategy receives read-only records and their IDs, then proposes appended summary entries and
-// a resulting selection. The executor accepts the decision, selection, trigger baseline, stats,
-// and checkpoint together. Original entries remain available even when absent from the selection.
-//
-// # Error Handling
-//
-// If Compact returns an error, the attempt ends without a terminal error save. Fix the cause,
-// restore accepted state, and Continue. Silent failure would permit unbounded context growth;
-// accepting a partial compaction would instead lose the saved correspondence between summary,
-// selection, custom data, and counters.
-//
-// # Available Implementations
-//
-//   - compaction.NewSlidingWindow: keeps last N entries
-//   - compaction.NewSummarization: progressive summarization
-//     with configurable keep-recent window
-//
-// # Implementing Custom Strategies
-//
-//	type MyStrategy struct{}
-//
-//	func (s *MyStrategy) Compact(
-//	    execCtx *ExecutionContext, input *CompactionInput,
-//	) (*HistoryUpdate, error) {
-//	    return &HistoryUpdate{
-//	        ExpectedDraftRevision: input.Revision, Active: input.EntryIds(),
-//	    }, nil
-//	}
+// CompactionStrategy prepares the next conversation without writing history. A failed
+// attempt leaves the last accepted turn available for Restore and Continue. The Runner
+// commits the plan, trigger baseline, counters and checkpoint together.
 type CompactionStrategy interface {
-	// Compact performs scratchpad compaction.
-	//
-	// Return a proposal without mutating the context's selected records.
-	//
-	// Returning a non-nil error terminates execution.
-	Compact(execCtx *ExecutionContext, input *CompactionInput) (*HistoryUpdate, error)
+	Compact(ctx context.Context, session *CompactionSession) (*CompactionPlan, error)
 }
 
-// CompactionInput is a borrowed read-only view of exactly the entries selected for this decision.
-type CompactionInput struct {
-	Revision int
-	Entries  []*HistoryEntry
-	// Required groups must remain selected until the next main model call consumes them.
-	// UpdateHistory preserves them even when a custom strategy omits them from its proposal.
-	Required []EntryId
+// ContextRefresh renders one active application message. It may run again after interruption.
+// Do not modify or retain borrowed data or perform external writes.
+type ContextRefresh func(context.Context, *ContextRefreshInput) (*ContextRefreshResult, error)
+
+type ContextRefreshInput struct {
+	Key         string
+	CurrentText string
+	Data        LoopData
+	Info        *CompactionInfo
+	MaxBytes    int
 }
 
-// EntryIds returns the exact ordered input selection for this revision.
-func (input CompactionInput) EntryIds() []EntryId {
-	ids := make([]EntryId, len(input.Entries))
-	for i, entry := range input.Entries {
-		ids[i] = entry.Id
-	}
-	return ids
+type ContextRefreshResult struct{ Parts []ContentPart }
+
+type CompactionInfo struct {
+	RunId     string
+	TurnId    string
+	Iteration int
+	Stats     StatsReader
+}
+
+type SummaryOptions struct {
+	ModelId      string
+	TextFormat   TextFormat
+	SystemPrompt string
+	UserPrompt   string
+	// SingleMessage omits the system prompt for a combined template.
+	SingleMessage bool
 }

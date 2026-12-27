@@ -519,6 +519,7 @@ func TestExecutionContent_AcceptSaveAndRestore(t *testing.T) {
 						"lookup",
 						func(
 							context.Context,
+							gent.LoopData,
 							map[string]any,
 						) (
 							*gent.ToolExecutionResponse,

@@ -51,7 +51,9 @@ func TestRecoveryErrorLimitsAfterWorkerReplacement(t *testing.T) {
 				build := func() gent.ToolChain {
 					chain := toolchain.New()
 					for _, name := range []string{"alpha", "beta"} {
-						chain.RegisterTool(gent.DefineTool(name, func(ctx context.Context, _ struct{}) (
+						chain.RegisterTool(gent.DefineTool(name, func(
+							ctx context.Context, _ gent.LoopData, _ struct{},
+						) (
 							*gent.ToolExecutionResponse, error,
 						) {
 							if starts.Add(1) == 4 {

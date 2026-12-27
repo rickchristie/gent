@@ -27,6 +27,7 @@ func interruptedSearch(t *testing.T) (string, *toolTestRecorder, gent.ToolIdenti
 	require.NoError(t, old.RegisterType("policy.search.input", 2, previousSearch{}))
 	var identity gent.ToolIdentity
 	chain := New().RegisterTool(gent.DefineTool("search", func(ctx context.Context,
+		_ gent.LoopData,
 		input *previousSearch,
 	) (*gent.ToolExecutionResponse, error) {
 		assert.Equal(t, &previousSearch{"coverage"}, input)
@@ -106,7 +107,9 @@ func TestMovedToolInput(t *testing.T) {
 			}
 			checkSearchInputs(t, view, codecs)
 			// Only the worker needs a handler. Recovery must inspect the old effect exactly once.
-			chain := New().RegisterDeprecatedTool(spec.Bind(func(context.Context, *currentSearch) (
+			chain := New().RegisterDeprecatedTool(spec.Bind(func(
+				context.Context, gent.LoopData, *currentSearch,
+			) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				t.Error("repeated an interrupted call")
@@ -197,7 +200,9 @@ func checkMovedBatch(t *testing.T, data []byte, old, current *gent.CodecRegistry
 }
 
 func TestNewToolWritesStableInput(t *testing.T) {
-	active := gent.DefineTool("search", func(_ context.Context, input *currentSearch) (
+	active := gent.DefineTool("search", func(
+		_ context.Context, _ gent.LoopData, input *currentSearch,
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse(input.Query, nil)

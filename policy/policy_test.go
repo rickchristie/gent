@@ -194,7 +194,9 @@ func TestPolicySearchTool_Call_NoResults(t *testing.T) {
 		topK:     3,
 	}
 
-	result, err := tool.Call(context.Background(), PolicySearchInput{Query: "nonexistent"})
+	result, err := tool.Call(
+		context.Background(), &gent.BasicLoopData{}, PolicySearchInput{Query: "nonexistent"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t,
 		"No policies found matching your query. Try different keywords or a broader search.",
@@ -216,7 +218,9 @@ Customers may cancel within 24 hours.`,
 		topK: 3,
 	}
 
-	result, err := tool.Call(context.Background(), PolicySearchInput{Query: "cancel"})
+	result, err := tool.Call(
+		context.Background(), &gent.BasicLoopData{}, PolicySearchInput{Query: "cancel"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, `# cancel-policy
 
@@ -239,7 +243,9 @@ func TestPolicySearchTool_Call_MultipleResults(t *testing.T) {
 		topK: 3,
 	}
 
-	result, err := tool.Call(context.Background(), PolicySearchInput{Query: "cancel refund"})
+	result, err := tool.Call(
+		context.Background(), &gent.BasicLoopData{}, PolicySearchInput{Query: "cancel refund"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, `# cancel-policy
 
@@ -260,7 +266,9 @@ func TestPolicySearchTool_Call_EmptyQuery(t *testing.T) {
 		topK:     3,
 	}
 
-	response, err := tool.Call(context.Background(), PolicySearchInput{Query: ""})
+	response, err := tool.Call(
+		context.Background(), &gent.BasicLoopData{}, PolicySearchInput{Query: ""},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, &gent.ToolExecutionResponse{Status: gent.ToolInvalidArguments,
 		Instructions: "query must contain at least one character."}, response)
@@ -317,7 +325,7 @@ func TestPolicySearchTool_Call_SnippetOnly_SingleResult(t *testing.T) {
 	}
 
 	result, err := tool.Call(
-		context.Background(), PolicySearchInput{Query: "cancel"},
+		context.Background(), &gent.BasicLoopData{}, PolicySearchInput{Query: "cancel"},
 	)
 	require.NoError(t, err)
 	assert.Equal(t, `id: cancel-policy
@@ -346,7 +354,7 @@ func TestPolicySearchTool_Call_SnippetOnly_MultipleResults(t *testing.T) {
 	}
 
 	result, err := tool.Call(
-		context.Background(), PolicySearchInput{Query: "cancel refund"},
+		context.Background(), &gent.BasicLoopData{}, PolicySearchInput{Query: "cancel refund"},
 	)
 	require.NoError(t, err)
 	assert.Equal(t, `id: cancel-policy
@@ -376,7 +384,7 @@ func TestPolicySearchTool_Call_FullContent_StillWorks(t *testing.T) {
 	}
 
 	result, err := tool.Call(
-		context.Background(), PolicySearchInput{Query: "cancel"},
+		context.Background(), &gent.BasicLoopData{}, PolicySearchInput{Query: "cancel"},
 	)
 	require.NoError(t, err)
 	assert.Equal(t, `# cancel-policy
@@ -402,7 +410,7 @@ func TestPolicySearchTool_Call_TitleOnly_SingleResult(t *testing.T) {
 	}
 
 	result, err := tool.Call(
-		context.Background(), PolicySearchInput{Query: "cancel"},
+		context.Background(), &gent.BasicLoopData{}, PolicySearchInput{Query: "cancel"},
 	)
 	require.NoError(t, err)
 	assert.Equal(t, `id: cancel-policy
@@ -434,7 +442,7 @@ func TestPolicySearchTool_Call_TitleOnly_MultipleResults(t *testing.T) {
 
 	result, err := tool.Call(
 		context.Background(),
-		PolicySearchInput{Query: "cancel refund"},
+		&gent.BasicLoopData{}, PolicySearchInput{Query: "cancel refund"},
 	)
 	require.NoError(t, err)
 	assert.Equal(t, `id: cancel-policy
@@ -462,7 +470,7 @@ func TestGetPolicyTool_Call_Found(t *testing.T) {
 	}
 
 	result, err := tool.Call(
-		context.Background(), GetPolicyInput{PolicyID: "cancel-policy"},
+		context.Background(), &gent.BasicLoopData{}, GetPolicyInput{PolicyID: "cancel-policy"},
 	)
 	require.NoError(t, err)
 	assert.Equal(t, `# cancel-policy
@@ -478,7 +486,7 @@ func TestGetPolicyTool_Call_NotFound(t *testing.T) {
 
 	result, err := tool.Call(
 		context.Background(),
-		GetPolicyInput{PolicyID: "nonexistent"},
+		&gent.BasicLoopData{}, GetPolicyInput{PolicyID: "nonexistent"},
 	)
 	assert.NoError(t, err)
 	assert.Equal(t, &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
@@ -491,7 +499,9 @@ func TestGetPolicyTool_Call_EmptyID(t *testing.T) {
 		policies: map[string]*Policy{},
 	}
 
-	response, err := tool.Call(context.Background(), GetPolicyInput{PolicyID: ""})
+	response, err := tool.Call(
+		context.Background(), &gent.BasicLoopData{}, GetPolicyInput{PolicyID: ""},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, &gent.ToolExecutionResponse{Status: gent.ToolInvalidArguments,
 		Instructions: "policy_id must contain at least one character."}, response)

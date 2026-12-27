@@ -95,9 +95,25 @@ func (encoder *valueEncoder) valueExpected(
 func (encoder *valueEncoder) documentValue(value any) (encodingValue, error) {
 	switch value.(type) {
 	case SaveBatch, *SaveBatch:
-		encoder.texts = newRunTexts(batchTextBasis(value))
+		encoder.texts = newRunTexts(batchContentBasis(value))
+		if len(encoder.texts.components) != 0 {
+			switch batch := value.(type) {
+			case *SaveBatch:
+				projected, err := batch.withComponentRefs(encoder.CodecRegistry)
+				if err != nil {
+					return encodingValue{}, err
+				}
+				value = &projected
+			case SaveBatch:
+				projected, err := batch.withComponentRefs(encoder.CodecRegistry)
+				if err != nil {
+					return encodingValue{}, err
+				}
+				value = projected
+			}
+		}
 	case RunView, *RunView, runStateData:
-		encoder.texts = newRunTexts(&runTextBasis{})
+		encoder.texts = newRunTexts(&runContentBasis{})
 	}
 	if encoder.texts != nil {
 		encoder.texts.limit, _ = encoder.expandedLimits()

@@ -84,8 +84,7 @@ func TestRecordedPagesAndAttachments(t *testing.T) {
 	assert.Equal(t, view.Activity[page.Cursor():], run.Suffix(32).AcceptedEvents(t))
 	final := run.Through(t, run.Cursor())
 	assert.Equal(t, view.Checkpoint.Outcome.Result, final.Outcome(t).Result)
-	document, err := codecs.Marshal(view.Checkpoint.Outcome)
-	require.NoError(t, err)
+	document := expectedOutcomeDocument(t, codecs, view.Checkpoint)
 	assert.Equal(t, document, []byte(final.StoredOutcome(t).Document))
 
 	var calls []*gent.AfterModelCallEvent
@@ -258,11 +257,11 @@ func TestScriptedOutcomes(t *testing.T) {
 				assert.Equal(t, &gent.ModelRefusal{Code: "policy",
 					Content: []gent.ContentPart{gent.TextPart("Declined")}}, run.Result.Refusal)
 			}
-			saved := run.RunView(t).Checkpoint.Outcome
+			point := run.RunView(t).Checkpoint
+			saved := point.Outcome
 			require.NotNil(t, saved)
 			assert.False(t, saved.CompletedAt.Before(start))
-			document, err := codecs.Marshal(saved)
-			require.NoError(t, err)
+			document := expectedOutcomeDocument(t, codecs, point)
 			stored := run.StoredOutcome(t)
 			require.Equal(t, &gent.StoredOutcome{
 				Document: document, Status: tc.want.status, TerminationReason: tc.want.reason,
@@ -300,8 +299,7 @@ func TestRecordedOutcomeOwnsSharedText(t *testing.T) {
 		Steps: genttest.Script{genttest.Answer{Text: text}},
 	})
 	require.NoError(t, run.Err)
-	want, err := codecs.Marshal(run.RunView(t).Checkpoint.Outcome)
-	require.NoError(t, err)
+	want := expectedOutcomeDocument(t, codecs, run.RunView(t).Checkpoint)
 	first, second := run.StoredOutcome(t), run.StoredOutcome(t)
 	require.NotNil(t, first)
 	require.NotNil(t, second)
@@ -361,4 +359,16 @@ func TestPagedInterruptedRunContinuesAfterRepair(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Recovered.", value)
 	assert.Equal(t, gent.ExecutionFinished, result.Status)
+}
+
+func expectedOutcomeDocument(
+	t *testing.T, codecs *gent.CodecRegistry, point *gent.Checkpoint,
+) []byte {
+	t.Helper()
+	saved := *point.Outcome
+	data := point.Contexts[0].Extensions["data"]
+	saved.LoopData = &data
+	document, err := codecs.Marshal(&saved)
+	require.NoError(t, err)
+	return document
 }

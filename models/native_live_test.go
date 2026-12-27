@@ -95,13 +95,17 @@ func validLiveProgramEvidence(calls []string, programs [][]liveProgramCall,
 
 func liveToolChain(calls *[]string, withSearch bool) (*toolchain.JsToolChainWrapper, error) {
 	lookup := &liveIndexable[*responseInput, *responseOutput]{gent.DefineTool("lookup",
-		func(_ context.Context, input *responseInput) (*gent.ToolExecutionResponse, error) {
+		func(
+			_ context.Context, _ gent.LoopData, input *responseInput,
+		) (*gent.ToolExecutionResponse, error) {
 			*calls = append(*calls, "lookup:"+input.ID)
 			return capturedToolResponse(&responseOutput{NextID: "record-9"}, nil)
 		}).Description("Find the next record ID").ParameterSchema(responseInputSchema()).
 		OutputSchemaFrom(responseOutput{}).MustBuild()}
 	read := &liveIndexable[*responseInput, string]{gent.DefineTool("read",
-		func(_ context.Context, input *responseInput) (*gent.ToolExecutionResponse, error) {
+		func(
+			_ context.Context, _ gent.LoopData, input *responseInput,
+		) (*gent.ToolExecutionResponse, error) {
 			*calls = append(*calls, "read:"+input.ID)
 			if input.ID != "record-9" {
 				return capturedToolResponse("", fmt.Errorf("use the ID returned by lookup"))
@@ -117,7 +121,7 @@ func liveToolChain(calls *[]string, withSearch bool) (*toolchain.JsToolChainWrap
 		RegisterEngine(toolchain.NewRegexToolSearcher())
 	search.RegisterTool(lookup).RegisterTool(read)
 	search.RegisterTool(&liveIndexable[*responseInput, string]{gent.DefineTool("ping",
-		func(context.Context, *responseInput) (*gent.ToolExecutionResponse, error) {
+		func(context.Context, gent.LoopData, *responseInput) (*gent.ToolExecutionResponse, error) {
 			return capturedToolResponse("ready", nil)
 		}).
 		Description("Check service status").ParameterSchema(responseInputSchema()).MustBuild()})

@@ -177,7 +177,9 @@ func (c *SearchChain) executeParsed(execCtx *gent.ExecutionContext, calls []*par
 				),
 			)
 			selected.RegisterTool(gent.DefineTool(executeToolName,
-				func(context.Context, gent.ToolExecuteRequest) (*gent.ToolExecutionResponse, error) {
+				func(
+					context.Context, gent.LoopData, gent.ToolExecuteRequest,
+				) (*gent.ToolExecutionResponse, error) {
 					return &gent.ToolExecutionResponse{Status: gent.ToolInvalidArguments,
 						Instructions: "args must be an object and tool must select an available target."}, nil
 				}).ParameterSchema(sharedExecutionSchema).MustBuild())
@@ -194,7 +196,9 @@ func (c *SearchChain) executeParsed(execCtx *gent.ExecutionContext, calls []*par
 func (c *SearchChain) localSearchTool(execCtx *gent.ExecutionContext,
 	discovered func([]string),
 ) gent.Tool[gent.ToolSearchRequest] {
-	return gent.DefineTool(searchToolName, func(_ context.Context, request gent.ToolSearchRequest) (
+	return gent.DefineTool(searchToolName, func(
+		_ context.Context, _ gent.LoopData, request gent.ToolSearchRequest,
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		result, err := c.Search(execCtx, &request)

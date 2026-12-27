@@ -198,7 +198,7 @@ func (m *demoModel) GenerateContentStream(
 func newTools(calls *int) gent.ToolChain {
 	// Recovery returns control to the model. It can request current data if the old read is absent.
 	return toolchain.New().RegisterTool(gent.DefineTool("read_policy",
-		func(ctx context.Context, input policyInput) (*gent.ToolExecutionResponse,
+		func(ctx context.Context, _ gent.LoopData, input policyInput) (*gent.ToolExecutionResponse,
 			error) {
 			if _, ok := gent.ToolIdentityFromContext(ctx); !ok {
 				return capturedToolResponse("", errors.New("missing tool identity"))

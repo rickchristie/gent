@@ -57,6 +57,7 @@ func TestHistoryCompaction_PreservesBothSummariesAndResumes(t *testing.T) {
 				"policy",
 				func(
 					context.Context,
+					gent.LoopData,
 					recoveryInput,
 				) (
 					*gent.ToolExecutionResponse,
@@ -107,18 +108,19 @@ func TestHistoryCompaction_PreservesBothSummariesAndResumes(t *testing.T) {
 		return
 	}
 	assert.Len(t, users, 1)
-	assert.Len(t, retained, 2)
+	// Whole prompts use the original identity at each compaction.
+	assert.Empty(t, retained)
 	assert.Equal(t, []gent.EntryId{users[0].Id, originals[0].Id}, markers[0].InputIds)
 	assert.Equal(
 		t,
 		[]gent.EntryId{
-			retained[0].Id,
+			users[0].Id,
 			summaryEntries[0].Id,
 			originals[1].Id,
 		},
 		markers[1].InputIds,
 	)
-	assert.Equal(t, []gent.EntryId{retained[1].Id, summaryEntries[1].Id}, markers[1].Active)
+	assert.Equal(t, []gent.EntryId{users[0].Id, summaryEntries[1].Id}, markers[1].Active)
 	assert.Len(t, markers[0].ModelCallIds, 1)
 	assert.Len(t, markers[1].ModelCallIds, 1)
 	// The first summary remains fully decodable even though the second summary lost the fact.

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
-	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/policy"
 	"github.com/rickchristie/gent/search"
 	"github.com/rickchristie/gent/toolchain"
@@ -92,11 +91,11 @@ type RecentContext struct {
 	Keep int
 }
 
-func (strategy *RecentContext) Compact(execCtx *gent.ExecutionContext,
-	input *gent.CompactionInput,
-) (*gent.HistoryUpdate, error) {
-	// Reuse the standard selector's pin handling. Keep must be positive.
-	return compaction.NewSlidingWindow(strategy.Keep).Compact(execCtx, input)
+func (strategy *RecentContext) Compact(
+	_ context.Context, session *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
+	_, recent := session.Split(session.Work, strategy.Keep)
+	return session.Compose(session.Users, session.Protected, recent)
 }
 
 // docs:end compaction-custom

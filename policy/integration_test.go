@@ -86,7 +86,9 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 	// --- Semantic queries (BM25 is noise, semantic drives ranking) ---
 
 	t.Run("exact ID search", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{Query: "cancellation-refund"})
+		result, err := tool.Call(
+			ctx, &gent.BasicLoopData{}, PolicySearchInput{Query: "cancellation-refund"},
+		)
 		require.NoError(t, err)
 		assert.Equal(t,
 			expectedOutput(policies,
@@ -95,7 +97,9 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 	})
 
 	t.Run("keyword cancel refund", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{Query: "cancel refund ticket"})
+		result, err := tool.Call(
+			ctx, &gent.BasicLoopData{}, PolicySearchInput{Query: "cancel refund ticket"},
+		)
 		require.NoError(t, err)
 		assert.Equal(t,
 			expectedOutput(policies,
@@ -104,7 +108,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 	})
 
 	t.Run("semantic leave early", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "customer wants to leave the trip early and go home",
 		})
 		require.NoError(t, err)
@@ -115,7 +119,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 	})
 
 	t.Run("baggage query", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "how many bags can I check and what does it cost",
 		})
 		require.NoError(t, err)
@@ -126,7 +130,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 	})
 
 	t.Run("child flying alone", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "my 10 year old needs to fly alone to visit grandparents",
 		})
 		require.NoError(t, err)
@@ -137,7 +141,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 	})
 
 	t.Run("pet travel", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "bringing a dog on the plane in a carrier",
 		})
 		require.NoError(t, err)
@@ -148,7 +152,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 	})
 
 	t.Run("overbooked flight", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "flight is overbooked and they want to bump passengers",
 		})
 		require.NoError(t, err)
@@ -164,7 +168,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 		// Check the full relevant response without prescribing an unrelated third match.
 		tool.WithTopK(2)
 		defer tool.WithTopK(3)
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "I just bought the ticket an hour ago, can I get my money back",
 		})
 		require.NoError(t, err)
@@ -175,7 +179,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 	})
 
 	t.Run("broad frequent flyer changing flights", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "frequent flyer benefits when changing flights",
 		})
 		require.NoError(t, err)
@@ -189,7 +193,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 
 	t.Run("identifier EU261", func(t *testing.T) {
 		// Regulation code — embedding model can't encode an identifier.
-		result, err := tool.Call(ctx, PolicySearchInput{Query: "EC261/2004"})
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{Query: "EC261/2004"})
 		require.NoError(t, err)
 		assert.Equal(t,
 			expectedOutput(policies,
@@ -199,7 +203,9 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 
 	t.Run("acronym APIS", func(t *testing.T) {
 		// Rare aviation acronym the model likely never saw.
-		result, err := tool.Call(ctx, PolicySearchInput{Query: "APIS requirements"})
+		result, err := tool.Call(
+			ctx, &gent.BasicLoopData{}, PolicySearchInput{Query: "APIS requirements"},
+		)
 		require.NoError(t, err)
 		assert.Equal(t,
 			expectedOutput(policies,
@@ -209,7 +215,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 
 	t.Run("short query WiFi", func(t *testing.T) {
 		// Single token — embedding is low-information, BM25 matches exactly.
-		result, err := tool.Call(ctx, PolicySearchInput{Query: "WiFi"})
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{Query: "WiFi"})
 		require.NoError(t, err)
 		assert.Equal(t,
 			expectedOutput(policies,
@@ -219,7 +225,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 
 	t.Run("short query ESTA", func(t *testing.T) {
 		// 4-char travel acronym — BM25 finds it in apis-travel-documentation.
-		result, err := tool.Call(ctx, PolicySearchInput{Query: "ESTA"})
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{Query: "ESTA"})
 		require.NoError(t, err)
 		assert.Equal(t,
 			expectedOutput(policies,
@@ -229,7 +235,7 @@ func TestPolicySearch_Quality_Airline(t *testing.T) {
 
 	t.Run("numeric age discrimination", func(t *testing.T) {
 		// "under 5" — BM25 matches "5" in unaccompanied-minor policy.
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "children under 5 years old",
 		})
 		require.NoError(t, err)
@@ -260,7 +266,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 	// --- Semantic queries ---
 
 	t.Run("return product", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "customer wants to return a product they bought last week",
 		})
 		require.NoError(t, err)
@@ -271,7 +277,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 	})
 
 	t.Run("price match Amazon", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "customer found a lower price on Amazon for the same item",
 		})
 		require.NoError(t, err)
@@ -282,7 +288,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 	})
 
 	t.Run("damaged in shipping", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "item arrived broken and damaged in shipping",
 		})
 		require.NoError(t, err)
@@ -293,7 +299,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 	})
 
 	t.Run("gift card expiration", func(t *testing.T) {
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "does the gift card expire",
 		})
 		require.NoError(t, err)
@@ -308,7 +314,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 		// return or price-match policies also tests platform-dependent numeric noise.
 		tool.WithTopK(1)
 		defer tool.WithTopK(3)
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "how do I earn and redeem loyalty points",
 		})
 		require.NoError(t, err)
@@ -319,7 +325,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 
 	t.Run("acronym RMA", func(t *testing.T) {
 		// Domain-specific acronym the embedding model won't encode.
-		result, err := tool.Call(ctx, PolicySearchInput{Query: "RMA"})
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{Query: "RMA"})
 		require.NoError(t, err)
 		assert.Equal(t,
 			expectedOutput(policies,
@@ -329,7 +335,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 
 	t.Run("identifier 1099-K", func(t *testing.T) {
 		// Tax form number — arbitrary identifier with no semantic meaning.
-		result, err := tool.Call(ctx, PolicySearchInput{Query: "1099-K"})
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{Query: "1099-K"})
 		require.NoError(t, err)
 		assert.Equal(t,
 			expectedOutput(policies,
@@ -339,7 +345,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 
 	t.Run("numeric 15 day electronics", func(t *testing.T) {
 		// Numeric discrimination — "15 day" vs standard-return's "30 day".
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "15 day return electronics",
 		})
 		require.NoError(t, err)
@@ -352,7 +358,7 @@ func TestPolicySearch_Quality_Ecommerce(t *testing.T) {
 	t.Run("semantic confusion return laptop", func(t *testing.T) {
 		// Semantic confusion — standard-return and electronics-return-15day are
 		// semantically similar. BM25 matching "laptop" in electronics helps.
-		result, err := tool.Call(ctx, PolicySearchInput{
+		result, err := tool.Call(ctx, &gent.BasicLoopData{}, PolicySearchInput{
 			Query: "return a laptop",
 		})
 		require.NoError(t, err)

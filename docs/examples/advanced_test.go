@@ -8,9 +8,11 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/format"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 //go:embed media.js
@@ -18,7 +20,7 @@ var mediaScript string
 
 func TestMediaScript(t *testing.T) {
 	bytes := []byte("image fixture")
-	tool := gent.DefineTool("receipt", func(context.Context, struct{}) (
+	tool := gent.DefineTool("receipt", func(context.Context, gent.LoopData, struct{}) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
@@ -77,7 +79,9 @@ func TestRecoveryExamples(t *testing.T) {
 	assert.NoError(t, gent.ValidateToolRecovery(unresolvedResult()))
 	assert.NoError(t, gent.ValidateToolRecovery(notStartedResult()))
 	var callId string
-	identified := gent.DefineTool("identify", func(ctx context.Context, input struct{}) (
+	identified := gent.DefineTool("identify", func(
+		ctx context.Context, _ gent.LoopData, input struct{},
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		id, err := toolIdentity(ctx)
@@ -181,11 +185,15 @@ func TestAdvancedExamples(t *testing.T) {
 	if len(appEvents) == 1 {
 		assert.Equal(t, "README.md", appEvents[0].Data)
 	}
-	input := &gent.CompactionInput{Revision: 5, Entries: []*gent.HistoryEntry{
-		{Id: "one"}, {Id: "two"}, {Id: "three"},
-	}}
-	proposal, err := (&RecentContext{Keep: 2}).Compact(nil, input)
-	assert.NoError(t, err)
-	assert.Equal(t, &gent.HistoryUpdate{ExpectedDraftRevision: 5,
-		Active: []gent.EntryId{"two", "three"}}, proposal)
+	execCtx := tt.NewContext(t, &gent.Config{})
+	for _, text := range []string{"one", "two", "three"} {
+		require.NoError(t, execCtx.AppendRecord(&gent.HistoryEntry{
+			Messages: []*gent.MessageContent{{Role: gent.ChatMessageTypeAI,
+				Parts: []gent.ContentPart{gent.TextPart(text)}}}}, true))
+	}
+	input := execCtx.ContextDraft()
+	proposal, err := core.ProposeCompaction(execCtx, &RecentContext{Keep: 2})
+	require.NoError(t, err)
+	assert.Equal(t, input.Active[1:], proposal.Active)
+	assert.Equal(t, input, execCtx.ContextDraft())
 }

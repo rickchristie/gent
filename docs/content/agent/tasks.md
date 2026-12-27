@@ -40,9 +40,13 @@ store before submitting file bytes. [Supply media bytes](/agent/content/#supply-
 
 {{example:task-prefix}}
 
-A non-nil populated `Instructions` slice replaces your system messages. This can reduce provider
-cache reuse. A cache hit is not guaranteed. Later model calls use the saved prefix and selected
-history. They do not append the whole task again on each iteration.
+Set `Instructions` on every new task that needs a system prefix. Both nil and empty slices
+omit caller instructions. Later model calls in the same turn use the saved prefix and selected
+history. Changing the prefix can reduce provider cache reuse.
+
+Use [keyed application messages](/start/compaction/) for current application data. Supply
+at least one unkeyed user request. A new task can replace an active key. An omitted key
+keeps its current value in the conversation until a strategy replaces or removes it.
 
 ## Include output guidance
 
@@ -58,7 +62,7 @@ Native output controls and local validation work with either setting.
 
 | `task.Instructions` on a new turn | System messages with the option enabled |
 | --- | --- |
-| `nil` | Your previous messages, then the current output guidance |
+| `nil` | Only the current output guidance |
 | A populated slice | Your new messages in order, then the current output guidance |
 | An empty slice | Only the current output guidance |
 

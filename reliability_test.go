@@ -460,9 +460,9 @@ func TestReliabilityExpireRecordsDuringAppend(t *testing.T) {
 	assert.Nil(t, <-panicResult, "concurrent public history methods must not panic")
 	assert.NoError(t, execCtx.ExpireRecords(1))
 	var active []gent.EntryId
-	selected, err := execCtx.CompactionInput()
+	selected, err := execCtx.Scratchpad()
 	assert.NoError(t, err)
-	for _, entry := range selected.Entries {
+	for _, entry := range selected {
 		assert.Equal(t, 0, entry.ExpireAfterIteration)
 		active = append(active, entry.Id)
 	}

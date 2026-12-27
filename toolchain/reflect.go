@@ -65,15 +65,15 @@ func TransformArgsReflect(tool any, args map[string]any) (any, error) {
 		return nil, errors.New("tool does not have Call method")
 	}
 
-	// Call receives context and typed input, then returns a response and an error.
+	// Call receives context, private data and typed input, then returns a response and an error.
 	callType := callMethod.Type()
-	if callType.NumIn() != 2 {
+	if callType.NumIn() != 3 {
 		return nil, fmt.Errorf(
-			"Call method has unexpected signature: expected 2 params, got %d",
+			"Call method has unexpected signature: expected 3 params, got %d",
 			callType.NumIn(),
 		)
 	}
-	inputType := callType.In(1) // ctx is 0, input is 1
+	inputType := callType.In(2)
 
 	// Preserve the supplied argument tree while preparing Go-specific temporal values. Containers
 	// use the same conversion at every depth, including a map used as the top-level input.
@@ -110,7 +110,7 @@ func TransformArgsReflect(tool any, args map[string]any) (any, error) {
 
 // CallToolWithTypedInputReflect invokes the registered typed method and preserves both returns.
 // It does not normalize errors or discard an invalid response/error pair; the record path does.
-func CallToolWithTypedInputReflect(ctx context.Context, tool any, input any) (
+func CallToolWithTypedInputReflect(ctx context.Context, data gent.LoopData, tool any, input any) (
 	*gent.ToolExecutionResponse, error,
 ) {
 	if err := ctx.Err(); err != nil {
@@ -118,10 +118,10 @@ func CallToolWithTypedInputReflect(ctx context.Context, tool any, input any) (
 	}
 	method := reflect.ValueOf(tool).MethodByName("Call")
 	value := reflect.ValueOf(input)
-	if !value.IsValid() || !value.Type().AssignableTo(method.Type().In(1)) {
-		return nil, fmt.Errorf("effective input %T does not match %s", input, method.Type().In(1))
+	if !value.IsValid() || !value.Type().AssignableTo(method.Type().In(2)) {
+		return nil, fmt.Errorf("effective input %T does not match %s", input, method.Type().In(2))
 	}
-	values := method.Call([]reflect.Value{reflect.ValueOf(ctx), value})
+	values := method.Call([]reflect.Value{reflect.ValueOf(ctx), reflect.ValueOf(data), value})
 	var response *gent.ToolExecutionResponse
 	var err error
 	if !values[0].IsNil() {
@@ -134,14 +134,14 @@ func CallToolWithTypedInputReflect(ctx context.Context, tool any, input any) (
 }
 
 // CallToolReflect converts arguments and invokes Call. Chains validate the schema before use.
-func CallToolReflect(ctx context.Context, tool any, args map[string]any) (
+func CallToolReflect(ctx context.Context, data gent.LoopData, tool any, args map[string]any) (
 	*gent.ToolExecutionResponse, error,
 ) {
 	input, err := TransformArgsReflect(tool, args)
 	if err != nil {
 		return nil, err
 	}
-	return CallToolWithTypedInputReflect(ctx, tool, input)
+	return CallToolWithTypedInputReflect(ctx, data, tool, input)
 }
 
 // convertValueToType converts a value to match the target type.
@@ -271,10 +271,12 @@ func GetToolMeta(tool any) (*ToolMeta, error) {
 		return nil, errors.New("tool has no Call method")
 	}
 	t := call.Type()
-	if t.IsVariadic() || t.NumIn() != 2 || t.In(0) != reflect.TypeFor[context.Context]() ||
+	if t.IsVariadic() || t.NumIn() != 3 || t.In(0) != reflect.TypeFor[context.Context]() ||
+		t.In(1) != reflect.TypeFor[gent.LoopData]() ||
 		t.NumOut() != 2 || t.Out(0) != reflect.TypeFor[*gent.ToolExecutionResponse]() ||
 		t.Out(1) != reflect.TypeFor[error]() {
-		return nil, errors.New("Call must return (*gent.ToolExecutionResponse, error)")
+		return nil, errors.New("Call must have signature " +
+			"Call(context.Context, gent.LoopData, I) (*gent.ToolExecutionResponse, error)")
 	}
 	recovery := value.MethodByName("Recover")
 	if !recovery.IsValid() {
@@ -289,12 +291,12 @@ func GetToolMeta(tool any) (*ToolMeta, error) {
 		return nil, errors.New("Recover must accept *gent.ToolRecoveryRequest[I]")
 	}
 	input, ok := rt.In(1).MethodByName("Input")
-	if !ok || input.Type.Out(0) != t.In(1) {
+	if !ok || input.Type.Out(0) != t.In(2) {
 		return nil, errors.New("Recover input must match Call input")
 	}
 	return &ToolMeta{name: definition.Name(), description: definition.Description(),
 		policy: definition.Policy(), strict: definition.Strict(), schema: definition.ParameterSchema(),
-		outputSchema: definition.OutputSchema(), tool: tool, inputType: t.In(1)}, nil
+		outputSchema: definition.OutputSchema(), tool: tool, inputType: t.In(2)}, nil
 }
 
 func recoverToolReflect(ctx context.Context, tool any,

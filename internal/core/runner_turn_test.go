@@ -73,7 +73,8 @@ func TestRunnerTurnsRestoreInstructionsAndCustomData(t *testing.T) {
 	firstPrefix := []*ModelMessage{TextParts(ChatMessageTypeSystem, "Keep exact task notes.")}
 	secondPrefix := []*ModelMessage{TextParts(ChatMessageTypeSystem, "Write concise answers.")}
 	cases := []testCase{
-		{"inherit", input{}, expected{firstPrefix}},
+		{"absent", input{}, expected{nil}},
+		{"explicit repeat", input{firstPrefix}, expected{firstPrefix}},
 		{"replace", input{secondPrefix}, expected{secondPrefix}},
 		{"clear", input{[]*ModelMessage{}}, expected{[]*ModelMessage{}}},
 	}

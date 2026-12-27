@@ -142,9 +142,12 @@ func (w *JsToolChainWrapper) ExecuteNext(execCtx *gent.ExecutionContext,
 	if err := execCtx.SetToolPlan(plan); err != nil {
 		return nil, err
 	}
+	args, parseErr := decodeArguments(call.RawArguments)
+	parsed := &parsedCall{Id: call.Id, Name: call.Name, ModelCallID: call.ModelCallID,
+		ModelName: call.ModelName, RawArguments: call.RawArguments, Args: args, parseError: parseErr}
 	local := New()
 	if call.Name != nativeCodeTool {
-		blocked := gent.DefineTool(call.Name, func(_ context.Context, _ map[string]any) (
+		blocked := gent.DefineTool(call.Name, func(_ context.Context, _ gent.LoopData, _ map[string]any) (
 			*gent.ToolExecutionResponse, error,
 		) {
 			return &gent.ToolExecutionResponse{Status: gent.ToolBlocked,
@@ -152,7 +155,9 @@ func (w *JsToolChainWrapper) ExecuteNext(execCtx *gent.ExecutionContext,
 		}).ParameterSchema(map[string]any{"type": "object"}).MustBuild()
 		local.RegisterTool(blocked)
 	} else {
-		local.RegisterTool(gent.DefineTool(nativeCodeTool, func(_ context.Context, input codeInput) (
+		local.RegisterTool(gent.DefineTool(nativeCodeTool, func(
+			_ context.Context, _ gent.LoopData, input codeInput,
+		) (
 			*gent.ToolExecutionResponse, error,
 		) {
 			program := &programState{AttemptId: execCtx.AttemptId(), CallId: call.Id, Script: input.Code}
@@ -162,13 +167,10 @@ func (w *JsToolChainWrapper) ExecuteNext(execCtx *gent.ExecutionContext,
 			if err := execCtx.RecordingError(); err != nil {
 				return nil, err
 			}
-			return w.executeCode(execCtx, input.Code, format)
+			return w.executeCode(execCtx, input.Code, format, parsed)
 		}).MustBuild())
 	}
-	args, parseErr := decodeArguments(call.RawArguments)
-	record, err := local.executeInternalCall(execCtx, &parsedCall{Id: call.Id, Name: call.Name,
-		ModelCallID: call.ModelCallID, ModelName: call.ModelName, RawArguments: call.RawArguments,
-		Args: args, parseError: parseErr})
+	record, err := local.executeInternalCall(execCtx, parsed)
 	if err != nil {
 		return nil, err
 	}

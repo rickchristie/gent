@@ -39,6 +39,7 @@ Gent's reference explorer.
 | --- | --- |
 | Select a provider or local endpoint | [Models](docs/content/agent/models.md) |
 | Upload files and queue tasks | [AttachmentStore](docs/content/start/attachment-store.md) |
+| Give tools private run data | [LoopData](docs/content/extend/loop-data.md) |
 | Return typed, validated output | [Outputs](docs/content/agent/outputs.md) |
 | Keep one run across user tasks | [Conversations](docs/content/run/conversations.md) |
 | Save, restore, and continue work | [Recovery](docs/content/storage/restore.md) |
@@ -53,6 +54,8 @@ Use [Setup](docs/content/start/setup.md) to install a Gent release or try a deve
 ## Examples and verification
 
 - [Hello World source](docs/examples/basics.go) and its [command](docs/examples/hello/main.go).
+- [Refresh application context during compaction](docs/content/start/compaction.md) and
+  [write a custom strategy](docs/content/run/compaction.md).
 - [Small tested examples](docs/examples) for tools, outputs, search, compaction, and recovery.
 - [History example](examples/history/main.go) for saved batches and restoration.
 - [Conversation Lab](examples/chat/README.md) for a streaming chat application.

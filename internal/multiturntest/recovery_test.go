@@ -36,7 +36,9 @@ func TestAcceptedRecoverySurvivesAnotherInterruption(t *testing.T) {
 			defer cancel()
 			calls, checks := 0, 0
 			chain := toolchain.New()
-			chain.RegisterTool(gent.DefineTool("write", func(ctx context.Context, input struct{}) (
+			chain.RegisterTool(gent.DefineTool("write", func(
+				ctx context.Context, _ gent.LoopData, input struct{},
+			) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				calls++

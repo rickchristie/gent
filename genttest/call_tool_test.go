@@ -98,7 +98,8 @@ func TestCallTool(t *testing.T) {
 			catalog := toolchain.NewCatalog()
 			config := gent.BasicToolConfig{Id: "lookup", Deprecated: tc.in.deprecated}
 			spec := gent.DefineToolSpec[*lookup]("lookup").InputCodec("test.lookup", 1).MustBuild()
-			err := toolchain.RegisterTool(catalog, spec, func(ctx context.Context, in *lookup,
+			err := toolchain.RegisterTool(catalog, spec, func(
+				ctx context.Context, _ gent.LoopData, in *lookup,
 				settings gent.BasicToolConfig,
 			) (*gent.ToolExecutionResponse, error) {
 				assert.Equal(t, config, settings)
@@ -156,7 +157,7 @@ func TestCallToolMatchesSharedModelReply(t *testing.T) {
 	parts := []gent.ContentPart{gent.TextPart("Report"), gent.PDFPart(pdf)}
 	chain := toolchain.NewSearch(toolchain.SearchHintSimpleList).
 		RegisterEngine(toolchain.NewRegexToolSearcher())
-	chain.RegisterTool(gent.DefineTool("read", func(context.Context, struct{}) (
+	chain.RegisterTool(gent.DefineTool("read", func(context.Context, gent.LoopData, struct{}) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return &gent.ToolExecutionResponse{Status: gent.ToolExecuted, Parts: parts}, nil
@@ -193,7 +194,7 @@ func TestCallToolMatchesSharedModelReply(t *testing.T) {
 func TestCallToolReturnsOuterProgramReply(t *testing.T) {
 	calls := 0
 	chain := toolchain.New()
-	chain.RegisterTool(gent.DefineTool("read", func(context.Context, struct{}) (
+	chain.RegisterTool(gent.DefineTool("read", func(context.Context, gent.LoopData, struct{}) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		calls++

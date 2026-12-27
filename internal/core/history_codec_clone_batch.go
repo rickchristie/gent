@@ -11,7 +11,7 @@ import (
 // Its local index travels with the occurrence, even if the codec changes map or field order.
 // Storage writers and readers never use these indices.
 type cloneBatchBases struct {
-	bases []*runTextBasis
+	bases []*runContentBasis
 	bytes int
 }
 

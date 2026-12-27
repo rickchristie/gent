@@ -70,7 +70,7 @@ func TestAgent_ResponseGuardRecovery(t *testing.T) {
 			model := newMockModel(responses...)
 			calls := 0
 			chain := toolchain.New().RegisterTool(gent.DefineTool("test_tool",
-				func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+				func(context.Context, gent.LoopData, map[string]any) (*gent.ToolExecutionResponse, error) {
 					calls++
 					return capturedToolResponse("tool result", nil)
 				}).Description("Read a result").ParameterSchema(nil).MustBuild())

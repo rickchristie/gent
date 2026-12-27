@@ -9,6 +9,43 @@ Execution is the same as [Hello World](/start/hello-world/). Use a task such as 
 calculate 19 + 23.` Gent derives the input schema from `AddInput` and checks the model's arguments
 before calling the function.
 
+## Use private run data
+
+Tool handlers now take `gent.LoopData` immediately after `context.Context`. When upgrading
+from v0.25.0, add `_ gent.LoopData` to stateless handlers in `DefineTool`, `ToolSpec.Bind`,
+catalogs and custom `Tool.Call` methods. Direct calls must pass the data as the second
+argument. The `Recover` signature stays the same.
+
+Use `data gent.LoopData` to
+[update private progress](/extend/loop-data/#change-private-data-in-a-tool).
+Gent passes the run's actual instance and the usual per-call context with its deadline,
+cancellation, values and tool identity. Only the typed input defines the model arguments.
+Keep execution data out of shared handler fields. Independent runs can use one definition
+at the same time.
+
+ReAct executes the ordinary tool plan in order. For each managed call, Gent accepts the
+result, plan position and current data together. Finish edits before returning. A handled
+tool failure can also reach a checkpoint. Validate first and apply changes only on success.
+If a worker stops before acceptance, recovery uses the previous saved data and the tool's
+existing recovery procedure. Private edits cannot guarantee an external effect occurred.
+
+Use sequential calls for shared changes. In particular, keep these tools out of
+`tool.parallelCall`. A parallel handler can overlap another call and its checkpoint.
+Even a lock around each edit cannot make two separate tool completions one transaction.
+
+## Keep tool order stable
+
+Register tools in the same order on every worker. If the source is a Go map, sort its keys
+before building the selection. A registry preserves registration order. A catalog preserves
+the caller's saved selection order. Both omit deprecated entries from the advertised list.
+The local search chain lists search and execution first, then pinned tools in registration
+order. The JavaScript wrapper appends `run_code` when it also advertises direct calls.
+
+This keeps tool order stable across worker replacement and later turns. Changing a selection,
+description, schema or request Hook can still change the provider input. OpenAI Responses
+can move the output schema into the description when a retained reply has plain text or
+multiple parts. That preserves the reply. A stable tool list alone cannot guarantee a cache hit.
+
 ## Use a service method
 
 `service.Lookup` is an application method with the typed tool-call signature. This example uses
@@ -76,7 +113,7 @@ the caller's order. Unknown tools, duplicate IDs and incorrect configuration typ
 
 {{example:lookup-select}}
 
-For a tool with no application settings, use `gent.BasicToolConfig` as the handler's third
+For a tool with no application settings, use `gent.BasicToolConfig` as the handler's fourth
 parameter and select it with a value such as `gent.BasicToolConfig{Id: "clock"}`.
 
 Use concrete settings that read back as the same Go value. Gent checks this with
@@ -118,7 +155,7 @@ blocked order directly on the chain returned by `Build`.
 
 Replace `toolchain.ToolConfig` with `gent.ToolConfig`. Move each validation callback to
 `Validate() error` on its configuration. Pass the handler directly to `RegisterTool` and
-accept the configuration as its third parameter. Keep the same tool names, JSON fields
+accept the configuration as its fourth parameter. Keep the same tool names, JSON fields
 and input codec identities. Existing saved selections and runs need no migration.
 
 ## Return data and guidance

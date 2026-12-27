@@ -131,7 +131,9 @@ func (c *SearchChain) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.Too
 				return nil, err
 			}
 			input := bound.(*gent.ToolRecoveryRequest[gent.ToolSearchRequest]).Input()
-			response, err := c.localSearchTool(execCtx, func([]string) {}).Call(recoveryCtx, input)
+			response, err := c.localSearchTool(execCtx, func([]string) {}).Call(
+				recoveryCtx, execCtx.Data(), input,
+			)
 			if err != nil {
 				return nil, err
 			}

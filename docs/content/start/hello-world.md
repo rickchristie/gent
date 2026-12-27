@@ -21,4 +21,6 @@ Keep the handle and release it when the conversation ends.
 To add the output processor's guidance after your system messages, set
 [`IncludeOutputInstructions`](/agent/tasks/#include-output-guidance) to `true` in `gent.Config`.
 
+To refresh current application data, see [Refresh context during compaction](/start/compaction/).
+
 To send a PDF or an image, start with [Implement an AttachmentStore](/start/attachment-store/).

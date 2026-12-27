@@ -9,13 +9,22 @@ import (
 func RunOnce[T any](
 	ctx context.Context, runner *Runner[T], name string, task *Task,
 ) (T, *ExecutionResult, error) {
-	execCtx, err := runner.NewExecutionContext(ctx, name)
+	var initial LoopData
+	var err error
+	if task != nil && task.InitialLoopData != nil {
+		initial, err = runner.config.Codecs.initialData(task.InitialLoopData)
+		if err != nil {
+			var zero T
+			return zero, nil, err
+		}
+	}
+	execCtx, err := runner.newExecutionContext(ctx, name, initial)
 	if err != nil {
 		var zero T
 		return zero, nil, err
 	}
 	defer execCtx.Release()
-	return runner.NewTurn(execCtx, task)
+	return runner.newTurn(execCtx, task, initial)
 }
 
 // ResumeOnce owns the handle only after Restore succeeds. Continue decides whether the

@@ -30,6 +30,79 @@ values. A tool input has one registered name and version. The native JSON name i
 pins these names and receipts in the
 [fixed runs](../../internal/multiturntest/testdata/storage/README.md).
 
+### Reuse unchanged checkpoint components
+
+The application still supplies complete state at every approved checkpoint. A callback can
+change a nested value without changing its Go address. Gent therefore calls it every time.
+The writer freezes the result and compares the saved bytes. It compacts JSON and applies the
+same escaping as the saved envelope. It never decodes opaque application JSON into Go numbers
+or sorts its fields. It can reuse immutable accepted bytes when the callback returns them again.
+
+Only a SaveBatch can refer to a component in the previous accepted checkpoint. A slot is a
+name in either `ContextCheckpoint.State` or `ContextCheckpoint.Extensions`. The latter includes
+LoopData. A reference needs the same context, slot, extension contract, encoded type, declared
+type, version and JSON payload. The writer leaves bodies under 128 bytes inline. A changed,
+new or reintroduced component supplies its value. Event-only batches keep the same checkpoint.
+There is no collection of past component bodies to maintain or discard.
+
+The wire value has type `[checkpoint-ref]`, version zero, an empty declared type and a JSON
+string with 64 lowercase hexadecimal digits. Ordinary checkpoint values require a positive
+version. No tag inside an application's own JSON can request a lookup. The identifier is the
+SHA-256 of the following two byte sequences in order, with no separator.
+
+1. Go `json.Marshal` of the array `[contextId, name, extension, componentType, componentVersion,`
+   `type, declaredType, version]`. The third element is a boolean. Named state uses false, the
+   empty component type and component version zero.
+2. The normalized EncodedValue's `Data` with typed Gent text replaced by its usual text IDs.
+   This gives a reader without the application binding the same digest as a reader that can
+   expand those IDs. Hashing uses a private dictionary and adds no unused text definitions to
+   the batch. Opaque application JSON is unchanged.
+
+The batch receipt covers this representation. A live batch remembers only which slots to
+project. The encoder hashes their current values again when checking the receipt. A detached
+batch keeps its original references. Old v5 documents with inline values keep their original
+receipts. Check the receipt and cursor before resolving references so an old duplicate still
+works after the component changes. Resolve each reference from the same slot of the preceding
+checkpoint. Verify its digest and the combined component expansion bounds before accepting it.
+
+The Recorder, RunView and RunState always see full checkpoint values. A standalone RunView or
+RunStateSnapshot includes the current bodies. No lookup of a prior batch, application service
+or attachment is needed. Update readers before enabling a new writer in a mixed deployment.
+A reader from v0.25.0 cannot apply a reference batch. The compatibility guarantee runs from
+older stored data to newer readers.
+
+See the [100-checkpoint benchmark](checkpoint-components-20261226.md) for archive sizes,
+standalone documents, save time, replay time and allocations with and without compression.
+
+### Private data in queued tasks and standalone outcomes
+
+The storage envelope remains v5. The component versions for `Task` and `SavedOutcome` are
+independent of that envelope. Version 1 has the original fields. Keep its exact encoding for
+unseeded tasks and outcomes in checkpoints so earlier receipt checks still work. Version 2
+requires one complete `SavedCheckpointState` field, `InitialLoopData` or `LoopData`. A v1
+reader must reject these components. Ignoring a new field could silently start a worker with
+empty data. Upgrade all queue workers and outcome readers before enabling the new writer.
+
+Only admission uses the queue copy. The first checkpoint accepts the component in the root
+extension. Following checkpoints use the ordinary component reuse rule. PrepareSave uses the
+expanded root extension once in the separate outcome document because that reader has no
+prefix. No extra copy enters the admitted task, the embedded outcome or the previous result.
+Opening an outcome does not run a factory. The destination supplies the restore method.
+
+### Compaction and managed tool evidence
+
+A keyed `ModelMessage` uses component version 2 for `ContextKey`. A program dispatcher
+record with managed inner calls uses version 2 of `toolCallRecordData` for `ProgramCalls`.
+Without those fields the writer uses the original version 1. Both versions can occur in
+one document, in either order. Select field layouts by type and component version. A lookup
+by type alone can use the shorter layout for a later value and lose accepted evidence.
+
+The active history stores the source turn and application key with the admitted message.
+A new summary links to its direct sources. It also carries the identities of covered work
+still active beside it. A worker can use those identities after a RunStateSnapshot restore
+without fetching earlier summaries or archived tool results. A historical summary without
+this information cannot justify skipping any work. Keep its original receipt unchanged.
+
 ## Historical v3 and v4 measurements
 
 ### Four-file measurement
@@ -169,8 +242,8 @@ The format marker is checked before decoding. A digest provides integrity, not a
 In v5, an object in `data` holds the plain payload. A JSON string holds those tables in a Snappy
 block encoded in canonical base64. The digest includes the quotes and the exact encoded
 bytes. The JSON kind therefore determines the representation and is covered by integrity. Both
-forms carry the same typed tables. Table references belong to the document. Only run text
-references in a batch can require the preceding accepted state.
+forms carry the same typed tables. Table references belong to the document. A batch can also
+require earlier run text or checkpoint components from the preceding accepted state.
 
 The default writer tries compression for table data of at least 8 KiB and keeps it only when the
 quoted base64 result is at least one eighth smaller. Count base64 overhead in this decision.
@@ -332,8 +405,8 @@ The fallback avoids expanded JSON document buffers and preserves codec failures 
 not apply a component-byte limit to an otherwise valid compressed archive during comparison.
 
 Component `Encode`/`Decode` still use EncodedValue. They are not a second storage-document mode.
-Batch receipt computation uses the complete typed component representation, with BatchId cleared.
-Storage table IDs and sharing decisions do not affect an accepted receipt.
+Batch receipt computation uses the typed batch with its original content references and BatchId
+cleared. Storage table IDs and sharing decisions within a document do not affect the receipt.
 Receipt hashing still creates a complete canonical JSON buffer. This change removes that buffer
 from storage encoding and decoding; it does not remove the separate receipt-hashing cost.
 

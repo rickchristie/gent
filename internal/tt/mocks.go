@@ -190,7 +190,7 @@ var _ gent.CompactionTrigger = (*MockCompactionTrigger)(nil)
 // MockCompactionStrategy is a configurable mock that
 // implements gent.CompactionStrategy.
 type MockCompactionStrategy struct {
-	compactFunc func(*gent.ExecutionContext, *gent.CompactionInput) (*gent.HistoryUpdate, error)
+	compactFunc func(context.Context, *gent.CompactionSession) (*gent.CompactionPlan, error)
 	callCount   int
 }
 
@@ -202,7 +202,7 @@ func NewMockCompactionStrategy() *MockCompactionStrategy {
 
 // WithCompactFunc sets the Compact implementation.
 func (s *MockCompactionStrategy) WithCompactFunc(
-	fn func(*gent.ExecutionContext, *gent.CompactionInput) (*gent.HistoryUpdate, error),
+	fn func(context.Context, *gent.CompactionSession) (*gent.CompactionPlan, error),
 ) *MockCompactionStrategy {
 	s.compactFunc = fn
 	return s
@@ -214,8 +214,8 @@ func (s *MockCompactionStrategy) WithError(
 	err error,
 ) *MockCompactionStrategy {
 	s.compactFunc = func(
-		_ *gent.ExecutionContext, _ *gent.CompactionInput,
-	) (*gent.HistoryUpdate, error) {
+		_ context.Context, _ *gent.CompactionSession,
+	) (*gent.CompactionPlan, error) {
 		return nil, err
 	}
 	return s
@@ -223,13 +223,13 @@ func (s *MockCompactionStrategy) WithError(
 
 // Compact implements gent.CompactionStrategy.
 func (s *MockCompactionStrategy) Compact(
-	execCtx *gent.ExecutionContext, input *gent.CompactionInput,
-) (*gent.HistoryUpdate, error) {
+	ctx context.Context, input *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
 	s.callCount++
 	if s.compactFunc != nil {
-		return s.compactFunc(execCtx, input)
+		return s.compactFunc(ctx, input)
 	}
-	return &gent.HistoryUpdate{ExpectedDraftRevision: input.Revision, Active: input.EntryIds()}, nil
+	return input.Compose(input.Active)
 }
 
 // CallCount returns how many times Compact was called.

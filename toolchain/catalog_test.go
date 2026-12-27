@@ -38,13 +38,13 @@ func (config *searchConfig) Validate() error {
 }
 
 func searchPolicies(
-	_ context.Context, input *currentSearch, config *searchConfig,
+	_ context.Context, _ gent.LoopData, input *currentSearch, config *searchConfig,
 ) (*gent.ToolExecutionResponse, error) {
 	return capturedToolResponse(config.Areas[0]+"/"+input.Query, nil)
 }
 
 func readTool(
-	_ context.Context, _ struct{}, config readConfig,
+	_ context.Context, _ gent.LoopData, _ struct{}, config readConfig,
 ) (*gent.ToolExecutionResponse, error) {
 	return capturedToolResponse(config.Tool, nil)
 }
@@ -137,10 +137,10 @@ func TestCatalogSeparatesModelInputAndConfiguration(t *testing.T) {
 	spec := searchSpec()
 	var received []*searchConfig
 	err := RegisterTool(catalog, spec, func(
-		ctx context.Context, input *currentSearch, config *searchConfig,
+		ctx context.Context, data gent.LoopData, input *currentSearch, config *searchConfig,
 	) (*gent.ToolExecutionResponse, error) {
 		received = append(received, config)
-		return searchPolicies(ctx, input, config)
+		return searchPolicies(ctx, data, input, config)
 	})
 	require.NoError(t, err)
 	config := &searchConfig{Areas: []string{"sales"}}
@@ -175,7 +175,7 @@ func TestCatalogBasicToolConfig(t *testing.T) {
 	// An existing selection stays the same when a worker adds another tool at startup.
 	stored := NewCatalog()
 	handler := func(
-		_ context.Context, _ struct{}, config gent.BasicToolConfig,
+		_ context.Context, _ gent.LoopData, _ struct{}, config gent.BasicToolConfig,
 	) (*gent.ToolExecutionResponse, error) {
 		return capturedToolResponse(config.Id, nil)
 	}

@@ -25,7 +25,10 @@ type Config struct {
 	SteeringMessages   *SteeringMessages
 	CompactionTrigger  CompactionTrigger
 	CompactionStrategy CompactionStrategy
-	NewLoopData        func() LoopData
+	// NewLoopData creates independent data for an unseeded run. It defaults to BasicLoopData.
+	// A queued task selects its registered factory. Restore uses a matching registration
+	// first, then checks NewLoopData for runs that rely on this configuration alone.
+	NewLoopData func() LoopData
 
 	// IncludeOutputInstructions appends nonempty Output.Instructions as the last system
 	// message on each NewTurn. Only caller messages carry over to the next task. Restore

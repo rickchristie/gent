@@ -19,41 +19,30 @@ import (
 type imageCompaction struct{ latest bool }
 
 func (policy imageCompaction) Compact(
-	_ *gent.ExecutionContext,
-	input *gent.CompactionInput,
-) (
-	*gent.HistoryUpdate,
-	error,
-) {
-	var selected, images []gent.EntryId
-	for _, entry := range input.Entries {
-		// This custom policy keeps user input explicitly. The framework does not protect it.
-		if entry.Origin == gent.RecordUserInput {
-			selected = append(selected, entry.Id)
-			continue
-		}
+	_ context.Context, s *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
+	var images gent.Messages
+	work := s.Work
+	// Inspect complete groups, newest first. Keep an entire native exchange with its file.
+	for len(work) > 0 {
+		older, group := s.Split(work, 1)
+		work = older
 		found := false
-		for _, message := range entry.Messages {
-			for _, part := range message.Parts {
+		for _, m := range group {
+			for _, part := range m.Parts() {
 				if _, ok := part.(*gent.AttachmentRef); ok {
 					found = true
 				}
 			}
 		}
 		if found {
+			images = append(group, images...)
 			if policy.latest {
-				images = images[:0]
+				break
 			}
-			images = append(images, entry.Id)
 		}
 	}
-	return &gent.HistoryUpdate{
-		ExpectedDraftRevision: input.Revision,
-		Active: append(
-			selected,
-			images...,
-		),
-	}, nil
+	return s.Compose(s.Users, s.Protected, images)
 }
 
 type imageHistoryLoop struct {

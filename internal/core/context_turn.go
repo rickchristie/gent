@@ -27,6 +27,11 @@ func (c *CodecRegistry) prepareTask(task *Task, files *attachmentPass) (*Task, e
 	if err := ValidateTask(task); err != nil {
 		return nil, err
 	}
+	if task.InitialLoopData != nil {
+		if _, err := c.initialFactory(task.InitialLoopData); err != nil {
+			return nil, err
+		}
+	}
 	// Input freezing is required: callers can keep their task after NewTurn returns. The saved
 	// instructions and history must not change when those caller-owned values change later.
 	saved, err := files.task(task)
@@ -41,18 +46,35 @@ func ValidateTask(task *Task) error {
 	if task == nil {
 		return errors.New("Task is nil")
 	}
+	if task.InitialLoopData != nil && !validLoopData(task.InitialLoopData) {
+		return errors.New("gent: invalid initial LoopData")
+	}
 	for i, message := range task.Instructions {
 		if message == nil || message.Role != ChatMessageTypeSystem {
 			return fmt.Errorf("Instructions[%d] must be a system message", i)
+		}
+		if message.ContextKey != "" {
+			return fmt.Errorf("Instructions[%d] cannot have a context key", i)
 		}
 		if err := ValidateContentParts(message.Parts); err != nil {
 			return fmt.Errorf("Instructions[%d]: %w", i, err)
 		}
 	}
+	keys := map[string]bool{}
 	userInput := false
 	for i, message := range task.Messages {
 		if message == nil {
 			return fmt.Errorf("Messages[%d] is nil", i)
+		}
+		if key := message.ContextKey; key != "" {
+			if keys[key] {
+				return fmt.Errorf("Messages[%d]: duplicate context key %q", i, key)
+			}
+			if err := checkApplicationMessage(message); err != nil {
+				return fmt.Errorf("Messages[%d] key %q: %w", i, key, err)
+			}
+			keys[key] = true
+			continue
 		}
 		switch message.Role {
 		case ChatMessageTypeHuman:
@@ -71,7 +93,9 @@ func ValidateTask(task *Task) error {
 	return validateTaskFiles(task)
 }
 
-func (execCtx *ExecutionContext) admitTurn(task *Task, prefix turnPrefix) error {
+func (execCtx *ExecutionContext) admitTurn(
+	task *Task, prefix []*ModelMessage, initial LoopData,
+) error {
 	if execCtx.turnOpen {
 		execCtx.SetTermination(TerminationCanceled, nil, nil)
 		execCtx.PublishAfterExecution(TerminationCanceled, nil)
@@ -92,25 +116,28 @@ func (execCtx *ExecutionContext) admitTurn(task *Task, prefix turnPrefix) error 
 	if err != nil {
 		return err
 	}
-	execCtx.data.ResetTurn()
+	if initial == nil {
+		execCtx.data.ResetTurn()
+	}
 	execCtx.stats.resetTurn()
-	// Readers must observe the effective prefix and its ownership marker together. Take
+	// Readers must observe the effective prefix and the task together. Take
 	// the run lock first, as checkpoint capture does.
 	execCtx.run.mu.Lock()
 	execCtx.mu.Lock()
+	if initial != nil {
+		execCtx.data = initial
+		execCtx.run.components["data"] = initial
+	}
 	execCtx.turnId, execCtx.turnOpen = "turn:"+randomIdentity(), true
 	execCtx.savedTask = encoded
-	execCtx.instructions = prefix.Messages
+	execCtx.instructions = prefix
 	execCtx.endTime = time.Time{}
 	execCtx.result, execCtx.acceptedValue, execCtx.refusal, execCtx.finalResult = nil, nil, nil, nil
 	execCtx.finalContentSource = nil
 	execCtx.terminationReason, execCtx.phase, execCtx.resumePhase = "", PhaseInitial, ""
 	execCtx.mu.Unlock()
-	if prefix.outputMarker != nil {
-		execCtx.state[outputInstructionsState] = *prefix.outputMarker
-	} else {
-		delete(execCtx.state, outputInstructionsState)
-	}
+	// Retire the inheritance marker when leaving a turn restored from an earlier v5 save.
+	delete(execCtx.state, "gent:output_instructions")
 	// Clear only task continuation. Counter baselines and other run state must survive because
 	// NewTurn keeps cumulative usage. A namespace prefix does not establish state lifetime.
 	for _, name := range []string{"gent:react_frame", "gent:tool_plan", "gent:search_seen",

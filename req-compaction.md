@@ -1,7 +1,11 @@
 # Compaction requirements and design review
 
-Status: **Discussion only. Implementation is not authorized.**
+**Implemented on 2026-12-27.** C12 through C26 define the public API. The owner's request to
+implement the refactor supersedes the design-only restriction in C01.
+Keep the current summary prompt for this refactor. The earlier research on prompts and
+budgets is separate. See [the multi-turn contract][current-compaction].
 Source review date: 2026-11-09. Prompt review updated: 2026-11-11.
+Context refresh and strategy authoring review: 2026-12-27.
 
 ## Status rules
 
@@ -25,15 +29,878 @@ approval to adjacent proposals.
 - **C02 — Compaction mechanism, 2026-11-09.** Use another model call to compact data. Source:
   the owner stated this mechanism in the opening request. This does not select the model, trigger,
   retained context, summary budget, or prompt.
+- **C12 — Refresh keyed application context, 2026-12-27.** The standard summarization strategy
+  must support `WithContextRefresh(key, callback)`. At compaction the application can replace
+  its named context, such as the BTR memory message, from current execution data. Gent owns
+  history selection, replacement and acceptance. The caller need not wrap the strategy or
+  identify memory by position. Source: the owner's approval of `WithContextRefresh` in the
+  BTR compaction review. C22 confirms the callback signature and the custom strategy API.
+- **C13 — Public strategy operations, 2026-12-27.** An application author must be able to
+  implement the complete standard summarization strategy with the same public operations Gent
+  uses. Prove this from an external Go package. The example must make the decisions itself
+  without delegating to the standard strategy or handling private history records. Source:
+  the owner's explicit agreement in the strategy authoring review.
+- **C14 — Prevent repeated work in summaries, 2026-12-27.** Retaining a tool exchange or other
+  work verbatim after supplying it to a summary must not cause it to enter a later summary
+  again as new work while the earlier coverage still applies. Fix this in the refactor. Test
+  repeated compactions, similar cases and recovery boundaries. Source: the owner's request to
+  lock the fix and its regression coverage in the strategy authoring review.
+- **C15 — Session name, 2026-12-27.** Use `CompactionSession` for the object supplied to a
+  strategy for one compaction attempt. Source: the owner's explicit approval of the name.
+- **C16 — Insertion on either side, 2026-12-27.** Pair `InsertAfter` with `InsertBefore`.
+  Source: the owner's request for both directions. C22 confirms the session methods.
+- **C17 — Request after compaction, 2026-12-27.** A custom Loop or a `BeforeModelCall` Hook
+  can change the request after composition. Preserve the effective request as evidence.
+  Source: the owner's acceptance of this qualification.
+- **C18 — Explicit system messages, 2026-12-27.** Remove implicit inheritance in this refactor.
+  Each NewTurn takes its caller instructions only from that task. Restore and Continue keep the
+  accepted turn's effective instructions. Source: the owner's decision on the Task input table.
+- **C19 — Whole messages, 2026-12-27.** Remove boundary truncation. The default retention
+  policy keeps complete messages. Never retain just some parts or a text fragment. Preserve
+  complete tool exchanges. Source: the owner's decision on the booking example. This replaces
+  the previous boundary rule in D22. Existing saved evidence stays readable.
+- **C20 — Shared metadata, 2026-12-27.** Use `*CompactionInfo` for `Info`. Use `StatsReader`
+  directly because it is an interface. Source: the owner's review of the refresh input.
+- **C21 — Session operations, 2026-12-27.** Offer `Retain` on any message selection. Add
+  `Remove`. Accept ordinary Gent content parts for insertions. Source: the owner's review of
+  retention, removal and insertion. C22 through C24 confirm the operations and overlap rules.
+- **C22 — Compaction API, 2026-12-27.** Lock the interface and behavior in this section for
+  keyed context, the standard strategy and custom strategies. This includes refresh timing,
+  callback types, session fields, message selections, editing, retention, summarization,
+  composition, coverage, acceptance, archive and recovery. The owner reserved tool-call
+  inspection for a separate review. C25 and C26 record its outcome. Source: the owner's
+  approval of the revised compaction interface and behavior.
+- **C23 — Independent selections, 2026-12-27.** Every selection supplied or returned by
+  Gent has independent writable slice slots. This includes unchanged results and both sides
+  of a split. Reordering, overwriting or appending to one must leave every other selection
+  and the accepted state intact. Share immutable message content. Source: the owner's
+  approval of stronger isolation than Go subslices provide.
+- **C24 — Reject overlapping selections, 2026-12-27.** Fail composition on a repeated
+  source or competing versions of that source. Report both positions. Preserve distinct
+  messages and operations even when their contents match. Never silently choose a version
+  or remove a duplicate. Source: the owner's decision on correctness for write operations.
+- **C25 — Inspect managed calls, 2026-12-27.** Use `view.ToolCalls()` for the accepted
+  archive and `session.ToolCalls(msgs)` for a message selection. Both support `Named`,
+  `Last` and `LastExecuted`. Preserve logical call identity, order, arguments, effective
+  input, execution and recovery evidence. A custom strategy can select a complete exchange
+  with `session.Exchange(call)`. Source: the owner's approval of the tool inspection design.
+- **C26 — Application decisions, 2026-12-27.** The application selects its write tools by
+  name and interprets their results. Gent adds no read/write enum, stored classification
+  or automatic write filter. A developer can adapt the standard strategy to keep a policy
+  exchange. Do not add a standard option for keeping the last call. Source: the owner's
+  two exclusions in the tool inspection review.
+
+## Keyed context and custom strategies
+
+**Locked for the refactor, 2026-12-27.** C12 through C26 apply here, including
+[tool inspection](#tool-calls-and-policy-evidence). The examples show the target API.
+See the [compaction contract][current-compaction].
+The November comparison later in this document describes an earlier checkout.
+
+[current-compaction]: req-multi-turn.md#compaction-and-retained-user-messages
+
+A BTR tool can change a customer's preferred visit date in private LoopData. At compaction the
+next request needs the current date, the user's actual question and the relevant work so far.
+The application should only have to name the memory message and render its replacement.
+A developer who needs a different algorithm should be able to write it with public operations.
+
+### System messages belong to the turn
+
+C18 removes the former implicit inheritance of caller instructions. Applications that reuse a system prompt must set it on every new task. A caller
+can keep a common task factory. A conversation without caller instructions remains valid.
+
+| Task input | What Gent does on NewTurn |
+| --- | --- |
+| Nil or empty `Instructions` | Start with no caller system messages |
+| A non-empty `Instructions` slice | Use exactly those caller messages in order |
+| `Messages` | Append the conversation input to compactable history |
+
+When `Config.IncludeOutputInstructions` is enabled, Gent appends the current output processor's
+nonempty guidance once. Gent saves the effective prefix with the turn. `Continue` reuses it.
+`ExecutionContext.Instructions()` reads this prefix. `ExecutionContext.Task()` reads the
+submitted task. Reject system messages inside `Task.Messages`. See [D160][turn-instructions].
+
+[turn-instructions]: req-multi-turn.md#task-and-effective-system-instructions
+
+`Compose` takes conversation messages only.
+The standard ReAct loop puts the saved prefix first, exactly once. Moving or omitting the
+working task changes the conversation while the turn's rules remain in force. A strategy
+cannot promote an inserted note to a system instruction. `WithSystemPrompt` sets the summary
+model's own instructions. The summarizer receives the main instructions as read-only context.
+
+```mermaid
+flowchart TD
+    A["NewTurn accepts the task"] --> B["Save this turn's explicit rules and output guidance"]
+    A --> C["Add the task messages to active history"]
+    C --> D["The trigger opens a CompactionSession"]
+    D --> E["Refresh keyed context from LoopData"]
+    E --> F["Summarize selected work and retain whole prompts"]
+    F --> G["Compose the conversation in the chosen order"]
+    G --> H["Validate and accept the change at one savepoint"]
+    H --> I["ReAct builds the next main request"]
+    B --> I
+    H --> J["RunView keeps the original and the replacement"]
+```
+
+### Quick start with the standard strategy
+
+Supply the initial memory in two forms. LoopData holds the private state. The keyed message
+contains only the fields the model may read. Here `BtrLoopData` implements Gent's checkpoint
+and turn reset contracts. `renderMemory` belongs to the application.
+
+```go
+const memoryKey = "btr:memory"
+
+func visitTask(data *BtrLoopData, question string) (*gent.Task, error) {
+    task := &gent.Task{
+        Instructions: []*gent.ModelMessage{
+            gent.TextParts(gent.ChatMessageTypeSystem, "Help customers arrange visits."),
+        },
+        Messages: []*gent.ModelMessage{
+            gent.TextParts(gent.ChatMessageTypeHuman, renderMemory(data.Memory)).
+                WithContextKey(memoryKey),
+            gent.TextParts(gent.ChatMessageTypeHuman, question),
+        },
+    }
+    if err := task.SetInitialLoopData(data); err != nil {
+        return nil, err
+    }
+    return task, nil
+}
+```
+
+Use `SetInitialLoopData` on the first turn only. Register the same trusted factory on the
+submitting service and worker. The example assumes the application has configured its codecs,
+recorder, tools and runtime, including a model under the role `"summary"`. The role can use
+the same adapter as the main model. Call `configureVisits` once before sharing the registry.
+
+```go
+func configureVisits(cfg *gent.Config, tokenThreshold float64) error {
+    provider := gent.LoopDataCodec(func() gent.LoopData { return &BtrLoopData{} })
+    if err := provider.RegisterCodecs(cfg.Codecs); err != nil {
+        return err
+    }
+
+    cfg.CompactionTrigger = compaction.NewStatThresholdTrigger().
+        OnGauge(gent.SGInputTokensLastIteration, tokenThreshold)
+
+    cfg.CompactionStrategy = compaction.NewSummarization("summary", format.NewXML()).
+        WithKeepRecent(5).
+        WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 32 * 1024}).
+        WithContextRefresh(memoryKey, refreshMemory)
+    return nil
+}
+```
+
+Five recent groups are an example. The existing default is zero. The default user allowance
+is 32 KiB across turns. The accepted `RetentionPolicy` generalizes the current
+`UserMessageRetentionConfig` so the same policy can apply to any selection. Keep a custom
+selection strategy optional. The trigger uses reported iteration usage. It cannot predict
+the exact size of the next request.
+
+```go
+func runVisit(
+    ctx context.Context, cfg *gent.Config, data *BtrLoopData, question string,
+) (string, *gent.ExecutionResult, error) {
+    task, err := visitTask(data, question)
+    if err != nil {
+        return "", nil, err
+    }
+    loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+    runner := executor.NewRunner(loop, cfg)
+    return runner.Run(ctx, "visit", task)
+}
+```
+
+### Refresh one application message
+
+Pass cancellation separately. Use concrete input and result structs so Gent can add optional
+fields without changing the callback or requiring applications to implement new methods.
+Use named fields when constructing results.
+
+```go
+// Target types in gent.
+type ContextRefresh func(
+    ctx context.Context, in *ContextRefreshInput,
+) (*ContextRefreshResult, error)
+
+type ContextRefreshInput struct {
+    Key         string
+    CurrentText string
+    Data        LoopData
+    Info        *CompactionInfo
+    MaxBytes    int
+}
+
+type CompactionInfo struct {
+    RunId     string
+    TurnId    string
+    Iteration int
+    Stats     StatsReader
+}
+
+type ContextRefreshResult struct {
+    Parts []ContentPart
+}
+```
+
+```go
+func refreshMemory(
+    _ context.Context, in *gent.ContextRefreshInput,
+) (*gent.ContextRefreshResult, error) {
+    part, err := memoryPart(in.Data)
+    if err != nil {
+        return nil, err
+    }
+    return &gent.ContextRefreshResult{Parts: []gent.ContentPart{part}}, nil
+}
+
+func memoryPart(data gent.LoopData) (gent.ContentPart, error) {
+    btr, ok := data.(*BtrLoopData)
+    if !ok {
+        return nil, fmt.Errorf("btr: expected *BtrLoopData, got %T", data)
+    }
+    return gent.TextPart(renderMemory(btr.Memory)), nil
+}
+```
+
+- `Key` lets one renderer serve several blocks. `CurrentText` is the active rendered text for
+  this key. On the second compaction it can differ from the submitted task. Reuse the existing
+  block if all parts match. Nil results, blank content and invalid UTF-8 are failures.
+- `Data` is borrowed for this call. A Go interface cannot prevent writes through a concrete
+  pointer. Require read-only use, no retained pointers and no external side effects. Put durable
+  inputs in LoopData. Only return text that the model may see.
+- Share one read-only `*CompactionInfo` between the strategy and all renderers for this attempt.
+  Freeze statistics before the first summary call. A live reader alone could change during
+  that call. Include current provisional work. Use `SCCompactions` for prior
+  compactions and `GetTurnCounter` for turn totals. Report the current execution iteration.
+  Use the run and turn IDs for diagnostics. A retry can have the same identifiers.
+- `MaxBytes` is a UTF-8 allowance for this block when the policy sets one. Zero means no
+  per-block cap. Charge the result to the next request, outside the user retention allowance.
+  Reject overflow. Reported input tokens cannot establish the space left in a future request.
+- Keep history traversal and model access on the strategy. A renderer has no history writer,
+  Recorder or control over roles. The trigger returns a boolean. Add a reason only if a trigger
+  supplies it explicitly. The new summary does not exist at refresh time.
+
+### Refresh order and recovery
+
+1. Allow keys on whole, text-only application messages in the human role. Keep the role and
+   distinguish the origin from user input. Require a real request. Bind callbacks in trusted
+   code. Keep keys out of provider messages. Reject duplicate keys in a task or configuration.
+2. At NewTurn, a supplied version supersedes the active version for its key. Omitting a key
+   leaves its active conversation message in place. C18 concerns only system instructions.
+   A tool update changes LoopData. Refresh occurs at compaction. A tool can return an
+   immediate update in its reply if the next call needs it sooner.
+3. Resolve active keys in message order before the standard strategy spends tokens. Skip
+   registrations without active messages. Fail on an active key without its renderer. Exclude
+   keyed blocks from the summary source and the user byte allowance. An older summary or tool
+   result can still mention stale facts. Identify the current memory as data for those fields.
+4. Place one replacement per key in the original order relative to surviving user messages.
+   Preserve the main system prefix and the original task. The summary system prompt configures
+   only the summary call. Mid-turn changes to system instructions require a separate decision.
+5. Accept the replacements, summary and next selection together. A failed attempt must leave
+   the last accepted state usable. Unsaved rendering can repeat. Replay and Restore use accepted
+   text directly. Keep earlier versions and their source links in RunView. Preserve unkeyed v5
+   saves and their original receipts.
+
+### Write a complete compaction strategy
+
+Gent opens a `CompactionSession` for one attempt. A strategy prepares selections and
+returns a plan. Only the Runner can accept that plan.
+
+```go
+// Target types in gent.
+type CompactionStrategy interface {
+    Compact(ctx context.Context, session *CompactionSession) (*CompactionPlan, error)
+}
+
+type Messages []*CompactionMessage
+```
+
+A `CompactionMessage` is a read-only handle. Use `len`, `range` and indexing as usual. The
+handle exposes the role, parts and context key. Gent keeps source identity, version, ownership
+and group membership private. Applications do not create handles. For new content, pass Gent
+parts to the session. A strategy never needs a history revision, entry ID or storage codec.
+
+#### One set of operations
+
+| Input selection | Meaning |
+| --- | --- |
+| `session.Task` | Active conversation input from this task and active keyed application context |
+| `session.Users` | Active user-authored prompts across turns, before retention |
+| `session.Work` | Eligible work, including assistant messages and complete tool exchanges |
+| `session.ActiveSummaries` | Only summaries still in use |
+| `session.Protected` | Required groups and pinned work outside the recent count |
+
+These are views of the same sources. A question in `Task` can also be in `Users`. An imported
+exchange can occur in both `Task` and `Work`. Choose which occurrence to include in a given
+request. Never identify a source by matching text. Keep the original submission in RunView
+and `ExecutionContext.Task()`. A later compaction starts from the accepted edits.
+
+| Session operation | Result |
+| --- | --- |
+| `Get(msgs, key)` | One keyed message and a found flag |
+| `Replace(msgs, msg, parts...)` | A selection with new application content at that position |
+| `InsertBefore(msgs, msg, parts...)` | A selection with one new message before the target |
+| `InsertAfter(msgs, msg, parts...)` | A selection with one new message after the target |
+| `Remove(msgs, targets...)` | A selection without those messages |
+| `Split(msgs, n)` | Older groups and the last n complete groups |
+| `Retain(msgs, policy)` | Whole messages within the allowance, in input order |
+| `ToolCalls(msgs)` | Managed calls in this selection, in original call order |
+| `Exchange(call)` | The complete exchange for a call in this session, or an error |
+| `InOrder(selections...)` | Selections merged in source order |
+| `Summarize(ctx, msgs, options)` | A managed summary, also a message selection |
+| `Compose(selections...)` | A validated plan in the specified order |
+
+Every edit returns a new selection and an error result. Assign the returned selection to a
+new variable to keep both versions, or back to the same variable to continue editing. None
+of these operations modifies its arguments, accepted history or any other selection.
+
+Gent owns the isolation boundary. A new slice header or a capacity limit alone still permits
+one result to overwrite an element in another. Give each selection independent handle slots.
+This includes overlapping input views, both results of `Split`, `InOrder`, no-op edits and
+full-fit retention. A returned plan must keep its order if the caller later edits a slice.
+Share immutable content, including large text and file references. Never download files for
+selection or lookup. Validate selections before a managed call or acceptance.
+
+Go assignment and manual reslicing inside application code keep normal Go semantics. Use a
+session operation to make a new selection. The isolation guarantee applies to Gent's results.
+
+`session.Info` is the same read-only `*CompactionInfo` the renderers receive. Read current
+private state through `session.LoopData()`. Never retain session objects across attempts.
+
+#### A complete BTR strategy
+
+This example uses the earlier `visitTask` and `memoryPart`. It keeps the current task, changes
+one application message and inserts a reminder after the question. Older questions go to the
+summary model. The BTR task here contains only application memory and one user question.
+
+```go
+type BTRStrategy struct {
+    KeepRecent int
+    Summary    *gent.SummaryOptions
+}
+
+func (s *BTRStrategy) Compact(
+    ctx context.Context, session *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
+    memory, ok := session.Get(session.Task, memoryKey)
+    if !ok {
+        return nil, fmt.Errorf("btr: missing context %q", memoryKey)
+    }
+
+    part, err := memoryPart(session.LoopData())
+    if err != nil {
+        return nil, err
+    }
+    task, err := session.Replace(session.Task, memory, part)
+    if err != nil {
+        return nil, err
+    }
+
+    reminder := gent.TextPart("Confirm the date before booking.")
+    task, err = session.InsertAfter(task, task[len(task)-1], reminder)
+    if err != nil {
+        return nil, err
+    }
+
+    older, recent := session.Split(session.Work, s.KeepRecent)
+    source := session.InOrder(session.ActiveSummaries, session.Users, older)
+    summary, err := session.Summarize(ctx, source, s.Summary)
+    if err != nil {
+        return nil, err
+    }
+    return session.Compose(task, summary, session.Protected, recent)
+}
+```
+
+Use this strategy in place of the standard one. Both use the same trigger and runtime.
+
+```go
+func useCustomStrategy(cfg *gent.Config) {
+    cfg.CompactionStrategy = &BTRStrategy{
+        KeepRecent: 5,
+        Summary:    &gent.SummaryOptions{ModelId: "summary", TextFormat: format.NewXML()},
+    }
+}
+```
+
+For one turn, set the recent count to zero and suppose there are no protected groups.
+A tool changes the date from Friday to Saturday. The next unchanged ReAct request looks like
+this in the two examples.
+
+| Role | Standard | Custom |
+| --- | --- | --- |
+| System | Help customers arrange visits. | Help customers arrange visits. |
+| Human, application | Preferred day is Saturday. | Preferred day is Saturday. |
+| Human, user | Can I visit this week? | Can I visit this week? |
+| Human, application | — | Confirm the date before booking. |
+| Assistant | Summary of earlier work | Summary of earlier work |
+
+Use `session.Compose(summary, task, session.Protected, recent)` for a summary before the task.
+Omit `task` when the strategy has accounted for the necessary messages elsewhere. Gent never
+inserts the original submission automatically. The effective system prefix stays first.
+
+#### Editing the summary input separately
+
+A strategy can select older application messages from a task. Here an author replaces one
+block in that selection and removes optional steering before summarization. The selection
+used for the main request can still contain the steering.
+
+```go
+func prepareSource(
+    session *gent.CompactionSession, older gent.Messages, replacement gent.ContentPart,
+) (gent.Messages, error) {
+    if msg, ok := session.Get(older, "policy:context"); ok {
+        updated, err := session.Replace(older, msg, replacement)
+        if err != nil {
+            return nil, err
+        }
+        older = updated
+    }
+
+    if steering, ok := session.Get(older, "policy:reminder"); ok {
+        return session.Remove(older, steering)
+    }
+    return older, nil
+}
+```
+
+- Each application key identifies one active message. Use `msg.IsSteering()`
+  to select repeated steering by saved origin and purpose. A human role or a text match
+  cannot identify steering. Required corrections remain in `session.Protected`.
+- A handle identifies one version in this attempt. Insertion never changes an existing
+  handle. After replacement, use `Get` again for the new version. The original handle remains
+  valid in the original selection. Fail on foreign, stale or absent targets.
+- `Replace` preserves application origin, position, role and key. Restrict replacements to
+  text-only application messages. A strategy can exclude user evidence from a selection.
+  It cannot rewrite what a user said or what a tool returned.
+- Both insertion methods accept ordinary `gent.ContentPart` values. Gent creates one application
+  message in the human role and records its origin. Inserted guidance expires by default at
+  the next compaction. Reject system instructions, fabricated tool replies and invalid parts.
+- `Split(msgs, 0)` leaves all work in the older selection. A count above the group count puts
+  all work in recent. Reject negative configuration before use. Never split an exchange or
+  insert between a call and its replies. Remove an entire optional group in one operation.
+  A partial removal fails. No removal deletes anything from the archive.
+
+For multiple optional steering messages, collect them and remove them with one call.
+
+```go
+func withoutSteering(
+    session *gent.CompactionSession, older gent.Messages,
+) (gent.Messages, error) {
+    var targets gent.Messages
+    for _, msg := range older {
+        if msg.IsSteering() {
+            targets = append(targets, msg)
+        }
+    }
+    return session.Remove(older, targets...)
+}
+```
+
+#### Retention on any selection
+
+The same operation works for user text, task messages, optional work or a custom selection.
+
+```go
+func keepUsers(session *gent.CompactionSession) (gent.Messages, error) {
+    return session.Retain(session.Users, &gent.RetentionPolicy{MaxBytes: 32 * 1024})
+}
+
+func keepWork(session *gent.CompactionSession, work gent.Messages) (gent.Messages, error) {
+    return session.Retain(work, &gent.RetentionPolicy{MaxBytes: 8 * 1024})
+}
+```
+
+`Retain` charges the selection supplied to it. The standard strategy applies the user allowance
+only to `session.Users`. It keeps fresh keyed context separately. To reproduce that policy after
+refresh, select the application messages from the updated task and merge them with retained users.
+Run this example with the updated task before any optional reminder is inserted.
+
+```go
+users, err := keepUsers(session)
+if err != nil {
+    return nil, err
+}
+var application gent.Messages
+for _, msg := range task {
+    if msg.ContextKey() != "" {
+        application = append(application, msg)
+    }
+}
+prompts := session.InOrder(application, users)
+return session.Compose(prompts, summary, session.Protected, recent)
+```
+
+`keepWork` illustrates a separate allowance. For example, a strategy can summarize all work
+and also keep the most recent 8 KiB verbatim. The coverage rule below prevents repeated
+summary input. Retention must fail if the result would drop required context.
+
+**C19 default.** Keep the newest contiguous suffix of complete messages or indivisible groups.
+If everything fits and there was no prior omission, keep everything. Otherwise reserve one
+complete omission notice. Walk backwards and stop before the first group that does not fit.
+Preserve source order. Never skip a newer message to fill spare bytes with an older one.
+Count every part. An attachment and its caption stay together. A tool request and its replies
+stay together. An allowance smaller than the notice is an invalid configuration.
+
+For example, `Do not book this visit.` takes 23 UTF-8 bytes. With a 21-byte allowance and
+`[cut]` as the configured notice, the previous implementation produced `[cut]book this visit.`
+The new selection contains only the notice. The summary model receives the complete original
+before retention. At 23 bytes with no prior omission it fits exactly, with no notice.
+
+Keep the notice separate from user text and preserve its framework origin. Carry prior omissions
+through repeated compaction without stacking notices. An empty user selection is valid under
+D110. Summarization cannot guarantee that a model will retain a prohibition. An application
+that requires permission for a booking should check that permission when executing the tool.
+
+#### Tool calls and policy evidence
+
+**Locked by C25 and C26.** ReAct stores a private tool record with each managed reply.
+A replayed RunView contains accepted tool events. Gent uses these sources to match requests
+and outcomes. RunState needs no extra copy of the archive. Inspection reads no attachments.
+
+##### Choose the scope before filtering
+
+```go
+// All managed calls accepted through the archive cursor.
+all := view.ToolCalls()
+
+// Only the managed exchanges still present in this selection.
+calls := session.ToolCalls(session.Work)
+```
+
+Use the same read-only items and queries in both places. A compaction session never fetches an
+archive. The latest call left in a selection can be older than the latest call in the run.
+A worker restored from a RunStateSnapshot must see the same active exchanges as a worker
+restored from all batches. Keep the complete audit in RunView.
+
+| Question | Go expression |
+| --- | --- |
+| Which calls used our write tools? | `view.ToolCalls().Named(writeTools...)` |
+| Which booking calls are still active? | `calls.Named("book_visit", "cancel_visit")` |
+| What was the latest policy attempt? | `calls.Named("get_policy").Last()` |
+| Which lookup last reported execution? | `calls.Named("get_policy").LastExecuted()` |
+
+`Named(names ...string)` returns `ToolCalls` for exact, resolved tool names. An empty list
+selects nothing. Repeated names select each matching call once. The order of the names has
+no effect on call order. Each returned slice has independent slots. Each call is read-only.
+
+`Last()` returns the last attempt, even when it is pending, blocked or failed.
+`LastExecuted()` returns the latest call with an accepted `ToolExecuted` response.
+This includes completed recovery with that execution status. Both return `*ToolCall` or nil
+when there is no match. The result of an executed tool can still report a business failure.
+
+Use one logical item per Gent tool call ID within the run. Keep repeated calls, even with
+identical arguments. Join preparation, execution and recovery by identity. Never join by
+tool name, text, provider ID alone or time. Order by the first accepted evidence for each
+call. For active exchanges preserve the original source order and the order of requests
+within each exchange. Reordering prompt messages cannot change which call was made last.
+Parallel request order cannot establish the order of external effects.
+
+##### List writes and their results
+
+The application knows which tools can change a booking. Give the report its list of names.
+Include attempts that were blocked or failed. The application can check the input and result
+when one tool supports different operations.
+
+```go
+writeTools := []string{"book_visit", "change_booking", "cancel_visit"}
+for _, call := range view.ToolCalls().Named(writeTools...) {
+    rows = append(rows, Operation{
+        Id:     call.ToolCallId,
+        Name:   call.Name,
+        Status: call.Status,
+        Result: call.Result,
+    })
+}
+```
+
+Include historical names when a tool has moved or retired. For an exhaustive review, iterate
+over `view.ToolCalls()` and handle unfamiliar names explicitly. A filter covers only the names
+provided. Gent never infers a write from model text, generated code or a current tool binding.
+
+Resolve shared dispatch to the saved target. Program calls can have several managed inner
+operations. Keep each logical ID and distinguish the outer dispatcher from its inner calls.
+
+##### What a call exposes
+
+```go
+// Target types in gent. Gent owns each read-only item.
+type ToolCalls []*ToolCall
+
+type ToolCall struct {
+    ToolCallId     string
+    Name           string
+    Status         ToolCallStatus
+    RecoveryStatus ToolRecoveryStatus
+    Result         []ContentPart
+    Record         *ToolCallRecord `json:"-"`
+}
+```
+
+`ToolCallStatus` describes only the observed execution or recovery state. Derive it from
+existing evidence. Never save a second outcome or a business classification. Keep the original
+record accessible for private diagnostics when present.
+
+| Saved evidence | Status and result |
+| --- | --- |
+| Preparation without an accepted report | Pending. The external effect is unknown |
+| Executed | Executed. Return the original ordered domain parts |
+| Blocked or invalid arguments | Blocked or invalid. Preserve the prepared guidance separately |
+| Call error | Call failed. No accepted result. An external effect is still possible |
+| Recovery completed | Use the recovered execution status and original parts. Mark recovery |
+| Recovery proved no start | Not started. No execution result |
+| Recovery could not determine the outcome | Unresolved. No execution result |
+| Recovery check failed | Recovery failed. Keep diagnostics private |
+
+`Result` contains the ordered parts of the accepted execution, including an execution
+reported by completed recovery. It excludes rejected returns, recovery explanations and
+model steering. Use `call.Record.Response().Parts()` for the actual prepared reply when
+available. A pending call has no final record. A missing reply cannot prove that a write
+never started. Inspection must never decode retired inputs, invoke a tool, request recovery,
+read attachments or supply a hidden retry instruction.
+
+When a record exists, `call.Record.RawArguments()` gives the original argument JSON. The
+accepted input after validation and Hooks can differ. Decode that input on request. Report
+missing input or a missing application codec. Never substitute the original arguments.
+
+```go
+input, err := gent.ToolInputValue[*getInput](codecs, call)
+if err != nil {
+    return err
+}
+policyId := input.PolicyId
+```
+
+Use the existing registered input codec only when the caller asks for typed input. An
+application can keep this one line inside its tools package if its input type is private.
+A denied call can still have a valid input. The input cannot establish that the read succeeded.
+
+##### Inspect the latest policy lookup
+
+The BTR `get_policy` tool returns a text part containing the complete Markdown on a
+successful read. An inspector can find the last executed lookup even if the latest attempt
+failed. Only the application can decide whether a policy may be shown again.
+
+```go
+reads := session.ToolCalls(session.Work).Named("get_policy")
+lastAttempt := reads.Last()
+lastExecuted := reads.LastExecuted()
+```
+
+| Calls in scope, oldest first | Last attempt | Last executed | Custom strategy below |
+| --- | --- | --- | --- |
+| None | None | None | No policy |
+| Read A, read B | B | B | Complete B exchange |
+| Read A, blocked B | Blocked B | A | Blocked reply only |
+| Read A, call error B | Error B | A | Safe error reply only |
+
+##### Keep a complete policy in a custom strategy
+
+Copy the standard strategy and change its selection step. In this example, the application
+allows reuse of the latest policy exchange while access and freshness remain valid. It uses
+the last attempt. A denial or error leaves only the corresponding safe reply in that exchange.
+Never fall back to an older policy body after a denial. Check access and freshness before
+reuse if they can change. Choosing exchanges cannot erase facts quoted in other messages.
+
+`session.Exchange(call)` returns the complete request and reply with the original roles,
+native context, identity and order. Remove all matching exchanges from the work before
+splitting it. This keeps their text out of the summary source and avoids an overlap with
+the recent window. Compose only the last exchange. The archive keeps every original.
+
+```go
+func splitPolicy(
+    session *gent.CompactionSession,
+) (remaining, latest gent.Messages, err error) {
+    reads := session.ToolCalls(session.Work).Named("get_policy")
+    var remove gent.Messages
+    for _, call := range reads {
+        latest, err = session.Exchange(call)
+        if err != nil {
+            return nil, nil, err
+        }
+        remove = append(remove, latest...)
+    }
+
+    remaining, err = session.Remove(session.Work, remove...)
+    if err != nil {
+        return nil, nil, err
+    }
+    return remaining, latest, nil
+}
+```
+
+```go
+work, policy, err := splitPolicy(session)
+if err != nil {
+    return nil, err
+}
+
+older, recent := session.Split(work, 5)
+source := session.InOrder(session.ActiveSummaries, session.Users, older)
+summary, err := session.Summarize(ctx, source, options)
+if err != nil {
+    return nil, err
+}
+
+tail := session.InOrder(policy, recent)
+return session.Compose(task, summary, session.Protected, tail)
+```
+
+A single managed call can share a native response with unrelated work. `Exchange` must fail
+if a call cannot be isolated without removing a sibling, unrelated assistant content or a
+required group. Reject a call from an archive or a different session. Handle the conflict
+before either model request. Never drop the write beside a policy read or move a partial
+exchange. Protected groups remain protected.
+
+##### Complete history during a running workflow
+
+A report from `session.ToolCalls(session.Work)` includes only the selected calls. For an audit
+through a cursor, use `view.ToolCalls()` on an accepted RunView. Use logical ID, target and
+status for reporting. Never use absence from the prompt as permission to repeat a write.
+
+If the next model needs all prior write facts after repeated compaction, keep a compact
+application record of the relevant IDs and outcomes. A service can update its records in
+the same transaction as the accepted batches. Managed application data can also carry
+confirmed facts when the execution and recovery paths can both reconstruct them. Avoid
+adding a second complete tool history to every RunStateSnapshot. Only pass approved facts
+to the model. The external service still owns idempotency and business confirmation.
+
+##### Tool inspection checks
+
+- Compare actual post-Hook inputs with requested arguments. Verify typed input retrieval
+  only when requested, including unavailable codecs, rejected arguments and retired tools.
+- Inspect sequential writes, repeated arguments, blocked calls, pending work and recovery.
+  Keep incomplete evidence explicit. A completed recovery supplies one result for the same
+  logical operation. Separate not-started, unresolved, call error and recovery error outcomes.
+- Test empty, unknown, repeated, reordered and historical names. Keep distinct attempts with
+  equal arguments. Verify the complete order and IDs after filtering and after changing the
+  tool catalog. Check program inner operations, repeated provider IDs, shared dispatch and
+  parallel calls. Imported tool text alone cannot prove a managed effect.
+- Compare `Last` and `LastExecuted` with no matches and after each outcome in the table.
+  Include a completed recovery with a blocked execution and an executed business refusal.
+  A pending call stays visible through the archive cursor. Its final outcome updates the
+  same logical item on later replay.
+- Test full policy text, same and different IDs, superseding reads, blocked and failed reads,
+  an empty selection, prior compaction, repeated compactions and both recovery paths. Check
+  all model inputs for stale policy text. Preserve complete native groups and report conflicts.
+- Confirm zero reads of files or external history while querying active work. Check exact
+  results when a policy already falls inside the recent window. Reject foreign handles.
+  Compare all-batch replay and RunStateSnapshot plus tail. Verify that name filters and
+  exchange selections leave the source and other selections unchanged.
+
+#### Composition and overlap
+
+**Locked by C24.** Concatenate selections in the order given. Do not silently discard
+duplicates. Match identity and version before accepting the plan.
+
+| Input | Result |
+| --- | --- |
+| The same source selected twice | Reject and identify both positions |
+| Old and replaced versions of one source | Reject the conflicting versions |
+| Same text from different messages | Keep both in order |
+| Repeated calls with identical arguments | Keep each exchange and its replies |
+| One source in the summary input and in the main request | Valid across separate requests |
+
+Reject partial groups, missing required groups, system messages and handles from another
+session. Report overlap before a managed summary call when it occurs in the summary input.
+Final plan validation happens before acceptance. Never silently choose between competing
+versions. To check the effective main request, use `genttest.Harness.ModelRequests` or RunView.
+C17 allows a custom Loop or Hook to change it.
+
+#### Rolling summaries and repeated work
+
+Use `ActiveSummaries` for the summaries in the current selection. The standard policy replaces
+its prior summary each time. On pass four it reads S3 and the selected input. RunView still
+has S1, S2 and S3. A custom policy can deliberately maintain several active summaries.
+One active summary can still grow in bytes. Measure size separately from the number of summaries.
+
+`SummaryOptions` selects the model role, format and optional system and user prompts. Reuse
+the standard prompts by default. `Summarize` handles labels, read-only system context, media,
+the managed call, stream, usage and completion checks. With no material to summarize, return
+an empty selection without a model call. A pending memory edit must still take effect.
+
+**C14 and C22.** Gent automatically excludes unchanged work covered by the summaries selected
+as input. The author does not have to call a separate filter.
+
+1. Identify each complete exchange by source and version. Two calls with identical arguments
+   and replies still have different identities. Changed content needs fresh coverage.
+2. Combine inherited coverage from the selected summaries with work actually supplied to the
+   new summary. Keep coverage only for work still active beside that summary. A selection that
+   keeps an exchange out of the summary does not establish coverage.
+3. Commit coverage together with the summary and active selection. Restore it without reading
+   the archive. Never mark work covered on a failed or unaccepted call. Drop stale coverage
+   when its summary is discarded or its source is superseded. Keep the original archive.
+4. Preserve deliberate context such as current user input, instructions and required groups.
+   Coverage records delivery. It cannot establish which facts a model retained. When delivery
+   cannot be established, prefer a repeated input to silently losing evidence.
+
+### Strategy and recovery checks
+
+**Required by C13 and C14.** Add regression tests with complete request and replay assertions
+during the refactor. Run the standard strategy and an independent external-package implementation
+against the same inputs. Compare main and summary requests, content order, notices, statistics,
+source links, accepted events and both recovery paths. Check strategy identity separately.
+
+Use four distinct exchanges A through D with identical arguments and results. The cells list
+only work sent to the summarizer. Keep the user input and the previous active summary in the
+expected requests. Repeat with different tool results and with more passes than the recent window.
+
+| Selection | Pass 1 | Pass 2 | Pass 3 | Pass 4 |
+| --- | --- | --- | --- | --- |
+| Standard, keep zero recent | A | B | C | D |
+| Standard, keep one recent | None | A | B | C |
+| Summarize all and keep two, direct links only (failure) | A | B | A, C | B, D |
+| Summarize all and keep two, inherited coverage | A | B | C | D |
+
+Also test these boundaries.
+
+- Run no-work, first, repeated and multi-turn compactions. Keep a group across many passes.
+  Move it out of the recent window. Check that retained coverage stays bounded by active work.
+- Mix parallel calls, handled failures, retries, equal text under different identities, native
+  continuations, media, pins and required corrections. Change one source version. Cover a
+  group for the first time only after it leaves the recent window.
+- Merge or drop active summaries. Test empty, partial and disjoint coverage, a failed summary,
+  a Hook changing the summary input, and a historical v5 save with no coverage information.
+- Interleave user messages and application keys. Test missing, duplicate, superseded and
+  inherited keys, stale handles, inserts before an existing target, invalid group splits,
+  independent drafts, repeated notes, multiple parts, byte limits and UTF-8 boundaries.
+- Test both insertion directions at the first and last message and around complete groups.
+  Test task edits before any retention, a task after the summary and an omitted task. Check
+  that repeated compaction and Restore do not reinsert the original submission.
+- Test an explicit first prefix followed by nil, empty, repeated and changed instructions.
+  Only Restore and Continue of the same turn reuse its saved prefix. Test historical v5
+  prefixes too. Check the exact prefix with output guidance on and off, including
+  after recovery, task omission and repeated compaction. Keep the summary prompt separate.
+  Test imported history, empty retained input, omission notices, Hooks and expiry. Verify the
+  original task and archive after edits. Opening either must perform zero file reads.
+- Verify independent edits with spare slice capacity, two different replacements for one
+  source, duplicate handles, identical text from different sources and overlap across views.
+  Compare original, intermediate and final selections after successful and failed operations.
+  Overwrite, reorder and append on each result, including a split with zero recent groups,
+  a no-op removal and full-fit retention. Mutate the caller's slice after composing the plan.
+  Verify that acceptance still uses the validated order. On conflict, verify both reported
+  positions and no change to prior accepted history.
+- Test the 21-byte booking example, exact fits, empty results, prior omissions, multipart
+  messages, notices, files and tool groups. Never split a message to fill unused allowance.
+  Preserve the exact input to the summary and complete ordered next request.
+- Keep private diagnostics out of prompts. Run the
+  [tool inspection checks](#tool-inspection-checks) on the archive and active selections.
+- Interrupt before and after acceptance, including failed rendering and failed saves. Replay
+  all batches, an earlier RunStateSnapshot plus tail and the latest RunStateSnapshot. Continue
+  and start a new turn. Verify no accepted refresh runs twice. Test independent concurrent runs.
+- Keep fixed pre-change v5 documents, original receipts and continuation. Reject incompatible
+  new documents explicitly in readers that cannot interpret their semantics.
 
 ## Prior decisions and dependencies
 
-The existing [multi-turn review][multi-turn] records these related owner decisions. This
-review must preserve their stated scope. It does not amend that file.
+The [multi-turn review][multi-turn] records these decisions. D160 and D161 supersede the
+earlier rules for inherited caller instructions and boundary truncation in the refactor.
 
 - D13: retain bounded user-authored prompts and steering beside compacted context.
 - D18: retain the previous answer as assistant history, subject to later compaction.
-- D22: use replaceable user-message retention with boundary truncation as the locked default.
+- D22 and D161 preserve replaceable retention and make whole messages the new default.
 - D23: use generic model summaries; provider-native compaction APIs are outside the Gent work.
 - D24: apply retention at compaction boundaries through the existing compaction trigger.
 - D26: identify ordered human input, source IDs, the allowance, and required input; return ordered
@@ -41,13 +908,14 @@ review must preserve their stated scope. It does not amend that file.
 - D28: defer live user steering and input queues. Existing human text in saved history can still
   be retained; this compaction review does not add an active-turn input API.
 
-Provider-native approaches can still supply comparison evidence. They are not implementation
-proposals for Gent. The Retain pointer signature is locked in I17 of the multi-turn review. Exact
-retention budgets, data layouts, and the remaining interfaces stay open under that document.
+Provider-native approaches supply comparison evidence. C12 through C26 and D160 through D161
+govern the refactor wherever earlier notes describe different behavior. The older comparison
+and prompt research below retain their original scope.
 
 ### Clarification from the multi-turn review, 2026-11-11
 
-**Prior decision:** user messages selected by the retention policy accompany the summary. D13 and
+**Historical context.** C19 replaces the boundary rule below. User messages selected by the
+retention policy accompany the summary. D13 and
 D22 do not promise that every user message remains complete forever. The default keeps newer
 messages, can shorten the oldest retained text at the allowance boundary, and can omit older
 messages. The budget and permanent protection of the first prompt remain open.
@@ -604,6 +1472,113 @@ A human must check meaning; a heading/identifier check alone cannot establish su
 - Which changes belong in the first prompt revision, and which require input or retention changes?
 
 ## Verification record
+
+**Name filters and last execution, 2026-12-27.** A local Go prototype queried saved records
+from a ReAct Runner with scripted models and managed tools. Empty and unmatched name lists
+selected nothing. Repeating a name kept both distinct booking attempts once each. Reversing
+the filter order left the call order intact. Replacing a slot in the filtered slice left the
+original list intact.
+
+After a successful read and a later denial or call error, the latest attempt differed from
+the latest execution. A replacement read updated both. A completed recovery with a blocked
+execution did not qualify for `LastExecuted`. A completed recovery with `ToolExecuted`
+qualified even when the result said the booking was unchanged. The checks used full replay
+and fresh workers with RunStateSnapshots. They verify the design against existing evidence.
+The public methods and their implementation tests still belong to the refactor.
+
+**Tool inspection and selection isolation, 2026-12-27.** Ten existing tests passed across
+four packages. A temporary Go prototype ran a public ReAct Runner with local scripted
+models, managed tools, Hooks, a Recorder, batch replay and fresh workers. It inspected
+accepted events and active message records. It required no new stored classification.
+
+- Two calls with the same booking arguments kept separate IDs and results. The full archive
+  retained both after their exchanges left active context. A Hook changed the requested
+  policy ID. The saved effective input matched the ID received by the handler.
+- An accepted preparation with a lost acknowledgement showed one pending call. Recovery
+  reported completed, unresolved or not started in separate cases. Each report matched
+  the original logical ID. Completed recovery preserved the original receipt.
+- The selected policy exchange kept its complete Markdown for three successive main
+  requests. A fresh worker resumed from all batches, an earlier RunStateSnapshot plus
+  tail and the latest RunStateSnapshot. None repeated the first lookup.
+- An initial prototype dropped the old reply from the main request after a denied lookup.
+  The fourth summary request still included its body once. Separating all matching policy
+  exchanges before summarization eliminated that copy. All four summary requests then had
+  zero copies. A new read, denial and call error each replaced the earlier exchange with
+  the corresponding complete result or safe guidance. The archive retained the original.
+- A separate selection prototype changed slice slots and appended to returned selections
+  with spare capacity in the input. No-op removal, full-fit retention and splits with zero,
+  one or all recent groups left the input, other results and composed plan unchanged.
+
+**Session operations, 2026-12-27.** Ten existing tests across five packages passed. Temporary
+Go tests used ReAct with a scripted model, a managed tool and the current public compaction
+API. They confirmed the 21-byte booking failure, preservation of identical user messages
+with distinct identities and rejection of a duplicate active ID without a draft change.
+Two identical tool requests retained their original JSON. A Hook changed the policy ID
+before both handler calls. The handler received the changed ID both times.
+
+A separate temporary prototype exercised independent edits, removal, insertion, stale and
+foreign handles, duplicate versions, group boundaries and nine whole-message retention cases.
+This verified the design examples for text and groups. It did not implement the new API,
+change production behavior or test a new wire representation. All checks used local fixtures.
+
+**Instruction handling, 2026-12-27.** Ten focused tests passed across four packages. They
+covered admission, inheritance, output guidance, compaction, corrections and recovery.
+Three local validation cases confirmed that system messages belong in `Task.Instructions`.
+Five scripted two-turn cases confirmed that a nil second prefix inherits the first rule once
+even when compaction trims user input. The summary call used its own system instruction.
+These checks used the existing API and local fixtures. C18 changes the new-turn rule.
+
+**Two-turn task check, 2026-12-27.** Five scripted ReAct cases used the current standard
+strategy. With the default allowance, the second main request retained both user prompts.
+Keeping one recent group also kept the previous assistant answer. With a five-byte notice
+and a 14-byte allowance the next main request showed `[cut]Saturday?`. The summarizer still
+received both complete prompts. `ExecutionContext.Task()` returned the second submission intact.
+The focused compaction tests passed. A separate temporary selection prototype checked keyed
+edits before retention, insertion on either side of a group and rejection of both ways to
+split a call from its reply. These checks used no live providers.
+
+**Four-pass design check, 2026-12-27.** A second temporary Go test used the public Runner,
+ReAct, scripted models, a managed tool, Recorder and replay with the same working tree.
+
+- The four standard summary calls had zero, one, one and one prior summaries. The last call
+  included only S3 as prior summary. RunView retained S1 through S4. With a 16-byte user
+  allowance and a five-byte notice, the first of two prompts had two bytes of text left.
+  Reading the task still returned both full prompts on every pass.
+- The four rows in the strategy test table above matched the actual ordered requests. The last
+  two rows used custom strategies. Direct replacement links missed earlier coverage on passes
+  three and four. A prototype carried the identities of the two retained exchanges in the new
+  summary. Both results repeated after restoring at pass two from full replay, an earlier
+  RunStateSnapshot plus tail and the latest RunStateSnapshot. Each worker finished the turn.
+- A temporary draft used two identical application messages with different metadata keys.
+  It inserted a note before the target, replaced only the target, kept the original task and
+  independent draft intact, and rejected duplicate keys, invalid handles and a split tool
+  exchange. A second note between task and summary appeared once on each pass.
+- The ordered roles and text matched the next ReAct request. A separate Hook changed one note
+  after the preview. Replayed request evidence matched the changed text. The existing focused
+  summarization, user retention, trigger baseline and recovery tests also passed.
+
+These checks used temporary code for proposed behavior. The new task field, public session,
+production coverage rules and full regression matrix are still pending.
+
+**Strategy design, 2026-12-27.** A temporary Go prototype used the working tree at `39dae53`
+with the pending LoopData changes. It used the real Runner, scripted models, a managed tool,
+Recorder and accepted replay. It reused the summary and retention code in a temporary package.
+The key was metadata on an injected message. This did not test a new task field or wire format.
+
+- For two compactions the custom and standard policies produced the same ordered roles and
+  text in the main and summary requests after normalizing generated run IDs.
+- The scripted summary calls raised cumulative input tokens from 0 to 110 to 290. The two
+  renderers saw the values before their respective summary calls. A failed or oversized render
+  stopped the attempt before the summary call and left the earlier memory in the archive.
+- Including recent work in both outputs sent the first tool exchange to the summarizer twice.
+  Filtering direct coverage removed that repeat. The custom policy could also put the summary
+  before memory. Longer chains of coverage still require the tests above.
+- In both policies with memory, a fresh worker resumed after the first compaction through
+  full batches, an earlier RunStateSnapshot plus tail and the latest RunStateSnapshot. The
+  first resumed request used v1 without rendering it again. The next tool change produced v2.
+  Replay of the combined archive recovered v0, v1 and v2 in order.
+- The existing `TestHistoryCompaction_PreservesBothSummariesAndResumes` passed separately.
+  No library code changed. No live provider was used.
 
 The following suite results are from the source review on 2026-11-09.
 

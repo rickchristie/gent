@@ -44,6 +44,8 @@ type ContextRuntime = core.ContextRuntime
 // if present, and any RunStateSnapshot selected by SaveBatch.ShouldCaptureRunStateSnapshot.
 // For a custom policy, use CodecRegistry.Marshal to preserve concrete content and metadata types.
 // Store Receipt with the bytes for ApplyStoredBatch. Use MarshalRunState for the captured state.
+// The Recorder sees complete checkpoint components. A stored batch can refer to the matching
+// component in the last accepted checkpoint. Apply resolves these references before acceptance.
 type SaveBatch = core.SaveBatch
 
 // PreparedSave holds the bytes and index values for one storage transaction. Outcome is
@@ -53,7 +55,8 @@ type PreparedSave = core.PreparedSave
 
 // StoredOutcome holds the current pause or completion and its index fields. Store Document
 // as supplied and use [CodecRegistry.OpenOutcome] to read it without replaying the run.
-// CompletedAt is the saved time of the pause or completion.
+// CompletedAt is the saved time of the pause or completion. The document contains the
+// private root LoopData from the same checkpoint. Restrict access to trusted readers.
 type StoredOutcome = core.StoredOutcome
 
 // BatchReceipt identifies a complete batch and its inclusive event range in one run.

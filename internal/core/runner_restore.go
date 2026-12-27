@@ -32,7 +32,18 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 		return &RestoreResult{Status: RestoreInvalid,
 			Detail: "gent: saved context, runtime, or turn identity is inconsistent"}, nil
 	}
-	execCtx, err := runner.NewExecutionContext(ctx, saved.Name)
+	// Older and unseeded runs can still supply their matching Config.NewLoopData.
+	// A generic worker selects the binding from the accepted component identity.
+	var data LoopData
+	root := saved.Extensions["data"]
+	if factory, ok := runner.config.Codecs.dataFactory(root); ok {
+		var err error
+		data, err = factory.newData(root)
+		if err != nil {
+			return nil, err
+		}
+	}
+	execCtx, err := runner.newExecutionContext(ctx, saved.Name, data)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +59,11 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 		component := execCtx.run.components[name]
 		if component == nil || component.CheckpointType() != value.Type ||
 			component.CheckpointVersion() != value.Version {
+			if name == "data" {
+				return &RestoreResult{Status: RestoreIncompatible,
+					Detail: fmt.Sprintf("gent: missing or incompatible LoopData %q version %d",
+						value.Type, value.Version)}, nil
+			}
 			return &RestoreResult{Status: RestoreIncompatible,
 				Detail: fmt.Sprintf("gent: missing or incompatible saved component %q", name)}, nil
 		}
@@ -74,6 +90,10 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 		return &RestoreResult{Status: RestoreInvalid,
 			Detail: fmt.Sprintf("gent: saved Task must contain a task, received %T", taskValue)}, nil
 	}
+	if task.InitialLoopData != nil {
+		return &RestoreResult{Status: RestoreInvalid,
+			Detail: "gent: accepted Task contains initial LoopData"}, nil
+	}
 	if err := ValidateTask(task); err != nil {
 		return &RestoreResult{
 			Status: RestoreInvalid,
@@ -93,7 +113,7 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 		}
 	}
 	for name, value := range saved.Extensions {
-		if err := execCtx.run.components[name].RestoreCheckpointState(&value.Value); err != nil {
+		if err := restoreComponent(execCtx.run.components[name], value); err != nil {
 			return nil, fmt.Errorf("gent: restore run %q component %q type %q version %d: %w",
 				state.RunId(), name, value.Type, value.Version, err)
 		}
@@ -133,7 +153,7 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 	run.working = state.data.History
 	run.nextEventSequenceNumber, run.liveEventSequenceNumber = state.data.EventSequenceNumber,
 		state.data.EventSequenceNumber
-	run.allocation, run.extensions = state.data.Runtime.Allocation, saved.Extensions
+	run.allocation = state.data.Runtime.Allocation
 	if checkpoint.Outcome != nil {
 		outcome := checkpoint.Outcome
 		execCtx.result, execCtx.acceptedValue = outcome.Result, outcome.Value

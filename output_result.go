@@ -33,7 +33,8 @@ func OutputValue[T any](execCtx *ExecutionContext) (T, error) {
 
 // Outcome is a read-only completion or pause opened by [CodecRegistry.OpenOutcome].
 // Check Result.Status and Result.TerminationReason before calling [Outcome.Text] or
-// output.DecodeAnswer. Persist the original [SavedOutcome].
+// output.DecodeAnswer. Use Outcome.RestoreLoopData with the document from PrepareSave
+// to read the private root data accepted with this result.
 type Outcome = core.Outcome
 
 // SavedOutputValue decodes the accepted value as T without an execution context. Use the codec

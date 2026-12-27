@@ -105,6 +105,11 @@ Check the error from each read. `Text` requires a saved string. For structured o
 [`output.DecodeAnswer`](/agent/outputs/#read-a-saved-json-answer). A missing answer codec can
 fail at this step. Each read decodes a fresh value and opens no attachments.
 
+Use [`opened.RestoreLoopData(data)`](/extend/loop-data/#read-the-data-saved-with-an-answer)
+to read the root data accepted with that completion or pause. Give it a fresh destination
+with the saved checkpoint type and version. Earlier outcomes without data still open and
+keep their answer. A request for the missing data returns an error.
+
 Keep the original document for storage. The opened outcome holds the reader's registry in
 memory. It cannot replace the batches or a RunStateSnapshot for recovery.
 

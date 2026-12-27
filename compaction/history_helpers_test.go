@@ -2,6 +2,7 @@ package compaction
 
 import (
 	"github.com/rickchristie/gent"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/stretchr/testify/assert"
 	"testing"
 )
@@ -62,14 +63,14 @@ func recordContent(entry *gent.HistoryEntry) *gent.HistoryEntry {
 }
 
 func applyTestCompaction(execCtx *gent.ExecutionContext, strategy gent.CompactionStrategy) error {
-	input, err := execCtx.CompactionInput()
+	proposal, err := core.ProposeCompaction(execCtx, strategy)
 	if err != nil {
 		return err
 	}
-	proposal, err := strategy.Compact(execCtx, input)
-	if err != nil {
-		return err
-	}
-	proposal.Reason = gent.ContextCompact
 	return execCtx.UpdateHistory(*proposal)
+}
+
+func isPinned(entry *gent.HistoryEntry) bool {
+	score, ok := gent.GetImportanceScore(entry)
+	return ok && score >= gent.ImportanceScorePinned
 }

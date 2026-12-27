@@ -39,7 +39,9 @@ func providerToolJSONAgent(t *testing.T, model gent.Model, record string, choice
 		}
 		return &gent.OutputValidationResult{Accepted: true}, nil
 	})
-	tool := gent.DefineTool("lookup", func(_ context.Context, value providerLookupInput) (
+	tool := gent.DefineTool("lookup", func(
+		_ context.Context, _ gent.LoopData, value providerLookupInput,
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		*calls = append(*calls, value)

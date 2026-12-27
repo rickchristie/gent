@@ -31,7 +31,7 @@ func TestCodecsReadInterruptedDynamicRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls := 0
-	chain := toolchain.New().RegisterTool(spec.Bind(func(context.Context, *lookup) (
+	chain := toolchain.New().RegisterTool(spec.Bind(func(context.Context, gent.LoopData, *lookup) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		calls++

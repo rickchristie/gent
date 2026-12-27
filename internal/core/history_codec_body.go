@@ -93,7 +93,7 @@ func (decoder *valueDecoder) readDocumentBody(object savedJSONValue) (any, error
 	if err != nil {
 		return nil, err
 	}
-	basis := &runTextBasis{local: make(map[string]string)}
+	basis := &runContentBasis{local: make(map[string]string)}
 	total := tableMeasure{}
 	limit, _ := decoder.expandedLimits()
 	if len(data.bytes()) > limit {

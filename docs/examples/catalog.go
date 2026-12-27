@@ -33,13 +33,13 @@ func (c *LookupConfig) Validate() error {
 
 // docs:start lookup-handler
 func (service *orderService) lookupOrder(
-	ctx context.Context, input *lookupInput, config *LookupConfig,
+	ctx context.Context, data gent.LoopData, input *lookupInput, config *LookupConfig,
 ) (*gent.ToolExecutionResponse, error) {
 	if input.ID != config.OrderID {
 		return &gent.ToolExecutionResponse{Status: gent.ToolBlocked,
 			Instructions: "This order is outside the current request."}, nil
 	}
-	return service.Lookup(ctx, input)
+	return service.Lookup(ctx, data, input)
 }
 
 // docs:end lookup-handler

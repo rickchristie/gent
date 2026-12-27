@@ -42,8 +42,8 @@
 //
 // # Prompts and output
 //
-// Task.Instructions supplies the caller's system messages. Nil inherits them, a non-nil slice
-// replaces them, and an empty slice clears them. Task.Messages contains at least one
+// Task.Instructions supplies system messages for this turn. Supply them again on the
+// next NewTurn. Continue keeps the accepted prefix. Task.Messages contains at least one
 // user message and no system message. NewTask builds one user message from ordered ContentPart
 // values.
 // Task admission freezes its evidence. Generated corrections do not become user-authored input.

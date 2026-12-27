@@ -33,10 +33,11 @@ func (c BasicToolConfig) IsDeprecated() bool { return c.Deprecated }
 // Validate has no extra rules. The catalog checks the registered name.
 func (BasicToolConfig) Validate() error { return nil }
 
-// ToolHandler receives validated model input and the application's configuration for this run.
-// Only I defines the model's arguments. Treat config as read-only because calls can overlap.
+// ToolHandler receives the run's LoopData, validated model input and read-only configuration.
+// Only I defines the model's arguments. Finish data changes before returning. Execute calls
+// that change shared data in order. Parallel calls can overlap checkpoint capture.
 type ToolHandler[I any, C ToolConfig] func(
-	ctx context.Context, input I, config C,
+	ctx context.Context, data LoopData, input I, config C,
 ) (*ToolExecutionResponse, error)
 
 // ToolBuilder prepares a tool before registration. Setters transfer ownership of retained values.
@@ -58,10 +59,10 @@ func DefineToolSpec[I any](name string) *ToolSpecBuilder[I] {
 }
 
 // DefineTool starts a tool definition for a direct call with no catalog configuration.
-// The function can be a bound method on a service.
+// The function can be a bound method on a service. Use _ LoopData for a stateless tool.
 // Use Build to check the definition, or MustBuild for fixed application configuration.
 func DefineTool[I any](
-	name string, call func(context.Context, I) (*ToolExecutionResponse, error),
+	name string, call func(context.Context, LoopData, I) (*ToolExecutionResponse, error),
 ) *ToolBuilder[I] {
 	return core.DefineTool[I](name, call)
 }

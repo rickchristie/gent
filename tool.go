@@ -8,6 +8,8 @@ import (
 // the effective input after hooks, invokes Call, and prepares a correlated model reply. The
 // author supplies domain data and guidance, without serialization or provider message plumbing.
 // Configure tools before sharing them between runs. Methods must support concurrent calls.
+// Call receives the same LoopData as ExecutionContext.Data. Use sequential calls for changes
+// to shared data. The tool result and current data enter the same completion checkpoint.
 type Tool[I any] = core.Tool[I]
 
 // ToolStatus describes an accepted execution response. It does not classify business success.

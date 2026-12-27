@@ -52,7 +52,7 @@ func RegisterToolInput(registry *CodecRegistry, tool any) error {
 	if bound, ok := tool.(interface{ registerInput(*CodecRegistry) error }); ok {
 		return bound.registerInput(registry)
 	}
-	input := reflect.ValueOf(tool).MethodByName("Call").Type().In(1)
+	input := reflect.ValueOf(tool).MethodByName("Call").Type().In(2)
 	return registry.RegisterValueType(input)
 }
 

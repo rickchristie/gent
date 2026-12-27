@@ -129,7 +129,9 @@ func configureBusiness(model gent.Model, codecs *gent.CodecRegistry,
 ) *executor.Runner[string] {
 	chain := toolchain.New()
 	chain.RegisterTool(gent.DefineTool("lookup",
-		func(_ context.Context, input *businessInput) (*gent.ToolExecutionResponse, error) {
+		func(
+			_ context.Context, _ gent.LoopData, input *businessInput,
+		) (*gent.ToolExecutionResponse, error) {
 			return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
 				Parts: []gent.ContentPart{gent.TextPart(businessOrder(input.ID))}}, nil
 		}).Description("Look up the current purchase order and delivery facts.").MustBuild())

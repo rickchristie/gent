@@ -48,6 +48,9 @@ in several tasks, even across different runs.
 
 ## Queue a task before execution
 
+Call [`task.SetInitialLoopData`](/extend/loop-data/#queue-private-data-for-a-worker) first
+if the new run needs private data. A task can carry both file references and private data.
+
 For a background worker, pass a regular task to `PrepareTask`. It validates the complete task
 before uploading files, then returns an independent task. Each inline file becomes a new upload.
 Existing references and image URLs require no file access. The original task stays unchanged.

@@ -40,7 +40,7 @@ func TestDiscardedTextCanBeSubmittedAfterSnapshotOnlyRestore(t *testing.T) {
 		model.AddResponse("Done.", 10, 2)
 		summary.AddResponse("Summary.", 10, 2)
 	}
-	retain := &gent.UserMessageRetentionConfig{MaxBytes: 6, TruncationMarker: "!"}
+	retain := &gent.RetentionPolicy{MaxBytes: 6, Marker: "!"}
 	strategy := compaction.NewSummarization("summary", format.NewXML()).
 		WithUserMessageRetention(retain)
 	config := &gent.Config{
@@ -98,7 +98,7 @@ func TestRetainedUsersSurviveCompactionAndRestoration(t *testing.T) {
 	summary := tt.NewMockModel().WithName("summary").AddResponse("Summary one", 10, 2).
 		AddResponse("Summary two", 10, 2)
 	strategy := compaction.NewSummarization("summary", format.NewXML()).
-		WithUserMessageRetention(&gent.UserMessageRetentionConfig{MaxBytes: 6, TruncationMarker: "!"})
+		WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 6, Marker: "!"})
 	codecs := gent.NewCodecRegistry()
 	recorder := &memoryRecorder{codecs: codecs}
 	runner := executor.NewRunner(
@@ -138,11 +138,12 @@ func TestRetainedUsersSurviveCompactionAndRestoration(t *testing.T) {
 		return
 	}
 	assert.Equal(t, [][]*gent.ModelMessage{
-		{prefix, gent.TextParts(gent.ChatMessageTypeHuman, "!", "FGHIJ"),
+		{prefix, gent.TextParts(gent.ChatMessageTypeHuman, "!"),
 			gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
 Summary one
 </prior_work_summary>`)},
-		{prefix, gent.TextParts(gent.ChatMessageTypeHuman, "!", "klmno"),
+		{gent.TextParts(gent.ChatMessageTypeHuman, "!"),
+			gent.TextParts(gent.ChatMessageTypeHuman, "klmno"),
 			gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
 Summary two
 </prior_work_summary>`)},

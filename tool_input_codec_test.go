@@ -28,7 +28,9 @@ func TestToolSpecInputCodecs(t *testing.T) {
 	retired := gent.DefineToolSpec[retiredInput]("lookup").InputCodec("policy.lookup", 1).MustBuild()
 	_, callable := any(search).(gent.Tool[*policyInput])
 	assert.False(t, callable)
-	lookup := func(_ context.Context, query *policyInput) (*gent.ToolExecutionResponse, error) {
+	lookup := func(
+		_ context.Context, _ gent.LoopData, query *policyInput,
+	) (*gent.ToolExecutionResponse, error) {
 		return capturedToolResponse(query.Query, nil)
 	}
 	bound := search.Bind(lookup)

@@ -88,6 +88,7 @@ func (c *Catalog) Encode(configs []gent.ToolConfig) ([]*SavedTool, error) {
 }
 
 // Build decodes fresh settings and calls Validate on each selection before binding any handlers.
+// The saved selection fixes the order of active tool definitions on each worker.
 // An empty list gives a nil ToolChain, as for a Runner with no tools. Omit a tool to disable
 // calls by name.
 func (c *Catalog) Build(tools []*SavedTool) (gent.ToolChain, error) {
@@ -181,8 +182,10 @@ func (t *configuredTool[I, C]) prepare(raw json.RawMessage) (toolBinding, error)
 	return func(chain *Registry) {
 		// Only the input crosses the model boundary. The worker owns the settings for
 		// this binding and shares the checked specification with other workers.
-		tool := t.spec.Bind(func(ctx context.Context, input I) (*gent.ToolExecutionResponse, error) {
-			return t.handler(ctx, input, config)
+		tool := t.spec.Bind(func(
+			ctx context.Context, data gent.LoopData, input I,
+		) (*gent.ToolExecutionResponse, error) {
+			return t.handler(ctx, data, input, config)
 		})
 		if deprecated {
 			chain.RegisterDeprecatedTool(tool)

@@ -258,7 +258,7 @@ func TestRunConcurrentHistoryAndIteration(t *testing.T) {
 		assert.NoError(t, err)
 	}
 	assert.Equal(t, 10000, execCtx.Iteration())
-	input, err := execCtx.CompactionInput()
+	input, err := execCtx.Scratchpad()
 	assert.NoError(t, err)
-	assert.Len(t, input.Entries, 100)
+	assert.Len(t, input, 100)
 }

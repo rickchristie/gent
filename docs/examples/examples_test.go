@@ -244,7 +244,7 @@ func TestToolResponses(t *testing.T) {
 	assert.Equal(t, gent.ToolExecuted, data.Status)
 	assert.Equal(t, `{"sum":42}`, gent.ContentTextData(data.Parts))
 	assert.Equal(t, "Use the returned sum in your answer.", data.Instructions)
-	failed, err := failedTool().Call(context.Background(), struct{}{})
+	failed, err := failedTool().Call(context.Background(), &gent.BasicLoopData{}, struct{}{})
 	assert.Nil(t, failed)
 	assert.EqualError(t, err, "order store connection failed")
 	for _, create := range []func() (gent.Tool[*lookupInput], error){
@@ -253,14 +253,14 @@ func TestToolResponses(t *testing.T) {
 	} {
 		tool, err := create()
 		assert.NoError(t, err)
-		response, err := tool.Call(context.Background(), &lookupInput{ID: "ABC"})
+		response, err := tool.Call(context.Background(), &gent.BasicLoopData{}, &lookupInput{ID: "ABC"})
 		assert.NoError(t, err)
 		assert.Equal(t, &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
 			Parts: []gent.ContentPart{gent.TextPart("ABC")}}, response)
 	}
 	optional, err := optionalTool()
 	assert.NoError(t, err)
-	response, err := optional.Call(context.Background(), SearchInput{Limit: 3})
+	response, err := optional.Call(context.Background(), &gent.BasicLoopData{}, SearchInput{Limit: 3})
 	assert.NoError(t, err)
 	expectedResponse, err := structuredTool(3)
 	assert.NoError(t, err)
@@ -444,7 +444,9 @@ func TestContentAndTasks(t *testing.T) {
 		{Instructions: []*gent.ModelMessage{
 			gent.TextParts(gent.ChatMessageTypeSystem, "Use short explanations.")},
 			Messages: gent.NewTask(gent.TextPart("What is a channel?")).Messages},
-		gent.NewTask(gent.TextPart("Show an example.")),
+		{Instructions: []*gent.ModelMessage{
+			gent.TextParts(gent.ChatMessageTypeSystem, "Use short explanations.")},
+			Messages: gent.NewTask(gent.TextPart("Show an example.")).Messages},
 		{Instructions: []*gent.ModelMessage{},
 			Messages: gent.NewTask(gent.TextPart("Explain it another way.")).Messages},
 	}, tasks)

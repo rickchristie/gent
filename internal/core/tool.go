@@ -32,12 +32,14 @@ type Tool[I any] interface {
 	// A tool error ends this operation, not the agent run. Expected guidance belongs in the response.
 	UnrecoverableErrorInstructions() string
 
-	// Call receives validated input and a context with the stable tool identity. Expected outcomes
+	// Call receives the execution's LoopData, validated input and a context with the stable
+	// tool identity. Finish changes before return. Use sequential calls for shared mutations.
+	// A parallel call can overlap a peer's checkpoint. Expected outcomes
 	// return a response and nil error. Unexpected operation failures return nil and an error.
 	// Returning both a response and an error is a contract violation, not a partial-result feature:
 	// Gent saves both for diagnostics but sends only safe error guidance to the model. Nil, nil and
 	// invalid responses use that same safe path. Ownership of a returned response passes to Gent.
-	Call(context.Context, I) (*ToolExecutionResponse, error)
+	Call(context.Context, LoopData, I) (*ToolExecutionResponse, error)
 
 	// Recover inspects an interrupted operation using its original identity and saved typed input.
 	// It must be safe to repeat and must not repeat the original action. Only Completed includes

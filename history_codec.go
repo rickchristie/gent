@@ -32,6 +32,20 @@ type CodecProvider interface {
 	RegisterCodecs(*CodecRegistry) error
 }
 
+// LoopDataCodec binds a checkpoint type and version to a trusted factory. The factory
+// must return an independent instance on each call, including concurrent calls. Gent
+// calls it once at registration to read the identity. Decoding a task never calls it.
+// Register each type on the queue writer and on workers that admit or resume these runs.
+func LoopDataCodec(factory func() LoopData) CodecProvider {
+	return loopDataProvider{factory}
+}
+
+type loopDataProvider struct{ factory func() LoopData }
+
+func (p loopDataProvider) RegisterCodecs(c *CodecRegistry) error {
+	return core.RegisterLoopData(c, p.factory)
+}
+
 // NewConfiguredCodecRegistry registers providers in order. Include specifications for retired
 // tools whose calls remain in storage. The first failure returns no partial registry.
 // For custom limits or compression, call RegisterCodecs on a registry made with NewCodecRegistry.

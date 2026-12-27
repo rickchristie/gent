@@ -218,10 +218,9 @@ func (app *application) start(input *actionRequest) (string, int, error) {
 			_, result, err = runner.Continue(execCtx)
 		} else {
 			task := gent.NewTask(gent.TextPart(input.Prompt))
-			if input.RunId == "" {
-				task.Instructions = []*gent.ModelMessage{
-					gent.TextParts(gent.ChatMessageTypeSystem, session.instructions()),
-				}
+			// A new turn supplies its own prefix. Continue already has the accepted prefix.
+			task.Instructions = []*gent.ModelMessage{
+				gent.TextParts(gent.ChatMessageTypeSystem, session.instructions()),
 			}
 			_, result, err = runner.NewTurn(execCtx, task)
 		}

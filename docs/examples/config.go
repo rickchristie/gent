@@ -2,7 +2,6 @@ package examples
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/rickchristie/gent"
@@ -87,10 +86,10 @@ func compactConfig(model, summary gent.Model) *gent.Config {
 	// Supply both. The summary model can differ from the main loop's model.
 	// docs:end compaction-summary
 	// docs:start compaction-retention
-	strategy.WithUserMessageRetention(&gent.UserMessageRetentionConfig{
+	strategy.WithUserMessageRetention(&gent.RetentionPolicy{
 		MaxBytes: 32 * 1024,
 	})
-	// The default keeps newer user input and trims the boundary at valid UTF-8.
+	// The default keeps a suffix of whole messages, including all their parts.
 	// This policy runs at compaction, not on each NewTurn.
 	// docs:end compaction-retention
 	return config
@@ -111,21 +110,9 @@ func windowConfig(model gent.Model) *gent.Config {
 // docs:start retention-custom
 type NoUserRetention struct{}
 
-func (*NoUserRetention) Retain(input *gent.UserMessageRetentionInput) (
-	*gent.UserMessageRetentionResult, error,
-) {
-	if len(input.Messages) == 0 && !input.EarlierContentOmitted {
-		return &gent.UserMessageRetentionResult{}, nil
-	}
-	if len(input.Marker) > input.MaxBytes {
-		return nil, fmt.Errorf("omission notice needs %d bytes; allowance is %d",
-			len(input.Marker), input.MaxBytes)
-	}
-	// The marker counts toward the allowance. No input or history is changed.
-	return &gent.UserMessageRetentionResult{
-		EarlierContentOmitted: true,
-		RetainedBytes:         len(input.Marker),
-	}, nil
+func (*NoUserRetention) Retain(_ *gent.RetentionInput) (gent.Messages, error) {
+	// Gent accounts for the omission and adds one separate notice.
+	return nil, nil
 }
 
 // docs:end retention-custom

@@ -64,7 +64,7 @@ func TestRecoveryAllowsChangedToolConfiguration(t *testing.T) {
 			toolCalls := 0
 			build := func(model *guidanceModel, description string) (*react.Agent[string], *gent.Config) {
 				tool := &recoverySearchTool{gent.DefineTool("book",
-					func(context.Context, *bookingInput) (*gent.ToolExecutionResponse, error) {
+					func(context.Context, gent.LoopData, *bookingInput) (*gent.ToolExecutionResponse, error) {
 						toolCalls++
 						return capturedToolResponse("booked", nil)
 					}).Description(description).ParameterSchema(nil).

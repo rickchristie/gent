@@ -79,6 +79,7 @@ func TestNativeRefusalSaveRestoreAndFailures(t *testing.T) {
 						"effect",
 						func(
 							context.Context,
+							gent.LoopData,
 							map[string]any,
 						) (
 							*gent.ToolExecutionResponse,

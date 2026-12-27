@@ -26,7 +26,9 @@ func TestDefineTool(t *testing.T) {
 	field := schema.Field("order_id").Description("The order ID.").MinLength(1)
 	output := map[string]any{"type": "string", "description": "Current status."}
 	builder := gent.DefineTool("lookup_order",
-		func(_ context.Context, input builderInput) (*gent.ToolExecutionResponse, error) {
+		func(
+			_ context.Context, _ gent.LoopData, input builderInput,
+		) (*gent.ToolExecutionResponse, error) {
 			return capturedToolResponse(input.OrderID+": shipped", nil)
 		}).
 		Description("Read the order status.").Parameters(field, schema.Field("limit").Optional().Min(1)).
@@ -65,7 +67,9 @@ func TestDefineTool(t *testing.T) {
 		false, map[string]any{"type": "string", "description": "Current status."}},
 		metadata{tool.Name(), tool.Description(), tool.Policy(), tool.Domain(), tool.Categories(),
 			tool.Keywords(), tool.SyntheticQueries(), tool.Strict(), tool.OutputSchema()})
-	result, err := tool.Call(context.Background(), builderInput{OrderID: "order-1001"})
+	result, err := tool.Call(
+		context.Background(), &gent.BasicLoopData{}, builderInput{OrderID: "order-1001"},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
 		Parts: []gent.ContentPart{gent.TextPart("order-1001: shipped")}}, result)
@@ -81,7 +85,7 @@ func TestDefineTool(t *testing.T) {
 		go func() {
 			defer group.Done()
 			assert.Equal(t, want, tool.ParameterSchema())
-			_, callErr := tool.Call(context.Background(), builderInput{})
+			_, callErr := tool.Call(context.Background(), &gent.BasicLoopData{}, builderInput{})
 			assert.NoError(t, callErr)
 		}()
 	}
@@ -124,7 +128,7 @@ func TestDefineToolBuildErrors(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			builder := gent.DefineTool("lookup", func(context.Context, builderInput) (
+			builder := gent.DefineTool("lookup", func(context.Context, gent.LoopData, builderInput) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				return capturedToolResponse("", nil)
@@ -178,7 +182,7 @@ func TestDefineToolEnumValues(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			tool, err := gent.DefineTool("lookup", func(context.Context, orderInput) (
+			tool, err := gent.DefineTool("lookup", func(context.Context, gent.LoopData, orderInput) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				return capturedToolResponse("done", nil)
@@ -245,7 +249,7 @@ func TestDefineToolExactNumbers(t *testing.T) {
 					"type": "integer", "enum": values,
 				}},
 			}
-			builder := gent.DefineTool("lookup", func(_ context.Context, r record) (
+			builder := gent.DefineTool("lookup", func(_ context.Context, _ gent.LoopData, r record) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				return capturedToolResponse(r, nil)
@@ -292,7 +296,7 @@ func TestDefineToolExactNumbers(t *testing.T) {
 func TestDefineToolHandlerAndDefaults(t *testing.T) {
 	type input struct {
 		name    string
-		handler func(context.Context, struct{}) (*gent.ToolExecutionResponse, error)
+		handler func(context.Context, gent.LoopData, struct{}) (*gent.ToolExecutionResponse, error)
 	}
 	type expected struct{ err string }
 	type testCase struct {
@@ -300,7 +304,7 @@ func TestDefineToolHandlerAndDefaults(t *testing.T) {
 		input    input
 		expected expected
 	}
-	handler := func(context.Context, struct{}) (*gent.ToolExecutionResponse, error) {
+	handler := func(context.Context, gent.LoopData, struct{}) (*gent.ToolExecutionResponse, error) {
 		return capturedToolResponse("ok", nil)
 	}
 	cases := []testCase{
@@ -332,7 +336,7 @@ func TestDefineToolHandlerAndDefaults(t *testing.T) {
 
 func TestDefineToolDispatch(t *testing.T) {
 	calls := 0
-	tool := gent.DefineTool("lookup", func(context.Context, builderInput) (
+	tool := gent.DefineTool("lookup", func(context.Context, gent.LoopData, builderInput) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		calls++

@@ -111,7 +111,8 @@ type ExecutionContext struct {
 // Data Access
 // -----------------------------------------------------------------------------
 
-// Data returns the user's LoopData.
+// Data returns the same instance passed to tool calls. A first task with initial data
+// replaces the default instance at admission. Read it inside the operation that needs it.
 func (execCtx *ExecutionContext) Data() LoopData {
 	execCtx.mu.RLock()
 	defer execCtx.mu.RUnlock()

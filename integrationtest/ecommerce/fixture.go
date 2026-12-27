@@ -376,6 +376,7 @@ func (f *EcommerceFixture) initializeData() {
 func (f *EcommerceFixture) getCustomerInfoTool() gent.Tool[getCustomerInfoInput] {
 	return gent.DefineTool("get_customer_info", func(
 		ctx context.Context,
+		_ gent.LoopData,
 		input getCustomerInfoInput,
 	) (*gent.ToolExecutionResponse,
 
@@ -406,6 +407,7 @@ func (f *EcommerceFixture) getCustomerInfoTool() gent.Tool[getCustomerInfoInput]
 func (f *EcommerceFixture) getOrdersTool() gent.Tool[getOrdersInput] {
 	return gent.DefineTool("get_orders", func(
 		ctx context.Context,
+		_ gent.LoopData,
 		input getOrdersInput,
 	) (*gent.ToolExecutionResponse,
 
@@ -452,6 +454,7 @@ func (f *EcommerceFixture) getOrdersTool() gent.Tool[getOrdersInput] {
 func (f *EcommerceFixture) getOrderPaymentsTool() gent.Tool[getOrderPaymentsInput] {
 	return gent.DefineTool("get_order_payments", func(
 		ctx context.Context,
+		_ gent.LoopData,
 		input getOrderPaymentsInput,
 	) (*gent.ToolExecutionResponse,
 
@@ -485,6 +488,7 @@ func (f *EcommerceFixture) getOrderPaymentsTool() gent.Tool[getOrderPaymentsInpu
 func (f *EcommerceFixture) gatewayGetTxDetailTool() gent.Tool[gatewayGetTxDetailInput] {
 	return gent.DefineTool("gateway_get_tx_detail", func(
 		ctx context.Context,
+		_ gent.LoopData,
 		input gatewayGetTxDetailInput,
 	) (*gent.ToolExecutionResponse,
 
@@ -522,6 +526,7 @@ func (f *EcommerceFixture) gatewayGetTxDetailTool() gent.Tool[gatewayGetTxDetail
 func (f *EcommerceFixture) gatewayCancelTxTool() gent.Tool[gatewayCancelTxInput] {
 	return gent.DefineTool("gateway_cancel_tx", func(
 		ctx context.Context,
+		_ gent.LoopData,
 		input gatewayCancelTxInput,
 	) (*gent.ToolExecutionResponse,
 
@@ -560,6 +565,7 @@ func (f *EcommerceFixture) gatewayCancelTxTool() gent.Tool[gatewayCancelTxInput]
 func (f *EcommerceFixture) processRefundTool() gent.Tool[processRefundInput] {
 	return gent.DefineTool("process_refund", func(
 		ctx context.Context,
+		_ gent.LoopData,
 		input processRefundInput,
 	) (*gent.ToolExecutionResponse,
 
@@ -603,6 +609,7 @@ func (f *EcommerceFixture) processRefundTool() gent.Tool[processRefundInput] {
 func (f *EcommerceFixture) createCaseTool() gent.Tool[createCaseInput] {
 	return gent.DefineTool("create_case", func(
 		ctx context.Context,
+		_ gent.LoopData,
 		input createCaseInput,
 	) (*gent.ToolExecutionResponse,
 
@@ -644,6 +651,7 @@ func (f *EcommerceFixture) createCaseTool() gent.Tool[createCaseInput] {
 func (f *EcommerceFixture) createCreditRequestTool() gent.Tool[createCreditRequestInput] {
 	return gent.DefineTool("create_credit_request", func(
 		ctx context.Context,
+		_ gent.LoopData,
 		input createCreditRequestInput,
 	) (*gent.ToolExecutionResponse,
 

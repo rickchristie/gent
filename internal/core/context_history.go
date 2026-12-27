@@ -35,7 +35,6 @@ type executionRun struct {
 	errRevision             int
 	root                    *ExecutionContext
 	components              map[string]CheckpointState
-	extensions              map[string]SavedCheckpointState
 	files                   runFileIndex
 }
 
@@ -115,7 +114,8 @@ func (execCtx *ExecutionContext) stopRecording(err error) error {
 	}
 }
 
-// Task returns the original accepted task. Its ordered file references need no store reads.
+// Task returns the accepted messages and instructions. Its file references need no store
+// reads. Private initial data is consumed at admission. Use Data for the current instance.
 func (execCtx *ExecutionContext) Task() (*Task, error) {
 	execCtx.mu.RLock()
 	saved := execCtx.savedTask
@@ -148,34 +148,21 @@ func (execCtx *ExecutionContext) ContextDraft() ContextDraft {
 }
 
 func (execCtx *ExecutionContext) Scratchpad() ([]*HistoryEntry, error) {
-	input, err := execCtx.CompactionInput()
-	if err != nil {
-		return nil, err
-	}
-	return input.Entries, nil
+	execCtx.run.mu.RLock()
+	defer execCtx.run.mu.RUnlock()
+	return execCtx.activeEntriesLocked()
 }
 
-// CompactionInput captures selection and revision under one lock. A strategy cannot accidentally
-// pair an old list of IDs with records from a concurrent context change. Entries and all reachable
-// values are borrowed read-only. Create a new projection when a strategy must shorten content.
-func (execCtx *ExecutionContext) CompactionInput() (*CompactionInput, error) {
-	execCtx.run.mu.RLock()
+func (execCtx *ExecutionContext) activeEntriesLocked() ([]*HistoryEntry, error) {
 	entries := make([]*HistoryEntry, len(execCtx.active))
 	for i, id := range execCtx.active {
 		var ok bool
 		entries[i], ok = execCtx.run.working.Entry(id)
 		if !ok {
-			execCtx.run.mu.RUnlock()
 			return nil, fmt.Errorf("gent: missing active history entry %s", id)
 		}
 	}
-	revision := execCtx.draftRevision
-	required, err := execCtx.requiredHistoryLocked()
-	execCtx.run.mu.RUnlock()
-	if err != nil {
-		return nil, err
-	}
-	return &CompactionInput{Revision: revision, Entries: entries, Required: required}, nil
+	return entries, nil
 }
 
 // NewHistoryEntry assigns a new identity without changing the caller's entry header. It takes

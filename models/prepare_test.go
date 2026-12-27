@@ -17,6 +17,7 @@ func TestPrepareRequestChecksEffectiveStrictTools(t *testing.T) {
 	defer execCtx.Release()
 	newChain := func(strict bool) gent.ToolChain {
 		return toolchain.New().RegisterTool(gent.DefineTool("lookup", func(context.Context,
+			gent.LoopData,
 			map[string]any,
 		) (*gent.ToolExecutionResponse, error) {
 			return nil, errors.New("unexpected tool call")

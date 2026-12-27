@@ -225,7 +225,7 @@ func providerModel(
 	}
 }
 
-// The live chat test saves its purpose with the scenario instructions. Later requests reuse that
+// The live chat test saves its purpose with the scenario instructions. Each new turn supplies that
 // prefix. The original customer prompts remain available for the native request and replay checks.
 func (app *application) identifyLiveScenarios() {
 	create := app.newSession

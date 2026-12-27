@@ -451,9 +451,9 @@ func (f *AirlineFixture) initializeData() {
 // GetCustomerInfoTool returns a tool that retrieves customer information.
 func (f *AirlineFixture) GetCustomerInfoTool() gent.Tool[GetCustomerInfoInput] {
 	return gent.DefineTool("get_customer_info",
-		func(ctx context.Context, input GetCustomerInfoInput) (*gent.ToolExecutionResponse,
-
-			error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input GetCustomerInfoInput,
+		) (*gent.ToolExecutionResponse, error) {
 			if input.CustomerID != "" {
 				if customer, exists := f.customers[input.CustomerID]; exists {
 					return capturedToolResponse(customer, nil)
@@ -486,9 +486,9 @@ func (f *AirlineFixture) GetCustomerInfoTool() gent.Tool[GetCustomerInfoInput] {
 // GetBookingInfoTool returns a tool that retrieves booking details.
 func (f *AirlineFixture) GetBookingInfoTool() gent.Tool[GetBookingInfoInput] {
 	return gent.DefineTool("get_booking_info",
-		func(ctx context.Context, input GetBookingInfoInput) (*gent.ToolExecutionResponse,
-
-			error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input GetBookingInfoInput,
+		) (*gent.ToolExecutionResponse, error) {
 			if input.BookingID == "" {
 				return capturedToolResponse(nil, fmt.Errorf("booking_id is required"))
 			}
@@ -512,9 +512,9 @@ func (f *AirlineFixture) GetBookingInfoTool() gent.Tool[GetBookingInfoInput] {
 // GetFlightInfoTool returns a tool that retrieves flight information.
 func (f *AirlineFixture) GetFlightInfoTool() gent.Tool[GetFlightInfoInput] {
 	return gent.DefineTool("get_flight_info",
-		func(ctx context.Context, input GetFlightInfoInput) (*gent.ToolExecutionResponse,
-
-			error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input GetFlightInfoInput,
+		) (*gent.ToolExecutionResponse, error) {
 			if input.FlightNumber == "" {
 				return capturedToolResponse(nil, fmt.Errorf("flight_number is required"))
 			}
@@ -539,9 +539,9 @@ func (f *AirlineFixture) GetFlightInfoTool() gent.Tool[GetFlightInfoInput] {
 // GetFlightSeatsInfoTool returns a tool that retrieves seat availability for a flight.
 func (f *AirlineFixture) GetFlightSeatsInfoTool() gent.Tool[GetFlightSeatsInfoInput] {
 	return gent.DefineTool("get_flight_seats_info",
-		func(ctx context.Context, input GetFlightSeatsInfoInput) (*gent.ToolExecutionResponse,
-
-			error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input GetFlightSeatsInfoInput,
+		) (*gent.ToolExecutionResponse, error) {
 			if input.FlightNumber == "" {
 				return capturedToolResponse(nil, fmt.Errorf("flight_number is required"))
 			}
@@ -579,9 +579,9 @@ func (f *AirlineFixture) GetFlightSeatsInfoTool() gent.Tool[GetFlightSeatsInfoIn
 // SearchFlightScheduleTool returns a tool that searches for available flights.
 func (f *AirlineFixture) SearchFlightScheduleTool() gent.Tool[SearchFlightScheduleInput] {
 	return gent.DefineTool("search_flight_schedule",
-		func(ctx context.Context, input SearchFlightScheduleInput) (*gent.ToolExecutionResponse,
-
-			error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input SearchFlightScheduleInput,
+		) (*gent.ToolExecutionResponse, error) {
 			if input.Origin == "" || input.Destination == "" || input.Date == "" {
 				return capturedToolResponse(nil, fmt.Errorf("origin, destination, and date are required"))
 			}
@@ -625,9 +625,9 @@ func (f *AirlineFixture) SearchFlightScheduleTool() gent.Tool[SearchFlightSchedu
 // RescheduleBookingTool returns a tool that reschedules a booking to a new flight.
 func (f *AirlineFixture) RescheduleBookingTool() gent.Tool[RescheduleBookingInput] {
 	return gent.DefineTool("reschedule_booking",
-		func(ctx context.Context, input RescheduleBookingInput) (*gent.ToolExecutionResponse,
-
-			error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input RescheduleBookingInput,
+		) (*gent.ToolExecutionResponse, error) {
 			booking, exists := f.bookings[input.BookingID]
 			if !exists {
 				return capturedToolResponse(nil, fmt.Errorf("booking not found: %s", input.BookingID))
@@ -735,9 +735,9 @@ func (f *AirlineFixture) RescheduleBookingTool() gent.Tool[RescheduleBookingInpu
 // CancelBookingTool returns a tool that cancels a booking.
 func (f *AirlineFixture) CancelBookingTool() gent.Tool[CancelBookingInput] {
 	return gent.DefineTool("cancel_booking",
-		func(ctx context.Context, input CancelBookingInput) (*gent.ToolExecutionResponse,
-
-			error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input CancelBookingInput,
+		) (*gent.ToolExecutionResponse, error) {
 			booking, exists := f.bookings[input.BookingID]
 			if !exists {
 				return capturedToolResponse(nil, fmt.Errorf("booking not found: %s", input.BookingID))
@@ -780,9 +780,9 @@ func (f *AirlineFixture) CancelBookingTool() gent.Tool[CancelBookingInput] {
 // SendNotificationTool returns a tool that sends notifications to customers.
 func (f *AirlineFixture) SendNotificationTool() gent.Tool[SendNotificationInput] {
 	return gent.DefineTool("send_notification",
-		func(ctx context.Context, input SendNotificationInput) (*gent.ToolExecutionResponse,
-
-			error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input SendNotificationInput,
+		) (*gent.ToolExecutionResponse, error) {
 			customer, exists := f.customers[input.CustomerID]
 			if !exists {
 				return capturedToolResponse(nil, fmt.Errorf("customer not found: %s", input.CustomerID))

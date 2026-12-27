@@ -46,7 +46,9 @@ func TestNativeNestedTemporalArguments(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var received scheduleInput
 			calls := 0
-			tool := gent.DefineTool("schedule", func(_ context.Context, request scheduleInput) (
+			tool := gent.DefineTool("schedule", func(
+				_ context.Context, _ gent.LoopData, request scheduleInput,
+			) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				received = request

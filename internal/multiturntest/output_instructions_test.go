@@ -54,9 +54,10 @@ func TestNewTurnOutputInstructions(t *testing.T) {
 	caller := systemMessages("Policy.", "Language.")
 	guided := systemMessages("Policy.", "Language.", "Style.")
 	for _, test := range []testCase{
-		{"default", input{false, "Style.", nil}, expected{caller, caller, 0}},
-		{"empty guidance", input{true, "", nil}, expected{caller, caller, 2}},
-		{"inherit", input{true, "Style.", nil}, expected{guided, guided, 2}},
+		{"default", input{false, "Style.", nil}, expected{caller, nil, 0}},
+		{"empty guidance", input{true, "", nil}, expected{caller, nil, 2}},
+		{"absent", input{true, "Style.", nil}, expected{guided, systemMessages("Style."), 2}},
+		{"repeat explicit", input{true, "Style.", caller}, expected{guided, guided, 2}},
 		{"replace", input{true, "Style.", systemMessages("New.")},
 			expected{guided, systemMessages("New.", "Style."), 2}},
 		{"clear", input{true, "Style.", systemMessages()},
@@ -155,14 +156,14 @@ func TestRestoreOutputInstructions(t *testing.T) {
 	}
 	for _, test := range []testCase{
 		{"changed guidance", input{systemMessages("Rule."), true, true, "New."},
-			expected{systemMessages("Rule.", "Old."), systemMessages("Rule.", "New."), 1}},
+			expected{systemMessages("Rule.", "Old."), systemMessages("New."), 1}},
 		{"same words from caller", input{systemMessages("Old."), true, false, ""},
-			expected{systemMessages("Old.", "Old."), systemMessages("Old."), 0}},
+			expected{systemMessages("Old.", "Old."), nil, 0}},
 		{"enable", input{systemMessages("Rule."), false, true, "New."},
-			expected{systemMessages("Rule."), systemMessages("Rule.", "New."), 1}},
+			expected{systemMessages("Rule."), systemMessages("New."), 1}},
 		{"disable", input{nil, true, false, ""}, expected{systemMessages("Old."), nil, 0}},
 		{"empty guidance", input{systemMessages(), true, true, ""},
-			expected{systemMessages("Old."), systemMessages(), 1}},
+			expected{systemMessages("Old."), nil, 1}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			task := gent.NewTask(gent.TextPart("One."))

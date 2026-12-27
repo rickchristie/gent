@@ -224,7 +224,7 @@ func (t *PolicySearchTool) ParameterSchema() map[string]any {
 }
 
 func (t *PolicySearchTool) Call(
-	ctx context.Context, input PolicySearchInput,
+	ctx context.Context, _ gent.LoopData, input PolicySearchInput,
 ) (*gent.ToolExecutionResponse, error) {
 	if input.Query == "" {
 		return &gent.ToolExecutionResponse{Status: gent.ToolInvalidArguments,
@@ -394,7 +394,7 @@ func (t *GetPolicyTool) ParameterSchema() map[string]any {
 }
 
 func (t *GetPolicyTool) Call(
-	ctx context.Context, input GetPolicyInput,
+	ctx context.Context, _ gent.LoopData, input GetPolicyInput,
 ) (*gent.ToolExecutionResponse, error) {
 	if input.PolicyID == "" {
 		return &gent.ToolExecutionResponse{Status: gent.ToolInvalidArguments,

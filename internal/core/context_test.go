@@ -51,6 +51,6 @@ func (*stubTrigger) NotifyCompacted(*ExecutionContext) error       { return nil 
 
 type stubStrategy struct{}
 
-func (*stubStrategy) Compact(_ *ExecutionContext, input *CompactionInput) (*HistoryUpdate, error) {
-	return &HistoryUpdate{ExpectedDraftRevision: input.Revision, Active: input.EntryIds()}, nil
+func (*stubStrategy) Compact(_ context.Context, s *CompactionSession) (*CompactionPlan, error) {
+	return s.Compose(s.Active)
 }

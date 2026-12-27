@@ -14,6 +14,11 @@ const _ int = math.MaxInt64
 // Supported larger values grow their storage only as the traversal reaches their children.
 const codecInitialCapacity = 1024
 
+// Keep the original receipts when the optional extension is absent. An older reader must
+// reject a keyed message instead of treating its application text as user input.
+// A queue consumer that only knows v1 must reject a seeded task instead of dropping its data.
+const extendedValueVersion = 2
+
 // A registration owns an immutable description of its Go fields and scalar methods. Reusing this
 // description avoids reflection allocations for every streamed value. It contains no application
 // data, codec results, or limit decisions; those remain specific to each operation.
@@ -22,6 +27,7 @@ type codecShape struct {
 	fields        []codecField
 	valueCount    int
 	scalarMethods bool
+	extension     string
 }
 
 type codecField struct {
@@ -40,6 +46,12 @@ func newCodecShape(typ reflect.Type) *codecShape {
 	shape.fields = make([]codecField, typ.NumField())
 	for i := range typ.NumField() {
 		field := typ.Field(i)
+		if (typ == reflect.TypeFor[Task]() || typ == reflect.TypeFor[SavedOutcome]()) &&
+			field.Tag.Get("gent") == "loopData" ||
+			typ == reflect.TypeFor[ModelMessage]() && field.Name == "ContextKey" ||
+			typ == reflect.TypeFor[toolCallRecordData]() && field.Name == "ProgramCalls" {
+			shape.extension = field.Name
+		}
 		callback := field.Type.Kind() == reflect.Func && field.Tag.Get("json") == "-"
 		runtime := typ == reflect.TypeFor[SaveBatch]() && field.Tag.Get("gent") == "runtime"
 		if typ.PkgPath() == reflect.TypeFor[RunView]().PkgPath() &&

@@ -96,7 +96,7 @@ func TestReActConversationKeepsUserInputAndPreviousAnswers(t *testing.T) {
 	assert.Equal(t, gent.ExecutionFinished, result.Status)
 	assert.Equal(t, [][]*gent.ModelMessage{
 		{prefix, first},
-		{prefix, first, &gent.ModelMessage{Role: gent.ChatMessageTypeAI, Parts: []gent.ContentPart{
+		{first, &gent.ModelMessage{Role: gent.ChatMessageTypeAI, Parts: []gent.ContentPart{
 			&gent.AssistantContent{Type: gent.AssistantContentFinalAnswerCandidate,
 				MessageId: firstModelItemId(t, recorder),
 				Content:   []gent.ContentPart{gent.TextPart("First answer")}},

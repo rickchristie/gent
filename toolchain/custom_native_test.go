@@ -68,7 +68,9 @@ func TestCustomNativeSelectionKeepsExecutionHooks(t *testing.T) {
 			"required": []string{"id"}, "additionalProperties": false,
 		}
 		chain.RegisterTool(gent.DefineTool(name,
-			func(_ context.Context, input *selectedInput) (*gent.ToolExecutionResponse, error) {
+			func(
+				_ context.Context, _ gent.LoopData, input *selectedInput,
+			) (*gent.ToolExecutionResponse, error) {
 				inputs = append(inputs, input)
 				return capturedToolResponse("record", nil)
 			}).Description("Read a record").ParameterSchema(inputSchema).MustBuild())

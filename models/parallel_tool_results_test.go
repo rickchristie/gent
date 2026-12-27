@@ -52,7 +52,7 @@ func TestGenerateContentParallelToolResults(t *testing.T) {
 			}
 			var read []string
 			chain := toolchain.New().RegisterTool(gent.DefineTool("read_policy",
-				func(_ context.Context, args lookup) (*gent.ToolExecutionResponse, error) {
+				func(_ context.Context, _ gent.LoopData, args lookup) (*gent.ToolExecutionResponse, error) {
 					read = append(read, args.ID)
 					color := map[string]string{"A": "amber", "B": "blue"}[args.ID]
 					return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,

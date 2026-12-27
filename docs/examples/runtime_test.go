@@ -170,14 +170,9 @@ func TestCompactionConfiguration(t *testing.T) {
 		assert.NoError(t, err)
 		assert.False(t, compact)
 		assert.NoError(t, trigger.NotifyCompacted(execCtx))
-		retained, err := (&NoUserRetention{}).Retain(&gent.UserMessageRetentionInput{
-			MaxBytes: 40, Marker: "Earlier input omitted.",
-			Messages: []*gent.UserMessageRetentionEntry{
-				{Message: gent.TextParts(gent.ChatMessageTypeHuman, "Long task")}},
-		})
+		retained, err := (&NoUserRetention{}).Retain(&gent.RetentionInput{MaxBytes: 40})
 		assert.NoError(t, err)
-		assert.Equal(t, &gent.UserMessageRetentionResult{EarlierContentOmitted: true,
-			RetainedBytes: len("Earlier input omitted.")}, retained)
+		assert.Nil(t, retained)
 		return nil
 	})
 }

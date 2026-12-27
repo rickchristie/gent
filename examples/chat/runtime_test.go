@@ -43,11 +43,13 @@ type countedTool struct {
 	calls *atomic.Int64
 }
 
-func (tool *countedTool) Call(ctx context.Context, input airline.GetCustomerInfoInput) (
+func (tool *countedTool) Call(
+	ctx context.Context, data gent.LoopData, input airline.GetCustomerInfoInput,
+) (
 	*gent.ToolExecutionResponse, error,
 ) {
 	tool.calls.Add(1)
-	return tool.Tool.Call(ctx, input)
+	return tool.Tool.Call(ctx, data, input)
 }
 
 type countingRegistry struct {

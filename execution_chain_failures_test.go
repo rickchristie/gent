@@ -96,7 +96,7 @@ func TestReActPreservesToolChainFailures(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			failure := errors.New("selected tool chain failed")
 			base := toolchain.New().RegisterTool(gent.DefineTool("read",
-				func(context.Context, struct{}) (*gent.ToolExecutionResponse, error) {
+				func(context.Context, gent.LoopData, struct{}) (*gent.ToolExecutionResponse, error) {
 					return &gent.ToolExecutionResponse{Status: gent.ToolExecuted}, nil
 				}).MustBuild())
 			chain := &failingOperationChain{ToolChain: base,
@@ -197,7 +197,7 @@ func TestProgramPreservesToolChainFailures(t *testing.T) {
 			failure := errors.New("inner tool chain failed")
 			toolCalls := 0
 			base := toolchain.New().RegisterTool(gent.DefineTool("read",
-				func(context.Context, struct{}) (*gent.ToolExecutionResponse, error) {
+				func(context.Context, gent.LoopData, struct{}) (*gent.ToolExecutionResponse, error) {
 					toolCalls++
 					return &gent.ToolExecutionResponse{Status: gent.ToolExecuted}, nil
 				}).MustBuild())

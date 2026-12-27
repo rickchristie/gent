@@ -10,6 +10,7 @@ import (
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/format"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
@@ -130,7 +131,9 @@ record 8
 					},
 				)
 				chain := toolchain.New().RegisterTool(gent.DefineTool("lookup",
-					func(_ context.Context, args map[string]any) (*gent.ToolExecutionResponse, error) {
+					func(
+						_ context.Context, _ gent.LoopData, args map[string]any,
+					) (*gent.ToolExecutionResponse, error) {
 						return capturedToolResponse(fmt.Sprintf("record %v", args["id"]), nil)
 					}).Description("Read").ParameterSchema(nil).MustBuild())
 				var originals []*gent.HistoryEntry
@@ -146,11 +149,7 @@ record 8
 					}
 					strategy := compaction.NewSummarization("summary", format.NewXML()).WithPrompt(`%s
 %s`)
-					selection, err := execCtx.CompactionInput()
-					if !assert.NoError(t, err) {
-						return
-					}
-					update, err := strategy.Compact(execCtx, selection)
+					update, err := core.ProposeCompaction(execCtx, strategy)
 					if !assert.Equal(t, test.expected.err, err) {
 						return
 					}
@@ -206,11 +205,7 @@ func TestSummarization_TextAndMedia(t *testing.T) {
 	}}, true))
 	strategy := compaction.NewSummarization(gent.DefaultModelId, format.NewXML()).WithPrompt(`%s
 %s`)
-	selection, err := execCtx.CompactionInput()
-	if !assert.NoError(t, err) {
-		return
-	}
-	_, err = strategy.Compact(execCtx, selection)
+	_, err := core.ProposeCompaction(execCtx, strategy)
 	assert.NoError(t, err)
 	assert.Equal(t, [][]*gent.ModelMessage{{gent.TextParts(gent.ChatMessageTypeHuman,
 		`## Existing Summary
@@ -225,7 +220,7 @@ The image has two records.
 
 `), &gent.ModelMessage{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
 		gent.TextPart(fmt.Sprintf("Attached context from entry %q, message 0, role human:",
-			selection.Entries[0].Id)), gent.ImageURLPart("https://example.com/image.png"),
+			execCtx.ContextDraft().Active[0])), gent.ImageURLPart("https://example.com/image.png"),
 	}}}}, model.CapturedMessages)
 }
 

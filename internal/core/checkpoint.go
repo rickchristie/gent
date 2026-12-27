@@ -76,8 +76,14 @@ type SavedOutcome struct {
 	Value       *EncodedValue    `json:"value,omitempty"`
 	Result      *ExecutionResult `json:"result"`
 	CompletedAt time.Time        `json:"completedAt"`
+	// LoopData is present only in standalone outcomes from PrepareSave. The checkpoint
+	// already owns this state. Keeping it here in a batch would defeat component reuse.
+	LoopData *SavedCheckpointState `json:"-" gent:"loopData"`
 }
 
+// CheckpointState supplies complete local state at each approved savepoint. Gent still calls
+// SaveCheckpointState when nothing changed. Stable JSON lets later batches reuse the accepted
+// value. RestoreCheckpointState receives the complete value, including after snapshot replay.
 type CheckpointState interface {
 	CheckpointType() string
 	CheckpointVersion() int

@@ -14,7 +14,7 @@ func TestRestoreKeepsErrorGaugesWithoutCountingAgain(t *testing.T) {
 	worker, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	calls := 0
-	chain := New().RegisterTool(gent.DefineTool("act", func(context.Context, struct{}) (
+	chain := New().RegisterTool(gent.DefineTool("act", func(context.Context, gent.LoopData, struct{}) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		calls++
@@ -67,7 +67,7 @@ func TestRestoreKeepsErrorGaugesWithoutCountingAgain(t *testing.T) {
 func TestDefaultRecoveryReportsSafeError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	tool := gent.DefineTool("act", func(context.Context, struct{}) (
+	tool := gent.DefineTool("act", func(context.Context, gent.LoopData, struct{}) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		cancel()

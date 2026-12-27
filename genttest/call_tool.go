@@ -17,8 +17,11 @@ import (
 // A nil chain has no tools. A deprecated tool remains callable by name.
 // Invalid arguments, blocked operations and handled tool errors return the read-only reply
 // for the model. Setup and execution failures fail the test. Use [NewHarness] for worker
-// configuration, multiple calls and recovery.
-func CallTool(t testing.TB, chain gent.ToolChain, call ToolCall) *gent.ModelToolCallResponse {
+// configuration, multiple calls and recovery. Supply one optional data instance to
+// observe handler changes. Admission calls ResetTurn on that instance.
+func CallTool(
+	t testing.TB, chain gent.ToolChain, call ToolCall, data ...gent.LoopData,
+) *gent.ModelToolCallResponse {
 	t.Helper()
 	if call.Result != nil || call.Err != nil {
 		t.Fatalf("genttest: CallTool %q uses the supplied chain. Only Record accepts Result or Err",
@@ -29,9 +32,14 @@ func CallTool(t testing.TB, chain gent.ToolChain, call ToolCall) *gent.ModelTool
 		chain = toolchain.New()
 	}
 	loop := &toolLoop{call: call}
-	runner := executor.NewRunner(loop, &gent.Config{
-		ToolChain: chain, AttachmentStore: NewAttachmentStore(),
-	})
+	cfg := &gent.Config{ToolChain: chain, AttachmentStore: NewAttachmentStore()}
+	if len(data) > 1 {
+		t.Fatal("genttest: CallTool accepts at most one LoopData instance")
+	}
+	if len(data) == 1 {
+		cfg.NewLoopData = func() gent.LoopData { return data[0] }
+	}
+	runner := executor.NewRunner(loop, cfg)
 	_, _, err := runner.Run(t.Context(), t.Name(), gent.NewTask(gent.TextPart("Call the tool.")))
 	check(t, err)
 	if loop.reply == nil {

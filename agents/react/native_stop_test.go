@@ -84,7 +84,7 @@ func TestNativeAgent_CompletionStates(t *testing.T) {
 			model := newMockModel(nativeTestResponse(choice))
 			calls := 0
 			chain := toolchain.New().RegisterTool(gent.DefineTool("lookup",
-				func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+				func(context.Context, gent.LoopData, map[string]any) (*gent.ToolExecutionResponse, error) {
 					calls++
 					return capturedToolResponse("record", nil)
 				}).Description("Read").ParameterSchema(nil).MustBuild())

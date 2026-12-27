@@ -1,6 +1,7 @@
 package multiturntest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,19 +80,15 @@ func (matrixCompactor) NotifyCompacted(execCtx *gent.ExecutionContext) error {
 	execCtx.Data().(*matrixData).Compacted = true
 	return nil
 }
-func (matrixCompactor) Compact(execCtx *gent.ExecutionContext, input *gent.CompactionInput) (
-	*gent.HistoryUpdate, error,
-) {
-	summary, err := execCtx.NewHistoryEntry(&gent.HistoryEntry{Kind: gent.HistorySummary,
-		Origin: gent.RecordCompactedSynthetic, Replaces: input.EntryIds(),
-		Messages: []*gent.MessageContent{{Role: gent.ChatMessageTypeHuman,
-			Parts: []gent.ContentPart{gent.TextPart("The saved tool evidence is available.")}}}})
+func (matrixCompactor) Compact(
+	_ context.Context, s *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
+	active, err := s.InsertAfter(s.Active, s.Active[len(s.Active)-1],
+		gent.TextPart("The saved tool evidence is available."))
 	if err != nil {
 		return nil, err
 	}
-	active := append(input.EntryIds(), summary.Id)
-	return &gent.HistoryUpdate{ExpectedDraftRevision: input.Revision,
-		AppendedEntries: []*gent.HistoryEntry{summary}, Active: active}, nil
+	return s.Compose(active)
 }
 
 type matrixFault string
@@ -144,20 +141,21 @@ func (external *matrixExternal) work() matrixWork {
 }
 
 type matrixStore struct {
-	codecs    *gent.CodecRegistry
-	batches   [][]byte
-	states    [][]byte
-	runId     string
-	phase     gent.ExecutionPhase
-	fault     matrixFault
-	replay    matrixReplay
-	failed    bool
-	failure   error
-	cancel    context.CancelFunc
-	attempted []byte
-	candidate []byte
-	entered   chan struct{}
-	unblock   chan struct{}
+	codecs       *gent.CodecRegistry
+	batches      [][]byte
+	states       [][]byte
+	expectedData json.RawMessage
+	runId        string
+	phase        gent.ExecutionPhase
+	fault        matrixFault
+	replay       matrixReplay
+	failed       bool
+	failure      error
+	cancel       context.CancelFunc
+	attempted    []byte
+	candidate    []byte
+	entered      chan struct{}
+	unblock      chan struct{}
 }
 
 func (store *matrixStore) Save(ctx context.Context, batch *gent.SaveBatch,
@@ -194,19 +192,19 @@ func (store *matrixStore) Save(ctx context.Context, batch *gent.SaveBatch,
 			}
 			return store.failure
 		case matrixLostAck:
-			store.put(data, saved)
+			store.put(batch, data, saved)
 			return store.failure
 		case matrixAfter:
-			store.put(data, saved)
+			store.put(batch, data, saved)
 			store.cancel()
 			return nil
 		}
 	}
-	store.put(data, saved)
+	store.put(batch, data, saved)
 	return nil
 }
 
-func (store *matrixStore) put(data, saved []byte) {
+func (store *matrixStore) put(batch *gent.SaveBatch, data, saved []byte) {
 	// The fixture models a serialized transaction with exact-retry receipts. It does not keep
 	// live execution objects as persistence and cannot publish a capture before its batch.
 	if len(store.batches) > 0 && string(store.batches[len(store.batches)-1]) == string(data) {
@@ -214,6 +212,9 @@ func (store *matrixStore) put(data, saved []byte) {
 	}
 	store.batches = append(store.batches, data)
 	store.states = append(store.states, saved)
+	// The stored tail can refer to a prior checkpoint. Compare recovery with the full value
+	// supplied to the Recorder at acceptance. No replay path gets to read this test oracle.
+	store.expectedData = bytes.Clone(batch.Checkpoint.Contexts[0].Extensions["data"].Value.Data)
 }
 
 func matrixRunner(
@@ -224,6 +225,7 @@ func matrixRunner(
 ) *executor.Runner[string] {
 	model := &matrixModel{external: external}
 	chain := toolchain.New().RegisterTool(gent.DefineTool("write", func(ctx context.Context,
+		_ gent.LoopData,
 		input struct{ Number int },
 	) (*gent.ToolExecutionResponse, error) {
 		identity, _ := gent.ToolIdentityFromContext(ctx)
@@ -421,9 +423,9 @@ func TestEverySavepointRestoresAcceptedState(t *testing.T) {
 							data, err := store.codecs.Marshal(failed.Batch)
 							assert.NoError(t, err)
 							assert.Equal(t, store.attempted, data)
-							store.put(data, store.candidate)
+							store.put(failed.Batch, data, store.candidate)
 							count := len(store.batches)
-							store.put(data, store.candidate)
+							store.put(failed.Batch, data, store.candidate)
 							assert.Len(t, store.batches, count, "exact retry cannot admit input twice")
 						}
 					}
@@ -479,9 +481,11 @@ func loadMatrixState(t *testing.T, store *matrixStore) (*gent.RunState, matrixDa
 	codecs := store.codecs
 	var last gent.SaveBatch
 	assert.NoError(t, codecs.Unmarshal(store.batches[len(store.batches)-1], &last))
+	digest, err := gent.BatchDigest(&last, codecs)
+	assert.NoError(t, err)
+	assert.Equal(t, last.BatchId, digest)
 	var expected matrixData
-	assert.NoError(t, json.Unmarshal(last.Checkpoint.Contexts[0].Extensions["data"].Value.Data,
-		&expected))
+	assert.NoError(t, json.Unmarshal(store.expectedData, &expected))
 	state, index := gent.NewRunState(store.runId), -1
 	if store.replay != matrixBatches {
 		index = len(store.states) - 1

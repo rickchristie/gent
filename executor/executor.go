@@ -74,10 +74,11 @@ func (runner *Runner[T]) Restore(
 // An idle unfinished turn is recovered as needed, then canceled in the same save as new admission.
 //
 // Use [gent.ValidateTask] to reject invalid input before queuing work. NewTurn always checks the
-// task again before admission.
+// task again before admission. Only the first task can set initial LoopData. Its registered
+// factory replaces the default instance. Restore always uses accepted checkpoint data.
 //
-// Nil Task.Instructions inherits the caller's system messages. A non-nil slice replaces them,
-// including an empty slice that clears them. Config.IncludeOutputInstructions appends the current
+// Supply Task.Instructions on each turn. Nil and empty slices both omit caller messages.
+// Continue uses the saved prefix. Config.IncludeOutputInstructions appends the current
 // output's nonempty guidance once after that selection. Changes can reduce provider cache reuse.
 // No cache hit is guaranteed.
 // Unexpected failures return zero T, nil result, and an error. Fix the cause, restore the accepted

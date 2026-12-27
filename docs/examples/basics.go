@@ -59,10 +59,11 @@ func taskExamples() []*gent.Task {
 	}
 	// docs:end task-instructions
 	// docs:start task-prefix
-	// Nil instructions keep the accepted system prefix.
+	// Repeat the system messages on the next task.
 	keep := gent.NewTask(gent.TextPart("Show an example."))
+	keep.Instructions = withInstructions.Instructions
 
-	// A non-nil empty slice clears that prefix on the next admitted turn.
+	// Leave Instructions nil or empty to omit caller instructions.
 	clear := &gent.Task{
 		Instructions: []*gent.ModelMessage{},
 		Messages:     gent.NewTask(gent.TextPart("Explain it another way.")).Messages,

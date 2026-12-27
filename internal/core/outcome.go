@@ -15,6 +15,7 @@ type Outcome struct {
 
 	codecs *CodecRegistry
 	value  *EncodedValue
+	data   *SavedCheckpointState
 }
 
 // OpenOutcome reads StoredOutcome.Document from [CodecRegistry.PrepareSave] or a standalone
@@ -30,6 +31,9 @@ func (r *CodecRegistry) OpenOutcome(document []byte) (*Outcome, error) {
 	if err := validateSavedOutcome(&saved); err != nil {
 		return nil, err
 	}
+	if saved.LoopData != nil && !validLoopData(saved.LoopData) {
+		return nil, errors.New("gent: invalid saved outcome LoopData")
+	}
 	return BindOutcome(r, &saved), nil
 }
 
@@ -41,7 +45,30 @@ func BindOutcome(codecs *CodecRegistry, saved *SavedOutcome) *Outcome {
 	}
 	return &Outcome{
 		Result: saved.Result, CompletedAt: saved.CompletedAt, codecs: codecs, value: saved.Value,
+		data: saved.LoopData,
 	}
+}
+
+// RestoreLoopData restores the private root data from this completion or pause. Supply
+// a fresh destination with the same checkpoint type and version. Each call owns its
+// restore buffer. A standalone outcome saved without this data returns an error.
+func (o *Outcome) RestoreLoopData(dst LoopData) error {
+	if o == nil || o.data == nil {
+		return errors.New("gent: saved outcome has no LoopData")
+	}
+	key, err := loopDataIdentity(dst)
+	if err != nil {
+		return err
+	}
+	if key.name != o.data.Type || key.version != o.data.Version {
+		return fmt.Errorf("gent: outcome LoopData is %q version %d, destination is %q version %d",
+			o.data.Type, o.data.Version, key.name, key.version)
+	}
+	if err := restoreComponent(dst, *o.data); err != nil {
+		return fmt.Errorf("gent: restore outcome LoopData %q version %d: %w",
+			key.name, key.version, err)
+	}
+	return nil
 }
 
 // Text returns the accepted string. A missing answer or a different saved type returns an

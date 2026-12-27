@@ -1,12 +1,7 @@
 package gent
 
-// UserMessageRetentionStrategy proposes retained user input without changing execution. Retain
-// must not mutate its borrowed input, write history, reset counters, call models, or do external
-// work. The compactor combines the proposal and summary at one accepted compaction boundary.
-type UserMessageRetentionStrategy interface {
-	Retain(input *UserMessageRetentionInput) (*UserMessageRetentionResult, error)
-}
-
+// The original v5 wire declarations remain registered for historical projections.
+// New selections refer to complete messages and never create truncated text.
 // UserMessageRetentionEntry identifies the original user message and its current projection.
 // Truncated remains true after any earlier shortening. Do not reload omitted text from the archive.
 // Message contains only user content. The compactor adds the separate notice for delivery.
@@ -35,14 +30,4 @@ type UserMessageRetentionResult struct {
 	Messages              []*UserMessageRetentionEntry
 	RetainedBytes         int
 	EarlierContentOmitted bool
-}
-
-// UserMessageRetentionConfig belongs to the standard summarizer. Zero MaxBytes selects 32 KiB;
-// negative values are invalid. An empty marker selects the framework notice. Nil Strategy selects
-// newest-message retention with UTF-8 suffix truncation at the boundary. There is no user-message
-// protection or unconditional NewTurn trimming; this policy runs only when compaction runs.
-type UserMessageRetentionConfig struct {
-	MaxBytes         int
-	TruncationMarker string
-	Strategy         UserMessageRetentionStrategy
 }

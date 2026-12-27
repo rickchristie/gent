@@ -293,7 +293,8 @@ func TestReplaceUnfinishedTurn(t *testing.T) {
 		want expected
 	}
 	for _, tc := range []testCase{
-		{"inherit", input{}, expected{policy}},
+		{"absent", input{}, expected{nil}},
+		{"explicit repeat", input{policy}, expected{policy}},
 		{"clear", input{[]*gent.ModelMessage{}}, expected{[]*gent.ModelMessage{}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

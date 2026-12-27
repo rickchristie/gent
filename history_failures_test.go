@@ -147,7 +147,9 @@ func TestToolRecovery_ReusesEffectiveInput(t *testing.T) {
 	newChain := func() *toolchain.Registry {
 		chain := toolchain.New()
 		chain.RegisterTool(gent.DefineTool("policy",
-			func(_ context.Context, input recoveryInput) (*gent.ToolExecutionResponse, error) {
+			func(
+				_ context.Context, _ gent.LoopData, input recoveryInput,
+			) (*gent.ToolExecutionResponse, error) {
 				got = append(got, input)
 				return capturedToolResponse(fmt.Sprintf("policy %s", input.Id), nil)
 			}).Description("lookup").ParameterSchema(nil).Recovery(

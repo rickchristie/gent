@@ -131,7 +131,7 @@ func checkLiveTools(t *testing.T, ctx context.Context, model gent.Model) {
 	}
 	record := fmt.Sprintf("record-%x", secret)
 	var calls []input
-	tool := gent.DefineTool("read_live_record", func(_ context.Context, value input) (
+	tool := gent.DefineTool("read_live_record", func(_ context.Context, _ gent.LoopData, value input) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		calls = append(calls, value)

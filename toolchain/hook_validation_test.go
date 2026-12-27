@@ -60,7 +60,9 @@ func TestInvalidHookInputDoesNotAcceptToolPreparation(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
-			tool := gent.DefineTool("lookup", func(_ context.Context, value validationInput) (
+			tool := gent.DefineTool("lookup", func(
+				_ context.Context, _ gent.LoopData, value validationInput,
+			) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				calls++

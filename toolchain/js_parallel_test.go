@@ -17,7 +17,7 @@ func TestProgramParallelOverlapAndOrder(t *testing.T) {
 	defer cancel()
 	var started, active, peak atomic.Int32
 	ready := make(chan struct{})
-	tool := gent.DefineTool("read", func(ctx context.Context, input validationInput) (
+	tool := gent.DefineTool("read", func(ctx context.Context, _ gent.LoopData, input validationInput) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		n := active.Add(1)
@@ -84,7 +84,9 @@ func TestInterruptedProgramNeverRestarts(t *testing.T) {
 			defer cancel()
 			var started, active, checks atomic.Int32
 			build := func() *JsToolChainWrapper {
-				tool := gent.DefineTool("book", func(callCtx context.Context, input validationInput) (
+				tool := gent.DefineTool("book", func(
+					callCtx context.Context, _ gent.LoopData, input validationInput,
+				) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					active.Add(1)
@@ -181,7 +183,9 @@ TypeError: tool.parallelCall requires a ParallelToolChain
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
-			chain := New().RegisterTool(gent.DefineTool("read", func(context.Context, struct{}) (
+			chain := New().RegisterTool(gent.DefineTool("read", func(
+				context.Context, gent.LoopData, struct{},
+			) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				calls++
@@ -209,7 +213,9 @@ func TestParallelPanicStopsAndJoinsWorkers(t *testing.T) {
 	ready := make(chan struct{})
 	var active atomic.Int32
 	chain := New()
-	chain.RegisterTool(gent.DefineTool("wait", func(callCtx context.Context, _ struct{}) (
+	chain.RegisterTool(gent.DefineTool("wait", func(
+		callCtx context.Context, _ gent.LoopData, _ struct{},
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		active.Add(1)
@@ -218,7 +224,9 @@ func TestParallelPanicStopsAndJoinsWorkers(t *testing.T) {
 		<-callCtx.Done()
 		return nil, callCtx.Err()
 	}).MustBuild())
-	chain.RegisterTool(gent.DefineTool("fail", func(callCtx context.Context, _ struct{}) (
+	chain.RegisterTool(gent.DefineTool("fail", func(
+		callCtx context.Context, _ gent.LoopData, _ struct{},
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		select {

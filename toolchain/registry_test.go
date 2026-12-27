@@ -94,7 +94,7 @@ func TestRegistryResponseContract(t *testing.T) {
 			config := &gent.Config{SteeringMessages: &gent.SteeringMessages{
 				ToolError: "TASK ERROR", ToolBlocked: "BLOCKED"}}
 			count := 0
-			tool := gent.DefineTool("act", func(context.Context, struct{}) (
+			tool := gent.DefineTool("act", func(context.Context, gent.LoopData, struct{}) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				count++
@@ -169,7 +169,9 @@ func TestRegistryInputCorrection(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
-			tool := gent.DefineTool("lookup", func(_ context.Context, input validationInput) (
+			tool := gent.DefineTool("lookup", func(
+				_ context.Context, _ gent.LoopData, input validationInput,
+			) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				calls++
@@ -215,7 +217,7 @@ func TestRegistryTemporalInputAndEffectiveSnapshot(t *testing.T) {
 	}
 	want := temporalInput{At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Delay: 90 * time.Minute}
 	var received temporalInput
-	tool := gent.DefineTool("wait", func(_ context.Context, input temporalInput) (
+	tool := gent.DefineTool("wait", func(_ context.Context, _ gent.LoopData, input temporalInput) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		received = input
@@ -256,6 +258,7 @@ func TestRegistryValidationAndCallCounters(t *testing.T) {
 		"work",
 		func(
 			context.Context,
+			gent.LoopData,
 			struct{},
 		) (
 			*gent.ToolExecutionResponse,
@@ -282,7 +285,7 @@ func TestRegistryValidationAndCallCounters(t *testing.T) {
 }
 
 func TestRegistryDefinitionsAndRegistration(t *testing.T) {
-	tool := gent.DefineTool("read", func(context.Context, validationInput) (
+	tool := gent.DefineTool("read", func(context.Context, gent.LoopData, validationInput) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse("ok", nil)
@@ -300,7 +303,9 @@ func TestRegistryDefinitionsAndRegistration(t *testing.T) {
 	}}}, definitions)
 	assert.Panics(t, func() { chain.RegisterTool(tool) })
 	assert.Panics(t, func() { New().RegisterTool("invalid") })
-	chain.RegisterDeprecatedTool(gent.DefineTool("old", func(context.Context, struct{}) (
+	chain.RegisterDeprecatedTool(gent.DefineTool("old", func(
+		context.Context, gent.LoopData, struct{},
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse("old", nil)
@@ -333,7 +338,7 @@ func TestRegistryMalformedJSON(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
-			tool := gent.DefineTool("number", func(_ context.Context, args map[string]any) (
+			tool := gent.DefineTool("number", func(_ context.Context, _ gent.LoopData, args map[string]any) (
 				*gent.ToolExecutionResponse, error,
 			) {
 				calls++

@@ -106,8 +106,8 @@ methods. Ordinary immutable scalars still use cheap direct copies.
 See [Restore and Continue](/storage/restore/) for the Ready, Invalid, and Incompatible branches.
 
 Cloning a `SaveBatch` keeps its original receipt, including when it is an element of a map or
-slice. The copy owns its mutable events. If the original batch refers to text in an earlier
-batch, apply the copy to the same accepted prefix to read that text.
+slice. The copy owns its mutable events. Apply the copy to the same accepted prefix to read
+earlier text or checkpoint components that the batch references.
 
 Distinct pointer keys can contain equal values. Gent keeps every map entry and uses saved keys and
 values to define a stable order. It does not use pointer addresses. The same data must produce the
@@ -156,8 +156,9 @@ See [Execution control and failures](/run/control/).
 Use `Marshal` and `Unmarshal` for SaveBatch and RunView. For a RunStateSnapshot, call
 `MarshalRunState` or `UnmarshalRunState`. Each JSON document contains its format version, integrity
 digest, type names, record layouts, and values. Repeated typed values can use references inside
-that same document. A v5 batch can also refer to a text body in its accepted prefix. Apply it
-to the matching RunState or RunView. A complete RunView or RunStateSnapshot defines its own text.
+that same document. A v5 batch can also refer to earlier text and unchanged checkpoint
+components. Apply it to the matching RunState or RunView. A complete RunView or RunStateSnapshot
+defines its own text and checkpoint components.
 Loading any of these documents performs zero attachment reads. Large documents use lossless Snappy
 compression when the final JSON is at least one eighth smaller. Documents below 8 KiB and documents
 without that saving keep plain tables. The v5 reader accepts both representations.
@@ -172,6 +173,13 @@ increase their live memory allowance. These counts remain bounds on representati
 Gent checks table references and logical expansion before it constructs typed values. Existing type,
 version, declared-field, native-byte, and logical-state checks still apply. The decoder reads the
 tables directly. It does not first build a full expanded JSON document.
+
+Gent compares each bound component, including LoopData, and each named checkpoint value with
+the same entry in the last accepted checkpoint. The context, name, types, versions and normalized
+JSON bytes must match. The writer keeps payloads below 128 bytes inline. Removing and later
+adding an entry saves it again. A batch with events only leaves the checkpoint in place.
+An isolated batch can verify its own receipt. Replay checks the referenced value against its
+digest. A missing or changed value leaves the replay target unchanged.
 
 `Encode` and `Decode` serve a different boundary: an explicit EncodedValue in custom checkpoint data
 or another component. These envelopes remain self-contained. Do not use `json.Marshal` on one as a
@@ -192,6 +200,16 @@ Changing the version field by hand breaks integrity checks.
 Keep the original v5 bytes for later upgrades. Applications supply their own custom codecs and
 recovery handlers. A provider can still decline a request that uses expired provider context.
 
+Upgrade readers and workers before a writer starts saving checkpoint references. Gent v0.25.0
+rejects a batch with those references as invalid. The new reader accepts the older inline
+values and the new references together. Both use storage v5. No data migration is necessary.
+
+Also upgrade all readers before writing [keyed context](/start/compaction/) or recording
+managed calls inside a program. A v0.25.0 reader reports an incompatible keyed batch or
+RunStateSnapshot. It cannot recover the meaning of the new metadata. Resume an earlier v5
+turn with its accepted system instructions. Supply the instructions again on the next
+`NewTurn` that needs them.
+
 An older Gent reader can report a newer format as incompatible. Diagnostic JSON has a separate
 purpose. Use `codecs.MarshalRunViewDisplay(view)` for the reference explorer and the storage
 calls above for recovery. [Inspect a saved run](/start/inspect-run/).
@@ -207,7 +225,8 @@ register custom types on that registry and give the same value to the Recorder:
 `MaxBinaryBytes` bounds each decoded binary buffer. Zero leaves these two limits unset.
 `MaxExpandedBytes` and `MaxExpandedValues` count the logical JSON value after every shared reference
 is included. Zero selects 256 MiB and 4,194,304 values. Use positive values to change these defaults
-for larger archives. Depth is also bounded.
+for larger archives. Depth is also bounded. For a checkpoint with references, Gent also checks
+the combined size and value count of the inline and reused component bodies.
 `MaxExpandedBytes` also bounds decompressed tables before allocation. Logical reference expansion
 is checked after decompression. Immutable strings can share decoded storage; mutable values cannot.
 The same byte limit checks each derived array type and reflective value allocation before it is

@@ -7,6 +7,7 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/format"
+	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 )
@@ -393,12 +394,8 @@ The order is paid.
 				return
 			}
 			draft := execCtx.ContextDraft()
-			selection, err := execCtx.CompactionInput()
-			if !assert.NoError(t, err) {
-				return
-			}
 			strategy := compaction.NewSummarization(gent.DefaultModelId, format.NewXML())
-			update, err := strategy.Compact(execCtx, selection)
+			update, err := core.ProposeCompaction(execCtx, strategy)
 			if test.expected.err != "" {
 				wantError := test.expected.err
 				if test.expected.modelFailure {

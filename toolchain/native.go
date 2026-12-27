@@ -19,6 +19,7 @@ type parsedCall struct {
 	Args         map[string]any
 	parseError   error
 	discovered   []string
+	programCalls []*gent.ToolCallRecord
 }
 
 func nativeDefinitions(tools []any, outputSchema bool) ([]*gent.ToolDefinition, error) {
@@ -46,6 +47,8 @@ func nativeDefinitions(tools []any, outputSchema bool) ([]*gent.ToolDefinition, 
 	return definitions, nil
 }
 
+// NativeTools preserves registration order after removing deprecated tools. Keep this
+// order stable across workers to avoid changing a provider's cached prompt prefix.
 // Request hooks can edit nested schemas. Preparation creates the independent request view at
 // the managed boundary; catalog reads themselves need no defensive copy.
 func (c *Registry) NativeTools(execCtx *gent.ExecutionContext) ([]*gent.ToolDefinition, error) {

@@ -28,7 +28,9 @@ func (ref *runTextRef) MarshalJSON() ([]byte, error) {
 const textValueTag = "[run-text]"
 const textPointerTag = "[run-text-pointer]"
 
-type runTextBasis struct {
+type runContentBasis struct {
+	// Component references belong to the same immutable batch receipt as text references.
+	components map[checkpointSlot]bool
 	// A live batch borrows an immutable index of its accepted prefix. A decoded batch owns the
 	// definitions from its document and can verify its receipt before obtaining that prefix.
 	prefix   map[string]string
@@ -37,7 +39,7 @@ type runTextBasis struct {
 	missing  bool
 }
 
-func batchTextBasis(value any) *runTextBasis {
+func batchContentBasis(value any) *runContentBasis {
 	switch batch := value.(type) {
 	case SaveBatch:
 		return batch.texts
@@ -50,7 +52,7 @@ func batchTextBasis(value any) *runTextBasis {
 }
 
 type runTexts struct {
-	*runTextBasis
+	*runContentBasis
 	definitions map[string]string
 	loadPrefix  func() (map[string]string, error)
 	resolving   bool
@@ -66,11 +68,11 @@ func textID(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func newRunTexts(basis *runTextBasis) *runTexts {
+func newRunTexts(basis *runContentBasis) *runTexts {
 	if basis == nil {
-		basis = &runTextBasis{}
+		basis = &runContentBasis{}
 	}
-	return &runTexts{runTextBasis: basis, definitions: make(map[string]string)}
+	return &runTexts{runContentBasis: basis, definitions: make(map[string]string)}
 }
 
 func (texts *runTexts) define(text string) (string, error) {
@@ -156,9 +158,23 @@ func (texts *runTexts) keepRef(id string) error {
 	return nil
 }
 
+func (state *RunState) readBatch(
+	batch *SaveBatch, expected *BatchReceipt, codecs *CodecRegistry,
+) (*SaveBatch, *ApplyStateResult, error) {
+	batch, result, err := state.readBatchText(batch, expected, codecs)
+	if result != nil || err != nil {
+		return batch, result, err
+	}
+	batch, err = state.resolveComponents(batch, codecs)
+	if err != nil {
+		return nil, invalidBatch(err.Error()), nil
+	}
+	return batch, nil, nil
+}
+
 // A locally complete batch needs no second projection. For a detached tail, reconstruct the
 // text in a separate value. A missing reference must leave the replay target and batch intact.
-func (state *RunState) readBatch(
+func (state *RunState) readBatchText(
 	batch *SaveBatch, expected *BatchReceipt, codecs *CodecRegistry,
 ) (*SaveBatch, *ApplyStateResult, error) {
 	encoder := newValueEncoder(codecs)
@@ -185,7 +201,7 @@ func (state *RunState) readBatch(
 		return nil, invalidBatch(err.Error()), nil
 	}
 	decoder := valueDecoder{CodecRegistry: codecs, documentRead: true}
-	decoder.texts = newRunTexts(&runTextBasis{local: encoder.texts.definitions, prefix: prefix})
+	decoder.texts = newRunTexts(&runContentBasis{local: encoder.texts.definitions, prefix: prefix})
 	decoder.texts.resolving, decoder.texts.reading = true, true
 	decoder.texts.limit, _ = codecs.expandedLimits()
 	resolved, err := decoder.decodedValue(value, 0)
@@ -233,7 +249,7 @@ func (state *RunState) textPrefix(codecs *CodecRegistry) (map[string]string, err
 	if state == nil {
 		return nil, nil
 	}
-	texts := newRunTexts(&runTextBasis{})
+	texts := newRunTexts(&runContentBasis{})
 	texts.collect = true
 	state.data.visitRetainedParts(func(part ContentPart) {
 		var body string

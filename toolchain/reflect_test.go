@@ -69,7 +69,7 @@ func TestCallToolReflect_DateStringToTime(t *testing.T) {
 		},
 	}
 
-	tool := gent.DefineTool("date_tool", func(ctx context.Context, input TimeInput) (
+	tool := gent.DefineTool("date_tool", func(ctx context.Context, _ gent.LoopData, input TimeInput) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse(input.Date.Format("2006-01-02"), nil)
@@ -82,7 +82,7 @@ func TestCallToolReflect_DateStringToTime(t *testing.T) {
 				"timestamp": "2026-01-01T00:00:00Z",
 			}
 
-			result, err := CallToolReflect(context.Background(), tool, args)
+			result, err := CallToolReflect(context.Background(), &gent.BasicLoopData{}, tool, args)
 
 			assert.ErrorIs(t, err, tt.expected.err)
 			require.NotNil(t, result)
@@ -135,7 +135,7 @@ func TestCallToolReflect_TimestampStringToTime(t *testing.T) {
 	}
 
 	tool := gent.DefineTool("timestamp_tool",
-		func(ctx context.Context, input TimeInput) (*gent.ToolExecutionResponse, error) {
+		func(ctx context.Context, _ gent.LoopData, input TimeInput) (*gent.ToolExecutionResponse, error) {
 			return capturedToolResponse(input.Timestamp.Format(time.RFC3339), nil)
 		}).Description("Tool with timestamp input").ParameterSchema(nil).MustBuild()
 
@@ -146,7 +146,7 @@ func TestCallToolReflect_TimestampStringToTime(t *testing.T) {
 				"timestamp": tt.input.timestampStr,
 			}
 
-			result, err := CallToolReflect(context.Background(), tool, args)
+			result, err := CallToolReflect(context.Background(), &gent.BasicLoopData{}, tool, args)
 
 			assert.ErrorIs(t, err, tt.expected.err)
 			require.NotNil(t, result)
@@ -208,7 +208,9 @@ func TestCallToolReflect_DurationStringToDuration(t *testing.T) {
 	}
 
 	tool := gent.DefineTool("duration_tool",
-		func(ctx context.Context, input DurationInput) (*gent.ToolExecutionResponse, error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input DurationInput,
+		) (*gent.ToolExecutionResponse, error) {
 			return capturedToolResponse(input.Duration.String(), nil)
 		}).Description("Tool with duration input").ParameterSchema(nil).MustBuild()
 
@@ -219,7 +221,7 @@ func TestCallToolReflect_DurationStringToDuration(t *testing.T) {
 				"timeout":  "1s",
 			}
 
-			result, err := CallToolReflect(context.Background(), tool, args)
+			result, err := CallToolReflect(context.Background(), &gent.BasicLoopData{}, tool, args)
 
 			assert.ErrorIs(t, err, tt.expected.err)
 			require.NotNil(t, result)
@@ -234,7 +236,9 @@ func TestCallToolReflect_DurationStringToDuration(t *testing.T) {
 // -----------------------------------------------------------------------------
 
 func TestCallToolReflect_MixedTypes(t *testing.T) {
-	tool := gent.DefineTool("mixed_tool", func(ctx context.Context, input MixedInput) (
+	tool := gent.DefineTool("mixed_tool", func(
+		ctx context.Context, _ gent.LoopData, input MixedInput,
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse(input.Name+"|"+
@@ -249,7 +253,7 @@ func TestCallToolReflect_MixedTypes(t *testing.T) {
 		"count":      42,
 	}
 
-	result, err := CallToolReflect(context.Background(), tool, args)
+	result, err := CallToolReflect(context.Background(), &gent.BasicLoopData{}, tool, args)
 
 	require.NoError(t, err)
 	expected := "test-event|2026-06-15|2h30m0s"
@@ -263,7 +267,9 @@ func TestCallToolReflect_MixedTypes(t *testing.T) {
 
 func TestCallToolReflect_MapStringAny_NoConversion(t *testing.T) {
 	tool := gent.DefineTool("map_tool",
-		func(ctx context.Context, input map[string]any) (*gent.ToolExecutionResponse, error) {
+		func(
+			ctx context.Context, _ gent.LoopData, input map[string]any,
+		) (*gent.ToolExecutionResponse, error) {
 			dateVal := input["date"]
 			_, isString := dateVal.(string)
 			if !isString {
@@ -276,7 +282,7 @@ func TestCallToolReflect_MapStringAny_NoConversion(t *testing.T) {
 		"date": "2026-01-20",
 	}
 
-	result, err := CallToolReflect(context.Background(), tool, args)
+	result, err := CallToolReflect(context.Background(), &gent.BasicLoopData{}, tool, args)
 
 	require.NoError(t, err)
 	output := gent.ContentTextData(result.Parts)
@@ -289,7 +295,7 @@ func TestCallToolReflect_MapStringAny_NoConversion(t *testing.T) {
 
 func TestCallToolReflect_YAMLParsedTimeToTime(t *testing.T) {
 	tool := gent.DefineTool("yaml_time_tool",
-		func(ctx context.Context, input TimeInput) (*gent.ToolExecutionResponse, error) {
+		func(ctx context.Context, _ gent.LoopData, input TimeInput) (*gent.ToolExecutionResponse, error) {
 			return capturedToolResponse(input.Date.Format("2006-01-02"), nil)
 		}).Description("Tool with time input").ParameterSchema(nil).MustBuild()
 
@@ -299,7 +305,7 @@ func TestCallToolReflect_YAMLParsedTimeToTime(t *testing.T) {
 		"timestamp": parsedTime,
 	}
 
-	result, err := CallToolReflect(context.Background(), tool, args)
+	result, err := CallToolReflect(context.Background(), &gent.BasicLoopData{}, tool, args)
 
 	require.NoError(t, err)
 	expected := "2026-01-20"

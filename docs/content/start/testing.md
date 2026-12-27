@@ -131,6 +131,10 @@ correction without a handler call. A deprecated tool remains callable by name. A
 returns a `ToolResponseCallError` reply with safe guidance. A setup or dispatch failure fails
 the test.
 
+To check a tool's [private changes](/extend/loop-data/), pass a fresh instance as the
+fourth argument to `genttest.CallTool(t, chain, call, data)`. Gent calls `ResetTurn`
+before dispatch. Check the fields on that same instance after the call.
+
 Use `Record` to supply a synthetic result or error. Use `NewHarness` to test tool discovery,
 Hooks, worker execution or recovery with your own loop.
 

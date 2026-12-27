@@ -100,16 +100,13 @@ func TestCompactionScheduleAcceptanceAndFailures(t *testing.T) {
 				if test.input.schedule != nil {
 					trigger = tt.NewMockCompactionTrigger().WithShouldCompact(test.input.schedule...)
 					strategy = tt.NewMockCompactionStrategy().WithCompactFunc(func(
-						_ *gent.ExecutionContext, input *gent.CompactionInput,
-					) (*gent.HistoryUpdate, error) {
+						_ context.Context, session *gent.CompactionSession,
+					) (*gent.CompactionPlan, error) {
 						if strategy.CallCount() == test.input.failAt {
 							return nil, failure
 						}
-						active := input.EntryIds()
-						if len(active) > 1 {
-							active = active[len(active)-1:]
-						}
-						return &gent.HistoryUpdate{ExpectedDraftRevision: input.Revision, Active: active}, nil
+						_, recent := session.Split(session.Active, 1)
+						return session.Compose(recent)
 					})
 					config.CompactionTrigger, config.CompactionStrategy = trigger, strategy
 				}

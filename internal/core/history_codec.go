@@ -43,10 +43,11 @@ type registeredValue struct {
 // Gent upgrades read durable storage v5 and later without application data migrations.
 // Application codecs remain responsible for reading their own saved representations.
 type CodecRegistry struct {
-	mu     sync.RWMutex
-	byType map[reflect.Type]registeredValue
-	byId   map[string]registeredValue
-	limits CodecLimits
+	mu       sync.RWMutex
+	byType   map[reflect.Type]registeredValue
+	byId     map[string]registeredValue
+	loopData map[loopDataKey]loopDataFactory
+	limits   CodecLimits
 	// Built-in descriptions are immutable and shared. Application registrations and codecs
 	// bound to this registry remain local, so one conversation cannot change another's types.
 	builtin     *CodecRegistry
@@ -100,7 +101,8 @@ func newBuiltinCodecRegistry() *CodecRegistry {
 }
 
 // Marshal preserves concrete content and metadata types in a versioned JSON document.
-// A batch can refer to text in its accepted prefix. A RunView defines all its own text.
+// A batch can refer to text and checkpoint components in its accepted prefix. A RunView and
+// a RunStateSnapshot each define all the values they need.
 // Both preserve attachment descriptors without opening the application store.
 // Document-local type, layout, and shared-value tables remove repeated descriptions and values.
 // Large documents use lossless Snappy compression when it reduces their stored size. Use
@@ -122,6 +124,8 @@ func (r *CodecRegistry) Marshal(value any) ([]byte, error) {
 // Unmarshal restores a Marshal result using the same versioned type registrations. It validates
 // document integrity, references, and expansion limits before decoding typed values. Each use of
 // a shared wire value creates an independent mutable Go value. A failed load leaves target intact.
+// A detached SaveBatch can still refer to earlier text and checkpoint components. Apply it to
+// the matching RunState or RunView before reading the complete checkpoint.
 // RunView validates its retained projection by saved logical values, not by pointer-key addresses.
 func (r *CodecRegistry) Unmarshal(data []byte, target any) error {
 	if err := r.checkEncodedSize(len(data)); err != nil {
@@ -468,8 +472,15 @@ func (r *valueEncoder) encodeExpected(
 		if err := registration.shape.checkPositions(v); err != nil {
 			return encodingValue{}, err
 		}
+		version := registration.version
 		fields := make(map[string]encodingValue, registration.shape.valueCount)
 		for i, field := range registration.shape.fields {
+			if field.name == registration.shape.extension {
+				if v.Field(i).IsZero() {
+					continue
+				}
+				version = extendedValueVersion
+			}
 			if field.runtime {
 				if err := r.saveCloneBasis(fields, v); err != nil {
 					return encodingValue{}, err
@@ -499,7 +510,7 @@ func (r *valueEncoder) encodeExpected(
 			value.DeclaredType = r.declaredFieldType(field.typ)
 			fields[field.name] = value
 		}
-		return encodingValue{Type: registration.id, Version: registration.version, Data: fields}, nil
+		return encodingValue{Type: registration.id, Version: version, Data: fields}, nil
 	case reflect.Float32, reflect.Float64:
 		if math.IsInf(v.Float(), 0) || math.IsNaN(v.Float()) {
 			return encodingValue{}, errors.New("gent: non-finite number")
@@ -737,7 +748,7 @@ func (r *CodecRegistry) Clone(value any) (any, error) {
 			return result.Interface(), nil
 		}
 	}
-	if basis := batchTextBasis(value); basis != nil && basis.missing {
+	if basis := batchContentBasis(value); basis != nil && basis.missing {
 		// A standalone detached batch is a run document. Its stored byte limit can be smaller
 		// than the temporary component representation. Check the actual document in that case.
 		data, err := r.Marshal(value)

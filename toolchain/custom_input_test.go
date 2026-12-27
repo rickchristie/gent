@@ -126,7 +126,9 @@ func TestCustomInputRepresentationValidation(t *testing.T) {
 			func(t *testing.T) {
 				var received customWireInput
 				calls := 0
-				tool := gent.DefineTool("read", func(_ context.Context, request customWireInput) (
+				tool := gent.DefineTool("read", func(
+					_ context.Context, _ gent.LoopData, request customWireInput,
+				) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					received = request

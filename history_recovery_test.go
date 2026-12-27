@@ -47,7 +47,7 @@ func newRecoveryAgent(model *recoveryModel, calls *[]gent.ToolIdentity,
 	if len(recovery) != 0 {
 		handler = recovery[0]
 	}
-	tool := gent.DefineTool("policy", func(ctx context.Context, input recoveryInput) (
+	tool := gent.DefineTool("policy", func(ctx context.Context, _ gent.LoopData, input recoveryInput) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		identity, ok := gent.ToolIdentityFromContext(ctx)

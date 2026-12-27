@@ -288,7 +288,9 @@ func (p RunPrefix) savedOutcome(t testing.TB) *gent.SavedOutcome {
 	if state == nil {
 		return nil
 	}
-	return state.CurrentTurnOutcome()
+	saved, err := core.CurrentStandaloneOutcome(state)
+	check(t, err)
+	return saved
 }
 
 // Outcome returns the accepted pause or completion at this prefix, or nil before either

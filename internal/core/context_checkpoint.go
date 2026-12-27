@@ -1,8 +1,6 @@
 package gent
 
-import (
-	"context"
-)
+import "context"
 
 func (execCtx *ExecutionContext) CommitCheckpoint(phase ExecutionPhase) error {
 	return execCtx.flushHistory(phase)
@@ -22,8 +20,11 @@ func (execCtx *ExecutionContext) flushHistory(phase ExecutionPhase) error {
 	}
 	// Parallel tool calls can checkpoint together. Capture extension state under the same lock
 	// as acceptance so concurrent saves cannot replace it with an older snapshot.
+	var extensions map[string]SavedCheckpointState
+	var err error
 	if phase != "" {
-		if err := execCtx.captureExtensions(); err != nil {
+		extensions, err = execCtx.captureExtensions()
+		if err != nil {
 			return execCtx.stopRecording(err)
 		}
 	}
@@ -31,10 +32,9 @@ func (execCtx *ExecutionContext) flushHistory(phase ExecutionPhase) error {
 	runtimeState := RuntimeState{Contexts: []ContextRuntime{execCtx.runtimeSnapshot()},
 		Allocation: run.allocation}
 	var checkpoint *Checkpoint
-	var err error
 	// Each approved boundary saves custom data and framework continuation together.
 	if phase != "" {
-		checkpoint, err = execCtx.prepareCheckpoint(phase, runtimeState)
+		checkpoint, err = execCtx.prepareCheckpoint(phase, runtimeState, extensions)
 	}
 	if err == nil && phase == PhaseTerminal && execCtx.phase != PhaseTerminal {
 		if execCtx.terminalEvent != nil {
@@ -114,17 +114,25 @@ func (execCtx *ExecutionContext) flushHistory(phase ExecutionPhase) error {
 
 // prepareCheckpoint runs with run.mu held; no application I/O is performed here.
 func (execCtx *ExecutionContext) prepareCheckpoint(
-	phase ExecutionPhase, runtimeState RuntimeState,
+	phase ExecutionPhase, runtimeState RuntimeState, extensions map[string]SavedCheckpointState,
 ) (*Checkpoint, error) {
 	execCtx.mu.RLock()
 	defer execCtx.mu.RUnlock()
+	var previous map[string]EncodedValue
+	if point := execCtx.run.view.Checkpoint; point != nil {
+		previous = point.Contexts[0].State
+	}
+	values, err := freezeCheckpointState(execCtx.state, previous)
+	if err != nil {
+		return nil, err
+	}
 	state := ContextCheckpoint{
 		TurnId: execCtx.turnId, TurnOpen: execCtx.turnOpen, Instructions: execCtx.instructions,
 		ContextId: execCtx.contextId, Name: execCtx.name, Task: execCtx.savedTask,
 		Active: append([]EntryId(nil), execCtx.active...), Iteration: execCtx.iteration,
 		CompletedIteration: execCtx.completedIteration, AttemptId: execCtx.run.attempt,
 		Runtime: runtimeState.Contexts[0], StartedAt: execCtx.startTime,
-		State: cloneWire(execCtx.state), Extensions: cloneWire(execCtx.run.extensions),
+		State: values, Extensions: extensions,
 	}
 	if phase == PhaseIterationCompleted || phase == PhaseTerminal {
 		state.CompletedIteration = state.Iteration

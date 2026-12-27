@@ -20,7 +20,7 @@ func toolsExample(model gent.Model) *executor.Runner[string] {
 		B float64 `json:"b"`
 	}
 	add := gent.DefineTool("add",
-		func(ctx context.Context, input *AddInput) (*gent.ToolExecutionResponse, error) {
+		func(ctx context.Context, _ gent.LoopData, input *AddInput) (*gent.ToolExecutionResponse, error) {
 			return &gent.ToolExecutionResponse{
 				Status: gent.ToolExecuted,
 				Parts: []gent.ContentPart{
@@ -51,7 +51,7 @@ type lookupInput struct {
 
 type orderService struct{}
 
-func (service *orderService) Lookup(ctx context.Context, input *lookupInput) (
+func (service *orderService) Lookup(ctx context.Context, _ gent.LoopData, input *lookupInput) (
 	*gent.ToolExecutionResponse, error,
 ) {
 	if err := ctx.Err(); err != nil {
@@ -129,7 +129,7 @@ func invalidTool() (*gent.ToolExecutionResponse, error) {
 func failedTool() gent.Tool[struct{}] {
 	// docs:start tools-error
 	tool := gent.DefineTool("read_orders",
-		func(ctx context.Context, input struct{}) (*gent.ToolExecutionResponse, error) {
+		func(ctx context.Context, _ gent.LoopData, input struct{}) (*gent.ToolExecutionResponse, error) {
 			// The raw error is diagnostic data. It is not model guidance.
 			return nil, errors.New("order store connection failed")
 		}).UnrecoverableErrorInstructions("Order lookup failed. Ask the user to try later.").
@@ -160,7 +160,9 @@ type SearchInput struct {
 
 func optionalTool() (gent.Tool[SearchInput], error) {
 	// docs:start schema-optional-build
-	tool, err := gent.DefineTool("search", func(ctx context.Context, input SearchInput) (
+	tool, err := gent.DefineTool("search", func(
+		ctx context.Context, _ gent.LoopData, input SearchInput,
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return structuredTool(float64(input.Limit))

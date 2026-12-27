@@ -31,7 +31,7 @@ func TestCatalogRegistrationErrors(t *testing.T) {
 		}}, expected{`toolchain: tool "search" requires a handler`}},
 		{"interface", input{func() error {
 			return RegisterTool(catalog, searchSpec(), func(
-				context.Context, *currentSearch, gent.ToolConfig,
+				context.Context, gent.LoopData, *currentSearch, gent.ToolConfig,
 			) (*gent.ToolExecutionResponse, error) {
 				return nil, context.Canceled
 			})
@@ -89,10 +89,10 @@ func TestCatalogBuildErrors(t *testing.T) {
 	calls := 0
 	catalog := NewCatalog()
 	require.NoError(t, RegisterTool(catalog, searchSpec(), func(
-		ctx context.Context, input *currentSearch, config *searchConfig,
+		ctx context.Context, data gent.LoopData, input *currentSearch, config *searchConfig,
 	) (*gent.ToolExecutionResponse, error) {
 		calls++
-		return searchPolicies(ctx, input, config)
+		return searchPolicies(ctx, data, input, config)
 	}))
 	read := gent.DefineToolSpec[struct{}]("read").MustBuild()
 	require.NoError(t, RegisterTool(catalog, read, readTool))
@@ -162,10 +162,10 @@ func TestCatalogChecksStoredPermissions(t *testing.T) {
 	spec := gent.DefineToolSpec[*currentSearch]("store").MustBuild()
 	var received []storageConfig
 	err := RegisterTool(catalog, spec, func(
-		ctx context.Context, input *currentSearch, config storageConfig,
+		ctx context.Context, data gent.LoopData, input *currentSearch, config storageConfig,
 	) (*gent.ToolExecutionResponse, error) {
 		received = append(received, config)
-		return searchPolicies(ctx, input, &searchConfig{Areas: config.Orders})
+		return searchPolicies(ctx, data, input, &searchConfig{Areas: config.Orders})
 	})
 	require.NoError(t, err)
 	type input struct{ config storageConfig }

@@ -84,7 +84,7 @@ func TestNativeHTTP_AnthropicStopReasons(t *testing.T) {
 			calls := 0
 			agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			chain := toolchain.New().RegisterTool(
-				gent.DefineTool("lookup", func(context.Context, map[string]any) (
+				gent.DefineTool("lookup", func(context.Context, gent.LoopData, map[string]any) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					calls++

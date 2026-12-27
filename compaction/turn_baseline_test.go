@@ -45,11 +45,11 @@ type countingWindow struct {
 	calls int
 }
 
-func (strategy *countingWindow) Compact(execCtx *gent.ExecutionContext,
-	input *gent.CompactionInput,
-) (*gent.HistoryUpdate, error) {
+func (strategy *countingWindow) Compact(
+	ctx context.Context, session *gent.CompactionSession,
+) (*gent.CompactionPlan, error) {
 	strategy.calls++
-	return strategy.CompactionStrategy.Compact(execCtx, input)
+	return strategy.CompactionStrategy.Compact(ctx, session)
 }
 
 func TestCompactionBaselineSurvivesNewTurns(t *testing.T) {

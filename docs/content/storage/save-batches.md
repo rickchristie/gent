@@ -23,6 +23,10 @@ an error. On success, the application's `ByteStore.Commit` stores these values t
 Return each stored receipt and its document as a `gent.StoredBatch` for
 [paged replay](/start/inspect-run/#replay-stored-batches). Use `ApplyStoredBatch` for one row.
 
+Keep the complete document from Gent. A later batch can refer to earlier text and unchanged
+[LoopData](/extend/loop-data/). To read the full values, apply that batch to the matching
+RunState or RunView. Gent checks each reference before it advances the cursor.
+
 Use Go `int` for these positions and for the snapshot interval. An empty run has cursor zero.
 The first event has position one. A worker can use positions through `math.MaxInt`. Reading a
 stored position above that limit returns a failure before the replay target changes.
@@ -47,6 +51,11 @@ For a database, store `save.Outcome.Document` as supplied. You can put `Status`,
 `TerminationReason` and `CompletedAt` in separate columns. The time comes from the original
 pause or completion and stays the same on a retry. The document opens with
 [`codecs.OpenOutcome`](/storage/restore/#open-a-saved-outcome) without reading attachments.
+
+This standalone document includes the complete private root data at the same checkpoint.
+Protect it like the run archive. Saving it costs one extra copy of that data on each
+pause or completion. The checkpoint outcome inside a batch uses the existing component.
+Serializing only `batch.Checkpoint.Outcome` omits the private data.
 
 A nil `save.Outcome` means this batch has no new result. For example, starting a second turn
 does not save the first answer again. Check the stored event number before you show an earlier

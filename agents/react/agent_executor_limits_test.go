@@ -111,7 +111,7 @@ func TestAgent_NativeLimits(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/iteration %d", test.name, stop), func(t *testing.T) {
 				model := &limitModel{kind: test.input.kind}
 				chain := toolchain.New().RegisterTool(gent.DefineTool("work",
-					func(context.Context, map[string]any) (*gent.ToolExecutionResponse, error) {
+					func(context.Context, gent.LoopData, map[string]any) (*gent.ToolExecutionResponse, error) {
 						if test.input.kind == "error" {
 							return capturedToolResponse("", errors.New("failed"))
 						}
@@ -201,7 +201,7 @@ func TestAgent_NativePrefixLimit(t *testing.T) {
 			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput())
 			chain := toolchain.New()
 			for _, name := range []string{"alpha", "beta"} {
-				chain.RegisterTool(gent.DefineTool(name, func(context.Context, map[string]any) (
+				chain.RegisterTool(gent.DefineTool(name, func(context.Context, gent.LoopData, map[string]any) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					if test.input.failures {

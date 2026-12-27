@@ -263,7 +263,7 @@ func TestCheckpointAdmissionFailureOrdering(t *testing.T) {
 			data := &checkpointAdmissionData{stage: test.input.stage, gate: gate}
 			base := toolchain.New()
 			for _, name := range []string{"save", "fail"} {
-				base.RegisterTool(gent.DefineTool(name, func(context.Context, struct{}) (
+				base.RegisterTool(gent.DefineTool(name, func(context.Context, gent.LoopData, struct{}) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					t.Error("a canceled call must not start its effect")

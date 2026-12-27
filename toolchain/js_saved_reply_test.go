@@ -63,7 +63,7 @@ func TestProgramReusesAcceptedOuterReply(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			calls, recoveries := 0, 0
 			build := func() *JsToolChainWrapper {
-				tool := gent.DefineTool("fetch", func(context.Context, struct{}) (
+				tool := gent.DefineTool("fetch", func(context.Context, gent.LoopData, struct{}) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					calls++

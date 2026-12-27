@@ -18,8 +18,9 @@ Use an existing `runner` and `execCtx`. Handle the first result before submittin
 {{example:conversation-turns}}
 
 NewTurn keeps accepted history, run counters, run data, and the last completed result. It resets
-turn baselines, gauges, and declared turn fields. It does not automatically compact the
-conversation.
+turn baselines, gauges, and declared turn fields. Set system instructions on every new task
+that needs them. A restored worker keeps the exact prefix for the unfinished turn. The
+[compaction trigger](/run/compaction/) controls when Gent reduces active history.
 
 ## Read the completed result
 

@@ -174,7 +174,7 @@ func TestNativeRecoveryGuidance(t *testing.T) {
 					"later":  "Check whether the later operation completed.",
 				}
 				for _, name := range []string{"lookup", "book", "later"} {
-					tool := gent.DefineTool(name, func(_ context.Context, input *bookingInput) (
+					tool := gent.DefineTool(name, func(_ context.Context, _ gent.LoopData, input *bookingInput) (
 						*gent.ToolExecutionResponse, error,
 					) {
 						effects[name]++
@@ -320,7 +320,7 @@ func TestInterruptedProgramKeepsSearchDiscovery(t *testing.T) {
 		chain := toolchain.NewSearch(toolchain.SearchHintSimpleList).
 			RegisterEngine(toolchain.NewRegexToolSearcher())
 		chain.RegisterTool(&recoverySearchTool{gent.DefineTool("book",
-			func(context.Context, *bookingInput) (*gent.ToolExecutionResponse, error) {
+			func(context.Context, gent.LoopData, *bookingInput) (*gent.ToolExecutionResponse, error) {
 				effects++
 				return capturedToolResponse("booked", nil)
 			}).

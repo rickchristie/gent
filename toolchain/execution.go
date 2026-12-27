@@ -36,7 +36,7 @@ func (c *Registry) executeCall(execCtx *gent.ExecutionContext, call *parsedCall)
 	return c.executeCallWith(execCtx, call, func(ctx context.Context, tool, input any) (
 		*toolCallReturn, error,
 	) {
-		response, err := CallToolWithTypedInputReflect(ctx, tool, input)
+		response, err := CallToolWithTypedInputReflect(ctx, execCtx.Data(), tool, input)
 		return &toolCallReturn{response: response, diagnostic: err}, nil
 	})
 }
@@ -49,7 +49,7 @@ func (c *Registry) executeInternalCall(execCtx *gent.ExecutionContext, call *par
 	return c.executeCallWith(execCtx, call, func(ctx context.Context, tool, input any) (
 		*toolCallReturn, error,
 	) {
-		response, err := CallToolWithTypedInputReflect(ctx, tool, input)
+		response, err := CallToolWithTypedInputReflect(ctx, execCtx.Data(), tool, input)
 		return &toolCallReturn{response: response}, err
 	})
 }
@@ -115,13 +115,14 @@ func (c *Registry) executeCallWith(execCtx *gent.ExecutionContext, call *parsedC
 	if err != nil {
 		return nil, err
 	}
+	result = core.WithProgramCalls(result, call.programCalls)
 	execCtx.PublishAfterToolCall(call.Name, observation.input, result, observation.duration,
 		observation.diagnostic, gent.WithToolCallId(call.Id), gent.WithToolCallSource(before.Source))
 	return result, execCtx.RecordingError()
 }
 
 func validateEffectiveInput(tool any, compiled *schema.Schema, input any) error {
-	want := reflect.ValueOf(tool).MethodByName("Call").Type().In(1)
+	want := reflect.ValueOf(tool).MethodByName("Call").Type().In(2)
 	if reflect.TypeOf(input) != want {
 		return fmt.Errorf("effective input has type %T, expected %s", input, want)
 	}

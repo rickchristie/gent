@@ -12,6 +12,8 @@ const gentWirePrefix = "github.com/rickchristie/gent/"
 // library alias must leave its wire identity intact. Add a binding here for each new Gent type.
 // Types with private state receive their specific codecs after the base registry is built.
 var builtinWireNames = map[reflect.Type]string{
+	reflect.TypeFor[taskSource]():                 gentWirePrefix + "TaskSource",
+	reflect.TypeFor[summaryCoverage]():            gentWirePrefix + "SummaryCoverage",
 	reflect.TypeFor[bool]():                       "/bool",
 	reflect.TypeFor[float32]():                    "/float32",
 	reflect.TypeFor[float64]():                    "/float64",

@@ -577,7 +577,7 @@ func TestCustomCompactionSetupExamples(t *testing.T) {
 			strategy := config.CompactionStrategy.(*compaction.SummarizationStrategy)
 			strategy.WithKeepRecent(0)
 			// docs:start compaction-retention-use
-			strategy.WithUserMessageRetention(&gent.UserMessageRetentionConfig{
+			strategy.WithUserMessageRetention(&gent.RetentionPolicy{
 				MaxBytes: 32 * 1024,
 				Strategy: &NoUserRetention{},
 			})

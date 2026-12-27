@@ -90,7 +90,7 @@ func (w *JsToolChainWrapper) RegisterTool(tool any) gent.ToolChain {
 // executeCode runs one script. Tool responses are collected automatically; console output
 // contains only values the script explicitly computed or selected.
 func (w *JsToolChainWrapper) executeCode(execCtx *gent.ExecutionContext, code string,
-	textFormat gent.TextFormat,
+	textFormat gent.TextFormat, outer *parsedCall,
 ) (*gent.ToolExecutionResponse, error) {
 	if w.integerMode != gent.PTCIntegerNumber && w.integerMode != gent.PTCIntegerBigInt {
 		return nil, fmt.Errorf("invalid PTC integer mode %q", w.integerMode)
@@ -120,6 +120,7 @@ func (w *JsToolChainWrapper) executeCode(execCtx *gent.ExecutionContext, code st
 		if err != nil {
 			callErr = err
 		}
+		outer.programCalls = append(outer.programCalls, records...)
 		return records, err
 	}, w.integerMode)
 	bridge.ReadAttachment = func(ref *gent.AttachmentRef) ([]byte, error) {

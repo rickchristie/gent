@@ -29,7 +29,7 @@ func TestProgramDefinitionsAndDirectPolicy(t *testing.T) {
 			test.name,
 			func(t *testing.T) {
 				calls := 0
-				tool := gent.DefineTool("read", func(context.Context, struct{}) (
+				tool := gent.DefineTool("read", func(context.Context, gent.LoopData, struct{}) (
 					*gent.ToolExecutionResponse, error,
 				) {
 					calls++

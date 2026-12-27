@@ -41,6 +41,7 @@ func (t *mockIndexableTool) ParameterSchema() map[string]any {
 
 func (t *mockIndexableTool) Call(
 	_ context.Context,
+	_ gent.LoopData,
 	input map[string]any,
 ) (*gent.ToolExecutionResponse, error) {
 	return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,

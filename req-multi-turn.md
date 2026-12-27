@@ -10,7 +10,9 @@ Decisions through D145 cover multi-turn execution, recovery, and capture. D146â€
 [automatic output instructions](#task-and-effective-system-instructions). D156 defines
 [tool selection per run](#tool-selection-per-run). D157 defines
 [model roles and scripted execution](#model-roles-and-scripted-execution). D158 defines
-[ReAct checkpoint registration](#react-checkpoint-registration).
+[ReAct checkpoint registration](#react-checkpoint-registration). D160 and D161 set the next
+compaction refactor's [explicit instructions](#task-and-effective-system-instructions) and
+[whole-message retention](#compaction-and-retained-user-messages).
 
 The latest locked decision governs each topic. Superseded declarations and review questions have
 been removed. Decision IDs below identify approval sources; they do not define competing versions.
@@ -261,8 +263,11 @@ type Task struct {
 }
 ```
 
-Nil Instructions inherits the caller's accepted system messages. A non-nil slice replaces them.
-A non-nil empty slice clears them. Preserve this distinction through capture, codecs, and replay.
+**D160, 2026-12-27.** For the compaction refactor, remove implicit instruction inheritance.
+Use only the caller system messages explicitly supplied on each new Task. Nil and empty
+Instructions both supply none. Preserve the submitted Task as evidence. This replaces the
+inheritance rules of D85/D89/D119/D155. See [C18](req-compaction.md#locked-decisions).
+
 NewTask(parts...) creates one user message and leaves Instructions nil. Messages contains new
 ordered conversation input, with at least one user message. Validate Instructions as system prefix
 messages and reject system instructions in Messages. Caller-authored assistant/tool context is
@@ -274,10 +279,10 @@ NewTurn selects the caller's messages first and appends nonempty `Loop.Output().
 as one final system message. Save this effective prefix at admission. Preserve the submitted
 Task separately. Do not infer authorship from text equality or change caller-owned messages.
 
-On a later NewTurn, inherit only caller messages. Use the current output and configuration
-for the new turn. A checkpoint with no automatic guidance keeps all its messages as caller
-input. A restored or continued attempt uses the saved prefix without generating instructions
-again. ReAct and custom loops read the same prefix through `ExecutionContext.Instructions()`.
+On every NewTurn use the current task, output and configuration. Never copy a previous turn's
+generated guidance. Restore and Continue use the saved prefix without generating instructions
+again. This includes older v5 turns that accepted inherited instructions. The next NewTurn
+uses D160. ReAct and custom loops read the same prefix through `ExecutionContext.Instructions()`.
 Native output controls, local validation, Hooks and compaction retain their existing contracts.
 
 Accept instruction replacement and input in the same NewTurn save before dependent work. Continue
@@ -878,8 +883,9 @@ only. An exact retry with the same interval gives the same answer. The applicati
 to call the capture callback and must store each complete batch. The decision adds no stored fields.
 
 In Recorder.Save, CodecRegistry.PrepareSave encodes the fixed batch and returns its StoredBatch.
-When the checkpoint has a current Outcome, also return a StoredOutcome. Its Document is the
-standalone CodecRegistry.Marshal result for that SavedOutcome. Copy Status, TerminationReason
+When the checkpoint has a current Outcome, also return a StoredOutcome. Its Document contains
+that SavedOutcome with the complete root LoopData from the same checkpoint. Never capture
+the live state again for this document. Copy Status, TerminationReason
 and CompletedAt from the same outcome. CodecRegistry.OpenOutcome can read this document without
 earlier batches, a RunStateSnapshot or attachment reads. Otherwise return a nil Outcome. Never
 substitute LastOutcome. This rule is independent of the capture interval.
@@ -923,7 +929,8 @@ the limits of local capacity tests are recorded in
 Keep the public Marshal, Unmarshal, MarshalRunState, and UnmarshalRunState calls. In storage v5,
 full type names occur in local tables. Layouts retain declared fields and versions. Equal typed
 values can use local references. A RunStateSnapshot and a RunView each define all their own text.
-A batch can refer to text in its accepted prefix. Files use the attachment store under D146.
+A batch can refer to text and unchanged checkpoint components in its accepted prefix. Files use
+the attachment store under D146.
 Preserve recovery evidence, archived originals, full prompts, compaction behavior, exact native
 bytes, concrete types, nil/empty distinctions, and accepted identities.
 
@@ -994,8 +1001,8 @@ registration must be safe. Reject a conflicting binding without changing the exi
 `gent.ToolSpec[I]` with a `gent.ToolHandler[I, C]`. Only the model input `I` contributes to the
 tool schema. The application supplies a concrete `gent.ToolConfig` type `C` with `ToolId`,
 `IsDeprecated` and `Validate` methods. Use `gent.BasicToolConfig` for tools with no extra settings.
-Each call receives its context, validated input and the run's read-only settings. Calls can
-overlap. Keep configuration separate across workers.
+Each call receives its context, the execution's LoopData, validated input and the run's
+read-only settings. Calls can overlap. Keep configuration separate across workers.
 
 Register the catalog as a codec provider for all tools, including omitted tools. Keep the
 checked input schema on the specification. Share the read-only schema validator across
@@ -1007,6 +1014,13 @@ each worker and calls `Validate` on the full selection before binding any handle
 unknown tools, duplicates, incorrect types, unknown configuration fields and invalid settings.
 Require exact JSON field names. Reject a selection if saving it changes the caller's settings,
 including the difference between nil and empty lists. An empty selection gives no tool chain.
+
+Keep the tool array in registration order, or saved selection order for a catalog. Filtering
+deprecated entries must preserve relative order. A local search chain lists its search and
+execution tools before the active pins in registration order. The JavaScript wrapper appends
+its program tool when direct calls are enabled. Rebuilding unchanged definitions must preserve
+the order through restore and later turns. Changes to the effective definitions can still
+affect prompt caching.
 
 Workers can change the selection on recovery. A deprecated tool remains callable by name and
 available for recovery, but the model does not see it in the tool list. An omitted tool cannot
@@ -1135,6 +1149,15 @@ same text again, the admitting batch supplies the definition again. RunView can 
 identical body while keeping both message occurrences. Apply this rule even when the worker
 still has access to the full archive. A worker starting from a RunStateSnapshot must be able to
 apply the same tail without reading old batches or retaining every prior prompt.
+
+For checkpoint components, the prefix is the last accepted checkpoint in the same context.
+Compare each named state value and bound extension separately. Keep the two namespaces distinct.
+Capture every component at every approved savepoint. Reuse only an identical saved contract and
+payload at the same name. A removed value cannot supply a later reference. A failed save must
+never supply any reference. Keep the Recorder input complete and the application API unchanged.
+Check the batch receipt without the prefix. For a new successor, verify each referenced value
+before changing RunState or RunView. Neither a RunStateSnapshot nor a saved RunView can depend
+on earlier batches to supply custom data. Preserve the original receipts of inline v5 batches.
 
 #### D148. The explorer fetches a file on demand â€” locked
 
@@ -1669,6 +1692,24 @@ never do. Reset only author-declared turn fields and preserve run fields. Accept
 reset data together. Failed admission must not overwrite accepted saved values; restore unusable
 provisional state before retry. ResetTurn has no error return and adds no general panic policy.
 (D43/D48/D84/D120/D133)
+
+**D159, 2026-12-26.** A caller can freeze private initial data with Task.SetInitialLoopData.
+PrepareTask and the v5 queue document preserve the component separately from messages. A
+LoopDataCodec factory must create independent data of the registered type and version. Reject
+an unknown or incompatible initial component before acceptance. On the first turn, reset the
+fresh instance before loading the supplied fields. Save that state at PhaseInitial. Preserve
+the submitted messages and instructions without keeping the queue component in the saved Task.
+Reject initial data on later turns. Restore and Continue use only accepted checkpoint data.
+
+Pass the same instance as ExecutionContext.Data() immediately after the per-call context to
+Tool.Call, direct handlers, bound specifications and catalog handlers. Keep Recover unchanged.
+Accept a successful managed tool's updates and plan progress in the same checkpoint. Use
+sequential calls for tools that change shared state. Support concurrent independent runs.
+
+The standalone outcome from PrepareSave must restore the root data accepted with that pause
+or completion without replay. Outcome.RestoreLoopData checks the destination type and version.
+Give each restore an independent input buffer. Old outcomes without data keep their answer
+and report missing data on request. The answer codec and component contract are independent.
 
 Keep ResetTurn limited to local assignments to those fields. It must not call models or tools, do
 external I/O, or perform other external work. Task validation and managed external preparation
@@ -2490,67 +2531,59 @@ presentation is application work. (D98/D104)
 
 ## Compaction and retained user messages
 
+**D161, 2026-12-27.** For the compaction refactor, remove boundary truncation. Keep whole
+messages by default. A retained message includes every part in order. Keep required groups
+intact. This replaces the clipping rules in D22/D93/D102/D107/D109/D120. Preserve accepted
+v5 projections and original receipts without inventing omitted content. See
+[C19 and the approved session operations](req-compaction.md#retention-on-any-selection).
+
 Use a generic LLM summary with bounded retained user messages beside compacted loop context. Retain
 originals in the archive. Provider-native compaction endpoints and opaque provider compaction output
 are outside this feature; neither is a Gent RunStateSnapshot. (D13/D22-D24)
 
-The standard compactor owns UserMessageRetentionConfig and the replaceable retention strategy.
+The standard compactor owns the user allowance and the replaceable retention strategy.
 Bind the summary model in Runtime. Supply compaction.NewSummarization("summary", textFormat) in
 Config.CompactionStrategy with a CompactionTrigger. Do not add a second retention configuration or
 mandatory retention pass on Runner/Loop. A custom compactor may use its own policy while preserving
 required instruction, history, output-correction, and native-continuation groups. (D94-D96)
 
+The
+[approved interface](req-compaction.md#write-a-complete-compaction-strategy) reuses one set
+of session operations. C22 through C24 require independent selections and rejection of duplicate
+sources or conflicting versions. [C25 and C26](req-compaction.md#tool-calls-and-policy-evidence)
+define tool inspection for accepted archives and selected messages. Applications select tools
+by name and decide which results to retain. A historical Truncated flag describes an earlier
+projection only.
+
 ```go
 type CompactionStrategy interface {
-    Compact(execCtx *ExecutionContext, input *CompactionInput) (*HistoryUpdate, error)
+    Compact(ctx context.Context, session *CompactionSession) (*CompactionPlan, error)
 }
 
-type UserMessageRetentionStrategy interface {
-    Retain(input *UserMessageRetentionInput) (*UserMessageRetentionResult, error)
+type RetentionStrategy interface {
+    Retain(input *RetentionInput) (Messages, error)
 }
 
-type UserMessageRetentionEntry struct {
-    EntryId      EntryId
-    MessageIndex int
-    Message      *ModelMessage
-    Truncated    bool
-}
-
-type UserMessageRetentionInput struct {
-    Messages              []*UserMessageRetentionEntry
+type RetentionInput struct {
+    Messages              Messages
     MaxBytes              int
     Marker                string
     EarlierContentOmitted bool
 }
 
-type UserMessageRetentionResult struct {
-    Messages              []*UserMessageRetentionEntry
-    RetainedBytes         int
-    EarlierContentOmitted bool
-}
-
-type UserMessageRetentionConfig struct {
-    MaxBytes         int
-    TruncationMarker string
-    Strategy         UserMessageRetentionStrategy
+type RetentionPolicy struct {
+    MaxBytes int
+    Marker   string
+    Strategy RetentionStrategy
 }
 ```
 
-The standard implementation has this fluent option; it returns the configured strategy, not error:
+Use `WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 32 * 1024})` on the standard
+strategy or `session.Retain(selection, policy)` in a custom strategy.
 
-```go
-// compaction package.
-func (s *SummarizationStrategy) WithUserMessageRetention(
-    config *gent.UserMessageRetentionConfig,
-) *SummarizationStrategy
-```
-
-These declarations combine D25/D96/D106/D109/D110/D120. Input is borrowed read-only. EntryId and
-MessageIndex identify the immutable source. Message is the current retained projection, not a
-request to reload the original archive. Preserve chronological order and previous Truncated state.
-EarlierContentOmitted carries prior omission across repeated compaction. Reuse unchanged values;
-create a new projection for shortened content without changing originals. RetainedBytes includes the
-notice. Marker is the effective setting, not another configuration owner.
+Input is borrowed read-only. Preserve immutable source identity, chronological order and previous
+omissions. Never reload missing text from the original archive. Reuse unchanged values. Count
+the complete omission notice in the retained byte allowance.
 
 Build retention input from saved user-authored origin, not message role alone. A human-role message
 can hold an output correction, tool-error guidance, injected framework instructions, or a summary.
@@ -2573,12 +2606,12 @@ a custom retention policy from changing execution before the combined change is 
 | No option or MaxBytes == 0 | Combined 32 KiB allowance |
 | MaxBytes > 0 | Explicit allowance |
 | MaxBytes < 0 | Invalid configuration |
-| Empty TruncationMarker | Default notice |
-| Non-empty TruncationMarker | Complete replacement notice |
-| Nil Strategy | Default boundary-truncation strategy |
+| No custom notice | Default notice |
+| Custom notice | Complete replacement notice |
+| No custom strategy | Whole messages, newest first for selection |
 
 Count retained user content across all eligible messages. Measure text bytes, not JSON escapes or
-message-envelope size; valid UTF-8 cuts can leave unused allowance. Do not add a disable flag,
+message-envelope size. A whole message can leave unused allowance. Do not add a disable flag,
 negative unlimited allowance, or provider tokenizer/counting request. A byte allowance is not a
 model-token window, billing cap, decoded-media bound, or total process-memory bound. (D90/D92/D109)
 
@@ -2586,22 +2619,16 @@ model-token window, billing cap, decoded-media bound, or total process-memory bo
 | --- | --- |
 | Text | UTF-8 content bytes |
 | Embedded binary | Raw payload length |
-| URL or file reference | UTF-8 bytes of the retained reference |
+| URL | UTF-8 bytes of the retained URL |
+| AttachmentRef | `SizeBytes` without opening the file |
 | Structured DataContent | Gent's stable compact JSON bytes |
 | Cache-control wrapper | Underlying content once |
 
-Do not fetch remote content for accounting. Omit older eligible messages before newer ones. In the
-boundary message, remove older parts first; shorten text by dropping its beginning and retaining its
-newest suffix. Cut only at a complete UTF-8 code point. Keep non-text parts whole or omit them:
-never slice binary, structured data, or a reference. Returned messages and surviving parts retain
-original chronological order. Custom retention remains replaceable through the same interface.
-(D22/D93/D102/D107)
-
-Boundary truncation uses more of the allowance by keeping part of a message that would otherwise be
-omitted. Whole-message retention avoids clipped instruction fragments but can leave much of the
-allowance unused. The default accepts that quality tradeoff; a custom strategy can choose complete
-messages. Neither choice guarantees that the remaining text keeps every instruction or has equal
-recall quality across models. (D22/D102)
+Do not fetch remote content for accounting. Keep all messages if they fit and there was no
+prior omission. Otherwise reserve the whole notice, then select complete messages from newest
+to oldest. Stop at the first message that cannot fit. Keep the selected suffix in chronological
+order. A message and all its parts form one unit. A model request and its required replies form
+one unit. Never leave a fragment that can reverse the meaning of an instruction. (D161)
 
 Use this default notice:
 
@@ -2610,9 +2637,9 @@ Use this default notice:
 ```
 
 Provide one notice when any earlier content was omitted, including earlier compactions. Count its
-UTF-8 bytes within MaxBytes. Prefix the first retained user projection; if none remains, use one
-generated context note. Preserve framework origin and exclude the notice from future user-message
-selection so repeated compaction does not accumulate copies. It is not a new user task. Do not
+UTF-8 bytes within MaxBytes. Keep the notice distinct from user text even if no message fits.
+Preserve framework origin and exclude the notice from future user-message selection so repeated
+compaction does not accumulate copies. It is not a new user task. Do not
 shorten the notice itself; an allowance smaller than the configured notice is invalid configuration
 before the summary call. (D108/D109)
 
@@ -2620,7 +2647,7 @@ before the summary call. (D108/D109)
 
 Retention runs only when the existing compaction trigger fires at the normal before-iteration point,
 including the first iteration of a turn. NewTurn does not trim unconditionally. A user message may
-be shortened or omitted before the first model response or before the task completes. No user
+be omitted before the first model response or before the task completes. No user
 prompt, including the newest task or P1, is protected from the configured policy. Do not add
 Required, consumption tracking, permanent-P1 preservation, or a protected-input overflow state.
 Fewer retained messages or an empty user selection are valid. (D24/D110/D120)
@@ -2631,14 +2658,14 @@ messages. Compaction does not necessarily invalidate the whole cache: an unchang
 can remain reusable under the provider's rules. This is a design reason for the schedule, not a
 guarantee of cache reuse or lossless recall. (D24/D120)
 
-The summarizer sees attributed covered active input before this retention pass shortens the user
-copies. Preserve roles, covered user text, the effective system prefix as read-only context, and
+The summarizer sees attributed covered active input before this pass omits any user messages.
+Preserve roles, covered user text, the effective system prefix as read-only context, and
 required tool/output-correction groups. It need not read the whole archive. Keep the current summary
 prompt initially; the broader prompt/budget redesign in [req-compaction.md](req-compaction.md)
 remains separate. Accept the summary, retained projections/notice, trigger state, and selection
 together at the compaction savepoint. (D120)
 
-Removing user protection does not remove CompactionInput.Required, native protocol constraints,
+Removing user protection does not remove CompactionSession.Protected, native protocol constraints,
 managed recovery safeguards, or required output-correction context. Preserve system instructions
 outside the compacted selection. Invalid configuration, strategy failures, invalid updates, and
 unusable requests follow D103. Do not add CompactionResult, UserMessageRetentionStatus, CannotFit,
@@ -2648,7 +2675,7 @@ Exceeding the configured allowance is a defect, not a normal success or expected
 
 Save enough accepted evidence for RunView to show the original messages/identities, actual summary
 request and covered context, response/summary, effective retention settings, retained/omitted
-sources, shortened projections/notices, selection changes, and the next main request. Claim that
+sources, omission notices, selection changes, and the next main request. Claim that
 content was summarized only when actual input supports it. A summary is not a guarantee that every
 instruction is preserved or that the model remembers it. Failed or unsaved attempts retain D103's
 private diagnostic path and do not add savepoints. (D98/D110/D120)

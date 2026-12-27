@@ -8,7 +8,8 @@ import (
 )
 
 // StoredOutcome pairs a standalone SavedOutcome document with its index fields.
-// Open Document with [CodecRegistry.OpenOutcome] to read the result and any typed answer.
+// Open Document with [CodecRegistry.OpenOutcome] to read the result, any typed answer
+// and the private root LoopData accepted at that same checkpoint.
 type StoredOutcome struct {
 	Document          json.RawMessage
 	Status            ExecutionStatus
@@ -52,7 +53,11 @@ func (codecs *CodecRegistry) PrepareSave(
 	}
 	save := &PreparedSave{Batch: StoredBatch{Document: data, Receipt: batch.Receipt()}}
 	if checkpoint := batch.Checkpoint; checkpoint != nil && checkpoint.Outcome != nil {
-		save.Outcome, err = PrepareOutcome(codecs, checkpoint.Outcome)
+		saved, err := standaloneOutcome(checkpoint)
+		if err != nil {
+			return nil, fmt.Errorf("gent: prepare outcome for batch %q: %w", batch.BatchId, err)
+		}
+		save.Outcome, err = PrepareOutcome(codecs, saved)
 		if err != nil {
 			return nil, fmt.Errorf("gent: prepare outcome for batch %q: %w", batch.BatchId, err)
 		}
@@ -65,6 +70,29 @@ func (codecs *CodecRegistry) PrepareSave(
 		return nil, fmt.Errorf("gent: prepare RunStateSnapshot for batch %q: %w", batch.BatchId, err)
 	}
 	return save, nil
+}
+
+// A standalone reader has no accepted prefix. Use the frozen component from this save,
+// never another capture of mutable data. Leave the checkpoint and receipt untouched.
+func standaloneOutcome(point *Checkpoint) (*SavedOutcome, error) {
+	if len(point.Contexts) != 1 {
+		return nil, errors.New("gent: standalone outcome requires one root checkpoint")
+	}
+	data := point.Contexts[0].Extensions["data"]
+	if !validLoopData(&data) {
+		return nil, errors.New("gent: standalone outcome requires complete root LoopData")
+	}
+	saved := *point.Outcome
+	saved.LoopData = &data
+	return &saved, nil
+}
+
+// CurrentStandaloneOutcome gives genttest the same component after resolving batch references.
+func CurrentStandaloneOutcome(state *RunState) (*SavedOutcome, error) {
+	if state.CurrentTurnOutcome() == nil {
+		return nil, nil
+	}
+	return standaloneOutcome(state.data.Checkpoint)
 }
 
 // PrepareOutcome keeps the document and index fields identical for Recorder.Save and genttest.

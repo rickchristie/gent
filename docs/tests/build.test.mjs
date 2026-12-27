@@ -93,9 +93,10 @@ test('navigation, public declarations, and search use the same source', () => {
   const content = filesUnder(path.join(docs, 'content')).map((name) =>
     path.relative(path.join(docs, 'content'), name).split(path.sep).join('/').replace(/\.md$/, ''));
   assert.deepEqual(teaching.toSorted(), content.toSorted());
-  assert.equal(teaching.length, 41);
+  assert.equal(teaching.length, 42);
   const start = navigation.groups.find(group => group.title === 'Start').pages;
-  for (const route of ['start/attachment-store', 'start/inspect-run', 'start/testing']) {
+  for (const route of ['start/attachment-store', 'start/inspect-run',
+    'start/compaction', 'start/testing']) {
     assert.ok(start.some(page => page.path === route), route);
   }
   assert.equal(teaching.every((route) => manifest.pages.some((item) => item.path === route)), true);
@@ -114,11 +115,17 @@ test('navigation, public declarations, and search use the same source', () => {
     'Subscriber', 'Output', 'ModelUsage', 'ModelUsages', 'TurnModelUsages', 'UsageFor',
     'TokenUsage', 'ModelUsagesByProvider', 'UsageByProvider', 'TurnUsageByProvider',
     'CodecProvider', 'NewConfiguredCodecRegistry',
+    'ModelMessage.WithContextKey', 'ContextRefresh', 'CompactionSession', 'CompactionPlan',
+    'CompactionSession.Replace', 'CompactionSession.Summarize', 'CompactionSession.Compose',
+    'CompactionSession.ToolCalls', 'CompactionSession.Exchange', 'RunView.ToolCalls',
+    'ToolCalls.Named', 'ToolCalls.LastExecuted', 'ToolInputValue', 'RetentionPolicy',
     'DefineToolSpec', 'ToolSpec.Bind', 'ToolSpec.RegisterCodecs',
     'ToolConfig', 'BasicToolConfig', 'ToolHandler']) {
     assert.equal(keys.includes(`gent/${name}`), true, name);
   }
   assert.equal(keys.includes('executor/Runner.NewTurn'), true);
+  assert.equal(keys.includes('compaction/SummarizationStrategy.WithContextRefresh'), true);
+  assert.equal(keys.includes('gent/CompactionInput'), false);
   assert.equal(keys.includes('toolchain/ToolConfig'), false);
   for (const key of ['agents/react/NewLoop', 'agents/react/Codecs',
     'agents/react/Agent.RegisterCodecs', 'executor/RecordedRunner', 'executor/Runner.Recorded',

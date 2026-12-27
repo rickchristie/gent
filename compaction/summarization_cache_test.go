@@ -63,8 +63,8 @@ After
 			summary := tt.NewMockModel().AddResponse("Keep ABCDEFG.", 0, 0)
 			model := tt.NewMockModel().AddResponse("Done", 0, 0)
 			strategy := compaction.NewSummarization("summary", format.NewXML()).
-				WithUserMessageRetention(&gent.UserMessageRetentionConfig{
-					MaxBytes: 1, TruncationMarker: "!"})
+				WithUserMessageRetention(&gent.RetentionPolicy{
+					MaxBytes: 1, Marker: "!"})
 			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
 				&gent.Config{
 					Runtime: gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model, "summary": summary}),

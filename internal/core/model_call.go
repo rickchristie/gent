@@ -25,6 +25,15 @@ func GenerateConfiguredStream(
 	execCtx *ExecutionContext, modelId string, call ModelCall, request *ModelCallRequest,
 	configure func(SamplingParams) error, chains ...ToolChain,
 ) (Stream, error) {
+	return generateConfiguredStream(execCtx, modelId, call, request, configure, nil, chains...)
+}
+
+// observe receives the effective request after preparation and Hooks. Compaction uses it
+// to grant coverage only when the intended history actually reached the model boundary.
+func generateConfiguredStream(
+	execCtx *ExecutionContext, modelId string, call ModelCall, request *ModelCallRequest,
+	configure func(SamplingParams) error, observe func(*ModelCallRequest), chains ...ToolChain,
+) (Stream, error) {
 	if err := execCtx.RecordingError(); err != nil {
 		return nil, err
 	}
@@ -107,6 +116,9 @@ func GenerateConfiguredStream(
 	// The hook transfers its request on return. Recorded evidence is already encoded; a second
 	// deep copy would only protect against a prohibited later edit by the hook.
 	request = before.Request
+	if observe != nil {
+		observe(request)
+	}
 	if err := checkOutputControls(expectedOutput, request.Options); err != nil {
 		return nil, err
 	}

@@ -116,7 +116,7 @@ func TestProvidersIncompleteRetriesWithoutValidationOrTools(t *testing.T) {
 				})
 				agent := react.NewLoop(gent.DefaultModelId, out)
 				chain := toolchain.New().RegisterTool(
-					gent.DefineTool("lookup", func(context.Context, providerLookupInput) (
+					gent.DefineTool("lookup", func(context.Context, gent.LoopData, providerLookupInput) (
 						*gent.ToolExecutionResponse, error,
 					) {
 						calls++

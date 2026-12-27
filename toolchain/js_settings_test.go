@@ -28,7 +28,9 @@ func TestProgramExecutionSettingsAndTypedNumbers(t *testing.T) {
 		input    input
 		expected expected
 	}
-	chain := New().RegisterTool(gent.DefineTool("fetch", func(context.Context, struct{}) (
+	chain := New().RegisterTool(gent.DefineTool("fetch", func(
+		context.Context, gent.LoopData, struct{},
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		parts, err := gent.NewParts().Data(integerToolInput{9007199254740993}).
@@ -36,7 +38,9 @@ func TestProgramExecutionSettingsAndTypedNumbers(t *testing.T) {
 		return &gent.ToolExecutionResponse{Status: gent.ToolExecuted, Parts: parts,
 			Instructions: "Required guidance."}, err
 	}).MustBuild())
-	chain.RegisterTool(gent.DefineTool("consume", func(_ context.Context, value integerToolInput) (
+	chain.RegisterTool(gent.DefineTool("consume", func(
+		_ context.Context, _ gent.LoopData, value integerToolInput,
+	) (
 		*gent.ToolExecutionResponse, error,
 	) {
 		return capturedToolResponse(value, nil)

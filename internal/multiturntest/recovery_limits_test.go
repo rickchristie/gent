@@ -40,7 +40,7 @@ func TestSavedLimitsBlockRecoveryBeforeTaskReplacement(t *testing.T) {
 			defer cancel()
 			calls, checks := 0, 0
 			chain := toolchain.New().RegisterTool(gent.DefineTool("write",
-				func(ctx context.Context, _ struct{}) (*gent.ToolExecutionResponse, error) {
+				func(ctx context.Context, _ gent.LoopData, _ struct{}) (*gent.ToolExecutionResponse, error) {
 					calls++
 					cancel()
 					return nil, ctx.Err()

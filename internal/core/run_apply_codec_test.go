@@ -52,7 +52,7 @@ func TestReplaySeparatesMissingEncoderAndOperationFailure(t *testing.T) {
 		for _, event := range batch.Events {
 			if change := recordedHistoryChange(event); change != nil {
 				for _, entry := range change.AppendedEntries {
-					if len(entry.Metadata) > 0 {
+					if _, ok := entry.GetMetadata("test:state"); ok {
 						index = i
 					}
 				}
