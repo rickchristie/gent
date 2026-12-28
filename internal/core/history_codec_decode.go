@@ -110,10 +110,7 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 	wantVersion := 1
 	if registered {
 		wantVersion = registration.version
-		if registration.shape != nil && registration.shape.extension != "" &&
-			value.Version == extendedValueVersion {
-			wantVersion = extendedValueVersion
-		}
+
 	}
 	if value.Version != wantVersion {
 		r.status = valueDecodeIncompatible
@@ -126,7 +123,7 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 	switch value.Type {
 	case textValueTag, textPointerTag:
 		if r.texts == nil && !r.cloning {
-			return reflect.Value{}, errors.New("gent: run text reference outside a v5 document")
+			return reflect.Value{}, errors.New("gent: run text reference outside a v6 document")
 		}
 		var id string
 		if err := tableString(value.Data, &id); err != nil {
@@ -269,14 +266,6 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 	}
 	if err := registration.shape.checkPositions(result); err != nil {
 		return reflect.Value{}, err
-	}
-	if name := registration.shape.extension; name != "" {
-		_, present := fields[name]
-		if present != (value.Version == extendedValueVersion) ||
-			present && result.FieldByName(name).IsZero() {
-			return reflect.Value{}, fmt.Errorf("gent: invalid %s for %s version %d",
-				name, value.Type, value.Version)
-		}
 	}
 	return result, nil
 }

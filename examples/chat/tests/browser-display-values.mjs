@@ -46,9 +46,9 @@ export async function checkDisplayValues(page, load, expect, openSource) {
     assert.deepEqual(call.source.payload.Error, expectedError);
     assert.deepEqual(data.messages.map(row => [row.source.Role, row.source.Parts,
       row.source.Continuation]), [
+      ['human', [{Text: 'Review this order.'}], null],
       ['ai', null, {Provider: 'fixture', Items: [{id: 'native-1'}]}],
       ['ai', [], {Provider: 'fixture', Items: [{id: 'native-2'}]}],
-      ['human', [{Text: 'Review this order.'}], null],
     ]);
 
     await page.evaluate(async json => {
@@ -61,7 +61,12 @@ export async function checkDisplayValues(page, load, expect, openSource) {
     }, json);
     const region = page.locator('#values-test');
     await region.locator('[data-kind="task-step"]').click();
-    const messages = region.locator('.ge-detail .ge-model-message');
+    await expect(region.locator('.ge-detail .ge-model-message .ge-content'))
+      .toHaveText('Review this order.');
+    const model = region.locator('[data-kind="model-step"]');
+    await expect(model.locator('.ge-badge')).toHaveText(expectedError ? 'Error' : 'Complete');
+    await model.click();
+    const messages = region.locator('.ge-request-content .ge-model-message');
     await expect(messages.locator('.ge-role')).toHaveText(['1 · Ai', '2 · Ai', '3 · Human']);
     await expect(messages.nth(2).locator('.ge-content')).toHaveText('Review this order.');
     for (const [index, id] of ['native-1', 'native-2'].entries()) {
@@ -71,9 +76,6 @@ export async function checkDisplayValues(page, load, expect, openSource) {
       await expect(native.locator(':scope > .ge-disclosure-body > .json-leaf'))
         .toHaveText(`id: "${id}"`);
     }
-    const model = region.locator('[data-kind="model-step"]');
-    await expect(model.locator('.ge-badge')).toHaveText(expectedError ? 'Error' : 'Complete');
-    await model.click();
     const error = region.locator('.ge-detail .ge-error .ge-content');
     if (expectedError) {
       const message = expectedError.message;

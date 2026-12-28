@@ -78,7 +78,7 @@ type SavedOutcome struct {
 	CompletedAt time.Time        `json:"completedAt"`
 	// LoopData is present only in standalone outcomes from PrepareSave. The checkpoint
 	// already owns this state. Keeping it here in a batch would defeat component reuse.
-	LoopData *SavedCheckpointState `json:"-" gent:"loopData"`
+	LoopData *SavedCheckpointState `json:"-"`
 }
 
 // CheckpointState supplies complete local state at each approved savepoint. Gent still calls

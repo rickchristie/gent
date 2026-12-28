@@ -92,7 +92,8 @@ type Event = core.Event
 //   - ContextId: Opaque identity for the publishing context
 type BaseEvent = core.BaseEvent
 
-// BeforeExecutionEvent is published once before the first iteration starts.
+// BeforeExecutionEvent records the admitted Task before the first iteration. This includes
+// resubmitted application context even when the model reuses an earlier history entry.
 // Subscribers can use this for initialization tasks.
 type BeforeExecutionEvent = core.BeforeExecutionEvent
 

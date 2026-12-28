@@ -82,7 +82,7 @@ After
 				TurnId: execCtx.TurnId(), TerminationReason: gent.TerminationSuccess,
 				Output: []gent.ContentPart{gent.TextPart("Done")}}, result)
 			assert.Equal(t, [][]*gent.ModelMessage{{
-				gent.TextParts(gent.ChatMessageTypeHuman, "!"),
+				{Role: gent.ChatMessageTypeHuman, Parts: parts},
 				gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
 Keep ABCDEFG.
 </prior_work_summary>`),

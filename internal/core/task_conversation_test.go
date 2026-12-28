@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestNewTurnAcceptsCompleteConversationContext(t *testing.T) {
+func TestNewTurnAdmitsOnlyConversation(t *testing.T) {
 	type input struct{ messages []*ModelMessage }
 	type expected struct {
 		err         string
@@ -36,49 +36,32 @@ func TestNewTurnAcceptsCompleteConversationContext(t *testing.T) {
 		return
 	}
 	reply := &ModelMessage{Role: ChatMessageTypeTool, Parts: []ContentPart{record.Response()}}
-	request := &ModelMessage{Role: ChatMessageTypeAI, Parts: []ContentPart{item, &call}}
+	request := &ModelMessage{Role: ChatMessageTypeAI, Parts: []ContentPart{&call}}
 	cases := []testCase{
 		{"plain assistant", input{[]*ModelMessage{user,
 			TextParts(ChatMessageTypeAI, "Earlier answer")}}, expected{recordSizes: []int{1, 1}}},
-		{"assistant group and native context", input{[]*ModelMessage{assistant, user}},
-			expected{recordSizes: []int{1, 1}}},
-		{"pointer tool request", input{[]*ModelMessage{user, request, reply}},
-			expected{recordSizes: []int{1, 2}}},
-		{"value tool request", input{[]*ModelMessage{user,
-			{Role: ChatMessageTypeAI, Parts: []ContentPart{call}}, reply}},
-			expected{recordSizes: []int{1, 2}}},
-		{"assistant group in user message", input{[]*ModelMessage{
-			{Role: ChatMessageTypeHuman, Parts: []ContentPart{item}}}},
-			expected{err: "Messages[0]: assistant content requires an assistant message"}},
-		{"request in user message", input{[]*ModelMessage{
-			{Role: ChatMessageTypeHuman, Parts: []ContentPart{&call}}}},
-			expected{err: "Messages[0]: tool request requires an assistant message"}},
-		{"unanswered request", input{[]*ModelMessage{user, request}},
-			expected{err: "Task.Messages has unanswered tool calls: call-1"}},
+		{"native context", input{[]*ModelMessage{assistant, user}},
+			expected{err: "Messages[0]: gent: a task cannot supply provider continuation"}},
+		{"complete exchange", input{[]*ModelMessage{user, request, reply}},
+			expected{err: "Messages[1]: gent: part 0 is not task content (*gent.ModelToolCallRequest)"}},
+		{"cached request", input{[]*ModelMessage{user,
+			{Role: ChatMessageTypeAI, Parts: []ContentPart{CachedContent{ContentPart: &CachedContent{
+				ContentPart: call}}}}}},
+			expected{err: "Messages[1]: gent: part 0 is not task content (gent.ModelToolCallRequest)"}},
+		{"cached reply", input{[]*ModelMessage{user,
+			{Role: ChatMessageTypeHuman, Parts: []ContentPart{&CachedContent{
+				ContentPart: record.Response()}}}}},
+			expected{err: "Messages[1]: gent: part 0 is not task content (*gent.ModelToolCallResponse)"}},
+		{"assistant group", input{[]*ModelMessage{user,
+			{Role: ChatMessageTypeAI, Parts: []ContentPart{item}}}},
+			expected{err: "Messages[1]: gent: part 0 is not task content (*gent.AssistantContent)"}},
+		{"cached assistant in user input", input{[]*ModelMessage{
+			{Role: ChatMessageTypeHuman, Parts: []ContentPart{CachedContent{ContentPart: item}}}}},
+			expected{err: "Messages[0]: gent: part 0 is not task content (*gent.AssistantContent)"}},
 		{"orphan response", input{[]*ModelMessage{user, reply}},
-			expected{err: `Messages[1]: tool response "call-1" has no preceding request`}},
-		{"plain tool text", input{[]*ModelMessage{user,
-			TextParts(ChatMessageTypeTool, "Earlier result")}},
-			expected{err: "Messages[1]: tool message requires a correlated tool response"}},
-		{"empty tool message", input{[]*ModelMessage{user, {Role: ChatMessageTypeTool}}},
-			expected{err: "Messages[1]: tool message requires a correlated tool response"}},
-		{"text before a correlated reply", input{[]*ModelMessage{user, request,
-			{Role: ChatMessageTypeTool, Parts: []ContentPart{TextPart("Earlier result"),
-				record.Response()}}}},
-			expected{err: "Messages[2]: tool message requires a correlated tool response"}},
-		{"duplicate response", input{[]*ModelMessage{user, request, reply, reply}},
-			expected{err: `Messages[3]: tool response "call-1" has no preceding request`}},
-		{"response in assistant message", input{[]*ModelMessage{user, request,
-			{Role: ChatMessageTypeAI, Parts: reply.Parts}}},
-			expected{err: "Messages[2]: tool response requires a tool message"}},
-		{"missing assistant identity", input{[]*ModelMessage{user,
-			{Role: ChatMessageTypeAI, Parts: []ContentPart{&AssistantContent{}}}}},
-			expected{err: "Messages[1]: gent: assistant item has no MessageId"}},
-		{"nested assistant content", input{[]*ModelMessage{user,
-			{Role: ChatMessageTypeAI, Parts: []ContentPart{&AssistantContent{
-				MessageId: "outer", Content: []ContentPart{item}}}}}},
-			expected{err: `Messages[1]: gent: assistant item "outer": ` +
-				"nested assistant content or embedded tool part *gent.AssistantContent is not allowed"}},
+			expected{err: `Messages[1] has invalid conversation role "tool"`}},
+		{"plain tool text", input{[]*ModelMessage{user, TextParts(ChatMessageTypeTool, "Earlier")}},
+			expected{err: `Messages[1] has invalid conversation role "tool"`}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

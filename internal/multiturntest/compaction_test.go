@@ -138,7 +138,7 @@ func TestRetainedUsersSurviveCompactionAndRestoration(t *testing.T) {
 		return
 	}
 	assert.Equal(t, [][]*gent.ModelMessage{
-		{prefix, gent.TextParts(gent.ChatMessageTypeHuman, "!"),
+		{prefix, gent.TextParts(gent.ChatMessageTypeHuman, "ABCDEFGHIJ"),
 			gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
 Summary one
 </prior_work_summary>`)},

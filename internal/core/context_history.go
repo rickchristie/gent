@@ -215,6 +215,10 @@ func (execCtx *ExecutionContext) UpdateHistory(update HistoryUpdate) error {
 		return err
 	}
 	update.AppendedEntries = entries
+	revisions, err := execCtx.numberContexts(entries)
+	if err != nil {
+		return err
+	}
 	for _, state := range update.CustomState {
 		if state.ContextId != execCtx.ContextId() || state.Name == "" {
 			return errors.New("gent: invalid custom state identity")
@@ -272,6 +276,9 @@ func (execCtx *ExecutionContext) UpdateHistory(update HistoryUpdate) error {
 		execCtx.run.view.replay.data.HistorySources); err != nil {
 		execCtx.run.mu.Unlock()
 		return err
+	}
+	if revisions != nil {
+		execCtx.state[revisionState] = *revisions
 	}
 	execCtx.run.historyOrder += len(change.AppendedEntries)
 	execCtx.active = append([]EntryId(nil), update.Active...)

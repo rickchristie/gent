@@ -137,6 +137,10 @@ func nilContentPart(part ContentPart) bool {
 // ValidateContentParts rejects native call traffic inside tool content. Cached content retains
 // the same restriction. This checks the framework contract, not the author's output schema.
 func ValidateContentParts(parts []ContentPart) error {
+	return validateParts(parts, "tool")
+}
+
+func validateParts(parts []ContentPart, owner string) error {
 	for i, part := range parts {
 		if nilContentPart(part) {
 			return fmt.Errorf("gent: part %d is nil", i)
@@ -145,15 +149,15 @@ func ValidateContentParts(parts []ContentPart) error {
 		case TextContent, *TextContent, ImageURLContent, *ImageURLContent,
 			BinaryContent, *BinaryContent, *AttachmentRef, *runTextRef, DataContent, *DataContent:
 		case CachedContent:
-			if err := ValidateContentParts([]ContentPart{p.ContentPart}); err != nil {
+			if err := validateParts([]ContentPart{p.ContentPart}, owner); err != nil {
 				return err
 			}
 		case *CachedContent:
-			if err := ValidateContentParts([]ContentPart{p.ContentPart}); err != nil {
+			if err := validateParts([]ContentPart{p.ContentPart}, owner); err != nil {
 				return err
 			}
 		default:
-			return fmt.Errorf("gent: part %d is not tool content (%T)", i, part)
+			return fmt.Errorf("gent: part %d is not %s content (%T)", i, owner, part)
 		}
 	}
 	return nil

@@ -654,8 +654,13 @@ func (execCtx *ExecutionContext) allocateCallId(kind string, sequence *int) (str
 
 // PublishBeforeExecution publishes a BeforeExecutionEvent.
 func (execCtx *ExecutionContext) PublishBeforeExecution() *BeforeExecutionEvent {
+	return execCtx.publishBeforeExecution(nil)
+}
+
+func (execCtx *ExecutionContext) publishBeforeExecution(task *Task) *BeforeExecutionEvent {
 	event := &BeforeExecutionEvent{
 		BaseEvent: BaseEvent{EventName: EventNameExecutionBefore},
+		Task:      task,
 		Name:      execCtx.Name(),
 	}
 	execCtx.publish(event)

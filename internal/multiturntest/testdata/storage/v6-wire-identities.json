@@ -1,5 +1,5 @@
 {
-  "bindings": [
+  "Bindings": [
     "/bool",
     "/float32",
     "/float64",
@@ -98,7 +98,9 @@
     "@/StateValue",
     "@/SteeringMessages",
     "@/StreamChunk",
+    "@/SummaryCoverage",
     "@/Task",
+    "@/TaskSource",
     "@/TerminationReason",
     "@/TextContent",
     "@/ThinkingConfig",
@@ -113,9 +115,6 @@
     "@/ToolResponseKind",
     "@/ToolSearchTrace",
     "@/ToolStatus",
-    "@/UserMessageRetentionEntry",
-    "@/UserMessageRetentionInput",
-    "@/UserMessageRetentionResult",
     "@/attachmentOutput",
     "@/historySource",
     "@/modelToolResponseData",
@@ -127,7 +126,7 @@
     "time/Duration",
     "time/Time"
   ],
-  "fields": {
+  "Fields": {
     "@/AfterExecutionEvent": {
       "BaseEvent": "@/BaseEvent",
       "Duration": "time/Duration",
@@ -195,7 +194,8 @@
     },
     "@/BeforeExecutionEvent": {
       "BaseEvent": "@/BaseEvent",
-      "Name": "/string"
+      "Name": "/string",
+      "Task": "*@/Task"
     },
     "@/BeforeIterationEvent": {
       "BaseEvent": "@/BaseEvent"
@@ -465,6 +465,7 @@
       "Status": "@/ModelStatus"
     },
     "@/ModelMessage": {
+      "ContextKey": "/string",
       "Continuation": "*@/ProviderContinuation",
       "Parts": "[]@/ContentPart",
       "Role": "@/ChatMessageType"
@@ -552,13 +553,9 @@
       "Value": "@/EncodedValue",
       "Version": "/int"
     },
-    "@/SavedError": {
-      "Causes": "[]*@/SavedError",
-      "Codes": "[]/string",
-      "Message": "/string"
-    },
     "@/SavedOutcome": {
       "CompletedAt": "time/Time",
+      "LoopData": "*@/SavedCheckpointState",
       "Result": "*@/ExecutionResult",
       "Value": "*@/EncodedValue"
     },
@@ -592,8 +589,14 @@
       "SourceMessageIds": "[]/string"
     },
     "@/Task": {
+      "InitialLoopData": "*@/SavedCheckpointState",
       "Instructions": "[]*@/ModelMessage",
       "Messages": "[]*@/ModelMessage"
+    },
+    "@/TaskSource": {
+      "Key": "/string",
+      "Revision": "/int",
+      "TurnId": "/string"
     },
     "@/TextContent": {
       "Text": "/string"
@@ -641,23 +644,6 @@
       "Names": "[]/string",
       "Query": "/string",
       "QueryType": "/string"
-    },
-    "@/UserMessageRetentionEntry": {
-      "EntryId": "@/EntryId",
-      "Message": "*@/ModelMessage",
-      "MessageIndex": "/int",
-      "Truncated": "/bool"
-    },
-    "@/UserMessageRetentionInput": {
-      "EarlierContentOmitted": "/bool",
-      "Marker": "/string",
-      "MaxBytes": "/int",
-      "Messages": "[]*@/UserMessageRetentionEntry"
-    },
-    "@/UserMessageRetentionResult": {
-      "EarlierContentOmitted": "/bool",
-      "Messages": "[]*@/UserMessageRetentionEntry",
-      "RetainedBytes": "/int"
     },
     "@/attachmentOutput": {
       "Body": "*@/NativeFileItem",
@@ -709,6 +695,7 @@
       "Input": "*@/EncodedValue",
       "Kind": "@/ToolResponseKind",
       "Name": "/string",
+      "ProgramCalls": "[]*@/ToolCallRecord",
       "RawArguments": "/string",
       "Recovery": "*@/ToolRecoveryResponse",
       "Response": "*@/ModelToolCallResponse",

@@ -72,6 +72,7 @@ func (s *displayFiles) Open(ctx context.Context, ref *gent.AttachmentRef) (io.Re
 type displayLoop struct {
 	failure error
 	audit   any
+	native  []*gent.ModelMessage
 }
 
 func (displayLoop) Output() gent.Output[string] { return output.NewTextOutput() }
@@ -88,7 +89,16 @@ func (loop displayLoop) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopRes
 		Name: "get_policy", Description: "Read the policy.",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"policy_id": map[string]any{"type": "string"}}}}}
-	req := gent.NewModelCallRequest(task.Messages,
+	// Native evidence belongs to the loop. It cannot come from a submitted task.
+	for _, m := range loop.native {
+		entry := &gent.HistoryEntry{Messages: []*gent.MessageContent{{
+			Role: m.Role, Parts: m.Parts, Continuation: m.Continuation,
+		}}}
+		if err := execCtx.AppendRecord(entry, true); err != nil {
+			return nil, err
+		}
+	}
+	req := gent.NewModelCallRequest(append(loop.native, task.Messages...),
 		gent.WithOptions(&gent.CallOptions{Tools: []*gent.ToolDefinition{tool}}))
 	sent := execCtx.PublishBeforeModelCall("fixture", req)
 	execCtx.PublishAfterModelCall("fixture", sent.Request, nil, 0, loop.failure,

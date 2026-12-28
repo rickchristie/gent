@@ -33,13 +33,18 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
 
 - Each NewTurn takes caller instructions from that task. Nil and empty slices both omit them.
   Continue uses the accepted prefix. Task.Messages requires an unkeyed user message.
-  A human message with a context key is application data. Only its content reaches a model.
+  Gent admits ordinary dialogue and owns tool and provider evidence. A keyed human message
+  is application data. The main model sees its escaped key, revision and value. The summary
+  model sees the latest refreshed text as current data without the key. Reuse identical
+  values in place when task order permits. Append changes until standard compaction.
 - The Runner owns each CompactionSession and accepts its plan at one checkpoint. Strategies
   select complete groups. Replacements keep source links. Summary coverage follows selected
   summaries and retained work by identity. See [compaction](../req-compaction.md#locked-decisions).
   RunView.ToolCalls reads the archive. Session queries read only the selected active records.
-- Task messages enter compactable history, including the original prompt. Instructions stay outside
-  compaction. Hooks cannot change the saved task; they can change effective request input.
+- Task messages enter history with their source turn. Standard summarization keeps the active
+  task intact and applies the user allowance only to earlier turns. It can refresh keyed context.
+  Custom strategies choose what to retain. Instructions stay outside compaction. Hooks can change
+  effective request input. The archive preserves the submitted task.
 - LoopData embeds CheckpointState and TurnResetter. BasicLoopData is an empty default
   implementation.
 - Config.NewLoopData supplies the default for a new run. Task.SetInitialLoopData freezes private

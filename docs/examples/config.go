@@ -89,8 +89,8 @@ func compactConfig(model, summary gent.Model) *gent.Config {
 	strategy.WithUserMessageRetention(&gent.RetentionPolicy{
 		MaxBytes: 32 * 1024,
 	})
-	// The default keeps a suffix of whole messages, including all their parts.
-	// This policy runs at compaction, not on each NewTurn.
+	// At compaction, retain the newest whole prompts from earlier turns that fit.
+	// The current task stays intact outside this allowance.
 	// docs:end compaction-retention
 	return config
 }

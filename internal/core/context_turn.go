@@ -56,7 +56,7 @@ func ValidateTask(task *Task) error {
 		if message.ContextKey != "" {
 			return fmt.Errorf("Instructions[%d] cannot have a context key", i)
 		}
-		if err := ValidateContentParts(message.Parts); err != nil {
+		if err := validateTaskMessage(message); err != nil {
 			return fmt.Errorf("Instructions[%d]: %w", i, err)
 		}
 	}
@@ -79,16 +79,16 @@ func ValidateTask(task *Task) error {
 		switch message.Role {
 		case ChatMessageTypeHuman:
 			userInput = true
-		case ChatMessageTypeAI, ChatMessageTypeTool:
+		case ChatMessageTypeAI:
 		default:
 			return fmt.Errorf("Messages[%d] has invalid conversation role %q", i, message.Role)
+		}
+		if err := validateTaskMessage(message); err != nil {
+			return fmt.Errorf("Messages[%d]: %w", i, err)
 		}
 	}
 	if !userInput {
 		return errors.New("Task.Messages must contain at least one user message")
-	}
-	if err := validateTaskConversation(task.Messages); err != nil {
-		return err
 	}
 	return validateTaskFiles(task)
 }
@@ -136,8 +136,6 @@ func (execCtx *ExecutionContext) admitTurn(
 	execCtx.finalContentSource = nil
 	execCtx.terminationReason, execCtx.phase, execCtx.resumePhase = "", PhaseInitial, ""
 	execCtx.mu.Unlock()
-	// Retire the inheritance marker when leaving a turn restored from an earlier v5 save.
-	delete(execCtx.state, "gent:output_instructions")
 	// Clear only task continuation. Counter baselines and other run state must survive because
 	// NewTurn keeps cumulative usage. A namespace prefix does not establish state lifetime.
 	for _, name := range []string{"gent:react_frame", "gent:tool_plan", "gent:search_seen",
@@ -151,7 +149,7 @@ func (execCtx *ExecutionContext) admitTurn(
 	if err := execCtx.appendTaskRecords(task.Messages); err != nil {
 		return err
 	}
-	execCtx.PublishBeforeExecution()
+	execCtx.publishBeforeExecution(task)
 	return execCtx.CommitCheckpoint(PhaseInitial)
 }
 

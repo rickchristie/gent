@@ -158,6 +158,10 @@ func (base *BaseEvent) EventBase() *BaseEvent { return base }
 type BeforeExecutionEvent struct {
 	BaseEvent
 	Name string
+	// Task preserves the admitted input for this turn. An unchanged application message
+	// can reuse a much earlier history entry. The task still records its submitted position.
+	// Files are references. Initial LoopData remains private in the checkpoint.
+	Task *Task
 }
 
 // AfterExecutionEvent is published once after execution ends, regardless of how it ended.

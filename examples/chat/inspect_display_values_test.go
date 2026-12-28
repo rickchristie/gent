@@ -97,9 +97,9 @@ func TestRunViewDisplayValuesFromSavedBatches(t *testing.T) {
 				Items: []json.RawMessage{json.RawMessage(item)}}}
 	}
 	task := gent.NewTask(gent.TextPart("Review this order."))
-	task.Messages = append([]*gent.ModelMessage{
+	native := []*gent.ModelMessage{
 		prior(nil, `{"id":"native-1"}`), prior([]gent.ContentPart{}, `{"id":"native-2"}`),
-	}, task.Messages...)
+	}
 	label := displayLabel("approved")
 	data := []any{&label, displayPhaseList{1, []displayPhase{1, 2}, []byte{1, 2}},
 		displayAuditFields{"trace-184", "check order", displayProblem{false: "offline"},
@@ -130,7 +130,7 @@ func TestRunViewDisplayValuesFromSavedBatches(t *testing.T) {
 			require.NoError(t, codecs.RegisterType("test.phase-list", 1, displayPhaseList{}))
 			store := newMemoryStore(codecs)
 			writer := &memoryRecorder{store: store}
-			runner := executor.NewRunner(displayLoop{tc.in.failure, data},
+			runner := executor.NewRunner(displayLoop{failure: tc.in.failure, audit: data, native: native},
 				&gent.Config{Codecs: codecs, Recorder: writer})
 			execCtx, err := runner.NewExecutionContext(ctx, t.Name())
 			require.NoError(t, err)
@@ -147,12 +147,13 @@ func TestRunViewDisplayValuesFromSavedBatches(t *testing.T) {
 			for _, entry := range view.History.Entries {
 				messages = append(messages, entry.Messages...)
 			}
-			require.Len(t, messages, len(task.Messages))
+			require.Len(t, messages, 3)
 			assert.Equal(t, task.Messages[0].Parts, messages[0].Parts)
-			assert.Equal(t, task.Messages[1].Parts, messages[1].Parts)
-			assert.Equal(t, task.Messages[0].Continuation, messages[0].Continuation)
-			assert.Equal(t, task.Messages[1].Continuation, messages[1].Continuation)
-			assert.Equal(t, task.Messages[2].Parts, messages[2].Parts)
+			for i, m := range native {
+				assert.Equal(t, &gent.MessageContent{
+					Role: m.Role, Parts: m.Parts, Continuation: m.Continuation,
+				}, messages[i+1])
+			}
 			var events []any
 			var failures []error
 			for _, event := range view.Activity {

@@ -10,10 +10,9 @@ import (
 	core "github.com/rickchristie/gent/internal/core"
 )
 
-// SummarizationStrategy compacts the scratchpad by
-// summarizing older entries into a single summary
-// entry. Recent non-user entries can remain unchanged. User input follows its separate retention
-// allowance. Newest tasks and pinned user messages have no permanent protection.
+// SummarizationStrategy summarizes older work and keeps the current task verbatim,
+// including caller-supplied assistant messages. Only earlier user messages use the retention
+// allowance. Continue keeps the same task. Each active key needs a registered renderer.
 // WithContextRefresh updates active application keys before the summary call. The renderer
 // must treat the borrowed LoopData as read-only. An unaccepted attempt can run again.
 //
@@ -28,8 +27,8 @@ import (
 //
 // # Result Ordering
 //
-// Whole user messages and refreshed application messages keep their relative order.
-// One omission notice precedes the first retained user message when needed.
+// Retained earlier prompts, task messages and refreshed context keep their relative order.
+// One omission notice marks missing earlier user input when needed.
 //
 //	[context and user messages...] → [summary] → [protected...] → [recent work...]
 //
@@ -514,8 +513,9 @@ const DefaultSummarizationSystemPrompt = core.DefaultSummarizationSystemPrompt
 // Override with [SummarizationStrategy.WithUserPrompt].
 const DefaultSummarizationUserPrompt = core.DefaultSummarizationUserPrompt
 
-// WithUserMessageRetention sets the allowance for user input across turns. The default
-// keeps up to 32 KiB of complete messages. Configure the strategy before sharing it.
+// WithUserMessageRetention sets the allowance for earlier turns' user input. The default
+// keeps up to 32 KiB of complete messages. The current task stays outside this allowance.
+// Configure the strategy before sharing it.
 func (s *SummarizationStrategy) WithUserMessageRetention(
 	policy *gent.RetentionPolicy,
 ) *SummarizationStrategy {
@@ -559,16 +559,25 @@ func (s *SummarizationStrategy) Compact(
 	if s.keepRecent < 0 {
 		return nil, fmt.Errorf("gent: negative recent window %d", s.keepRecent)
 	}
-	application, err := s.applicationMessages(ctx, session)
+	task, err := s.refreshTask(ctx, session)
 	if err != nil {
 		return nil, err
 	}
-	users, err := session.Retain(session.Users, s.userRetention)
+	earlier, err := session.Remove(session.Users, session.Task...)
 	if err != nil {
 		return nil, err
 	}
-	older, recent := session.Split(session.Work, s.keepRecent)
-	source := session.InOrder(session.ActiveSummaries, session.Users, older)
+	retained, err := session.Retain(earlier, s.userRetention)
+	if err != nil {
+		return nil, err
+	}
+	// The complete task goes to both models, even if it includes assistant dialogue.
+	work, err := session.Remove(session.Work, session.Task...)
+	if err != nil {
+		return nil, err
+	}
+	older, recent := session.Split(work, s.keepRecent)
+	source := session.InOrder(session.ActiveSummaries, earlier, task, older)
 	summary, err := session.Summarize(ctx, source, &gent.SummaryOptions{
 		ModelId: s.modelId, TextFormat: s.textFormat, SystemPrompt: s.systemPrompt,
 		UserPrompt: s.userPrompt, SingleMessage: s.systemPrompt == "",
@@ -576,16 +585,21 @@ func (s *SummarizationStrategy) Compact(
 	if err != nil {
 		return nil, err
 	}
-	return session.Compose(session.InOrder(application, users), summary, session.Protected, recent)
+	protected, err := session.Remove(session.Protected, session.Task...)
+	if err != nil {
+		return nil, err
+	}
+	return session.Compose(session.InOrder(retained, task), summary, protected, recent)
 }
 
-func (s *SummarizationStrategy) applicationMessages(
+func (s *SummarizationStrategy) refreshTask(
 	ctx context.Context, session *gent.CompactionSession,
 ) (gent.Messages, error) {
-	var result gent.Messages
+	result := make(gent.Messages, 0, len(session.Task))
 	for _, msg := range session.Task {
 		key := msg.ContextKey()
 		if key == "" {
+			result = append(result, msg)
 			continue
 		}
 		if err := ctx.Err(); err != nil {

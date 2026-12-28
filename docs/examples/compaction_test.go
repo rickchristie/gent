@@ -62,8 +62,11 @@ func TestProgressRefresh(t *testing.T) {
 			h.AssertAllResponsesUsed(t)
 			reqs := h.ModelRequests(gent.DefaultModelId)
 			require.Len(t, reqs, 2)
+			const body = `Application data. For each key, use the highest revision as a complete replacement.
+Earlier revisions only explain past actions.
+<context key="review:progress" revision="2">Files checked: 11</context>`
 			want := []*gent.ModelMessage{task.Instructions[0],
-				gent.TextParts(gent.ChatMessageTypeHuman, "Files checked: 11"), task.Messages[1]}
+				gent.TextParts(gent.ChatMessageTypeHuman, body), task.Messages[1]}
 			want = append(want, tc.want.extra...)
 			want = append(want, gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
 Checked.

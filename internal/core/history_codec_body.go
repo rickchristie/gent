@@ -9,12 +9,12 @@ import (
 	"reflect"
 )
 
-// A v5 run document has one local text dictionary. A batch can additionally refer to its
+// A v6 run document has one local text dictionary. A batch can additionally refer to its
 // accepted prefix. A RunStateSnapshot and a RunView always define every text body they use.
 // The checksum covers the exact stored representation before decompression or type dispatch.
 func documentDigest(data []byte) string {
 	h := sha256.New()
-	h.Write([]byte("gent-saved-document:5\n"))
+	h.Write([]byte("gent-saved-document:6\n"))
 	h.Write(data)
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -175,7 +175,7 @@ func (decoder *valueDecoder) readDocumentBody(object savedJSONValue) (any, error
 		}
 	case *RunView, RunView, runStateData:
 	default:
-		return nil, fmt.Errorf("gent: invalid v5 run document root %T", result)
+		return nil, fmt.Errorf("gent: invalid v6 run document root %T", result)
 	}
 	return result, nil
 }

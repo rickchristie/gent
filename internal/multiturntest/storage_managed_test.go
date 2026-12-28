@@ -32,9 +32,9 @@ func TestFixedManagedRunRecovery(t *testing.T) {
 		input    input
 		expected expected
 	}
-	data, err := os.ReadFile("testdata/storage/v5-managed.zip")
+	data, err := os.ReadFile("testdata/storage/v6-managed.zip")
 	require.NoError(t, err)
-	const digest = "6aaa58baf444c49dcded84e395fad73ba5367d42c2d306cbebf82512d59478db"
+	const digest = "9ee03428a1d23ecae129da718c087e6242291b7b3fd4ae02000eb30125b82bc2"
 	require.Equal(t, digest, fmt.Sprintf("%x", sha256.Sum256(data)))
 	fixtures, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)

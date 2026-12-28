@@ -112,9 +112,9 @@ const IMKImportanceScore RecordMetadataKey = "gent:importance_score"
 
 // ImportanceScorePinned is the minimum importance score for
 // a record to be considered "pinned" by the standard
-// compaction strategies. Standard compaction keeps pinned non-user records selected. Eligible
-// user input follows its separate retention allowance, including pinned user records. Original
-// entries remain in the full archive regardless of their score.
+// compaction strategies. Standard summarization keeps the current task and pinned non-user
+// records. User prompts from earlier turns share a separate allowance regardless of score.
+// The full archive keeps all original entries.
 //
 // The standard strategies use: score >= ImportanceScorePinned.
 const ImportanceScorePinned float64 = 10.0
@@ -283,17 +283,18 @@ func (m *MessageContent) GetMetadata(
 // Instructions on each NewTurn. Nil and empty slices both omit caller instructions.
 // Config.IncludeOutputInstructions can add guidance after these messages. Replacement can increase
 // input work and latency when a provider cannot reuse its prompt cache. No cache hit is guaranteed.
-// Messages must include an unkeyed user message. WithContextKey marks text-only application
-// context in the human role. Keep system instructions in Instructions. Gent freezes
-// input at admission; later requests use the prefix and selected history, not the whole Task again.
-// Assistant content and complete tool request/reply groups can supply prior conversation. Gent
-// keeps each tool group in one history record so record selection cannot separate its replies.
+// Messages must include an unkeyed user message. They can include ordinary assistant dialogue.
+// Gent owns tool exchanges, provider continuations and execution evidence. Keep system messages
+// in Instructions. The Runner freezes the submitted task at admission.
+// WithContextKey marks text-only application data in the human role. The main model sees
+// the key, revision and value. Use stable keys without secrets. Changed values append a
+// complete revision. Standard summarization retains only the latest value for each key.
 type Task struct {
 	Instructions []*ModelMessage
 	Messages     []*ModelMessage
 	// InitialLoopData belongs to the queue document only. Use SetInitialLoopData to
 	// populate it. Admission moves the data into the root checkpoint extension.
-	InitialLoopData *SavedCheckpointState `json:"-" gent:"loopData"`
+	InitialLoopData *SavedCheckpointState `json:"-"`
 }
 
 // NewTask creates one user message without system messages. Supply them in

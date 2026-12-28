@@ -175,13 +175,13 @@ func TestSavedMapOrderKeepsOrdinaryReceipts(t *testing.T) {
 		expected expected
 	}
 	first, second := 1, 2
-	// Pin the schema 8 receipts for maps with distinct saved keys. Sorting equal keys by
+	// Pin the schema 9 receipts for maps with distinct saved keys. Sorting equal keys by
 	// value must leave the order of these entries unchanged.
 	for _, test := range []testCase{
 		{"strings", input{map[string]int{"a": 1, "b": 2}}, expected{
-			digest: "799b31ffd15e88ef2cf09acbd961f32d6081bc9210f94673ebe4487f1b493555"}},
+			digest: "2bc0b74ce1591b9e108a37332280965a3f1542a259b6cc46c5b546b632625b13"}},
 		{"distinct pointers", input{map[*int]string{&first: "a", &second: "b"}}, expected{
-			digest: "9580db42b29b6920ecb92bb67ee292874ee886891ba4ce9cacd9d6c79b231c20"}},
+			digest: "5029da6093c0639c044296d74ee38c98eee7694df21482395a354b35b4bb89bc"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			digest, err := BatchDigest(mapOrderBatch(test.input.value), NewCodecRegistry())

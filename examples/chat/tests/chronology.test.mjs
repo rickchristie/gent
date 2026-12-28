@@ -12,7 +12,7 @@ const admitted = event(1, 'state_change', {appendedEntries: [
   {id: 'input', Origin: 'user_input', Messages: [message('human', 'Task')]},
   {id: 'fix', Origin: 'output_correction', Messages: [message('human', 'Generated correction')]},
 ]});
-const started = event(2, 'execution_started', {});
+const started = event(2, 'execution_started', {Task: {Messages: [message('human', 'Task')]}});
 const response = {Choices: [{Parts: [{Type: 'reasoning', Content: [{Text: 'Reason'}]},
   {Type: 'commentary', Content: [{Text: 'Progress'}]},
   {id: 'native-id', type: 'function', function: {name: 'lookup', arguments: '{"id":1}'}}]}]};
@@ -69,12 +69,15 @@ for (const scenario of [
       Messages: [message('ai', 'Earlier answer')]}]}),
     event(3, 'state_change', {appendedEntries: [{Origin: 'user_input',
       Messages: [message('human', 'Follow up')]}]}),
-    event(4, 'execution_started', {}),
+    event(4, 'execution_started', {Task: {Messages: [message('human', 'Task'),
+      {...message('human', 'Reused'), contextKey: 'taste'},
+      message('ai', 'Earlier answer'), message('human', 'Follow up')]}}),
     event(5, 'state_change', {appendedEntries: [{Origin: 'system_injected',
       Messages: [message('human', 'Generated guidance')]}]}),
   ], expected: [
     {kind: 'task-step', sequence: 1, status: 'Saved', events: [1, 2, 3, 4], systems: null,
-      messages: [message('human', 'Task'), message('ai', 'Earlier answer'),
+      messages: [message('human', 'Task'), {...message('human', 'Reused'), contextKey: 'taste'},
+        message('ai', 'Earlier answer'),
         message('human', 'Follow up')], request: null, response: null, output: null},
   ]},
 ]) {

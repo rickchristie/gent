@@ -66,6 +66,11 @@ func RunAttachments(view *RunView) iter.Seq[*AttachmentRef] {
 // archive-only evidence separate from the content retained for execution after a restore.
 func visitArchiveEventParts(payload any, visit func(ContentPart)) {
 	switch event := payload.(type) {
+	case *BeforeExecutionEvent:
+		// Previous instructions need not appear in a request, for example after a stop.
+		if event.Task != nil {
+			visitMessages(event.Task.Instructions, visit)
+		}
 	case *AfterIterationEvent:
 		if result := event.Result; result != nil {
 			visitResultParts(result.Result, result.Refusal, visit)

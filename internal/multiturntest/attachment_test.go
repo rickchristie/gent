@@ -189,7 +189,7 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 	}
 }
 
-func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
+func TestFileInRefusalAndNativeResponse(t *testing.T) {
 	ctx := context.Background()
 	files := tt.Files()
 	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone))
@@ -212,8 +212,6 @@ func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
 	require.NoError(t, err)
 	defer handle.Release()
 	task := gent.NewTask(gent.TextPart("Review this."), file)
-	task.Messages = append([]*gent.ModelMessage{{Role: gent.ChatMessageTypeAI,
-		Parts: []gent.ContentPart{gent.TextPart("Earlier.")}, Continuation: native}}, task.Messages...)
 	_, result, err := runner.NewTurn(handle, task)
 	require.NoError(t, err)
 	writes := files.Writes()
@@ -232,8 +230,7 @@ func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
 	archive, err := codecs.Marshal(view)
 	require.NoError(t, err)
 	assert.Zero(t, bytes.Count(archive, []byte(encoded)))
-	source := view.History.Entries[0].Messages[0].Continuation
-	assert.Equal(t, []*gent.AttachmentRef{upload}, source.FileItems[0].Files)
+	assert.Equal(t, upload, view.History.Entries[0].Messages[0].Parts[1])
 	var response *gent.ProviderContinuation
 	for _, event := range view.Activity {
 		if call, ok := event.Payload.(*gent.AfterModelCallEvent); ok {
@@ -243,8 +240,8 @@ func TestFileInRefusalAndEarlierNativeItem(t *testing.T) {
 	require.NotNil(t, response)
 	assert.Equal(t, []*gent.AttachmentRef{ref}, response.FileItems[0].Files)
 	reads := files.Reads()
-	got, err := source.ReadItems(ctx, files)
+	got, err := response.ReadItems(ctx, files)
 	require.NoError(t, err)
 	assert.Equal(t, []json.RawMessage{raw}, got)
-	assert.Equal(t, append(reads, upload.Id), files.Reads())
+	assert.Equal(t, append(reads, ref.Id), files.Reads())
 }

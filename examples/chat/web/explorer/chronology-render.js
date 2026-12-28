@@ -46,7 +46,9 @@ function renderMessages(messages, start = 0) {
       const message = messages[cursor];
       const block = element('article', 'ge-model-message');
       block.dataset.role = message.Role;
-      block.append(element('div', 'ge-role', `${start + cursor + 1} · ${label(message.Role)}`),
+      const role = message.contextKey ? 'Application context · ' + message.contextKey :
+        label(message.Role);
+      block.append(element('div', 'ge-role', `${start + cursor + 1} · ${role}`),
         renderParts(message.Parts || []));
       if (message.Continuation || message.Metadata) {
         block.append(sourceFields(message, '', 'Message metadata and native continuation'));
@@ -79,7 +81,7 @@ function taskDetail(row, node) {
     if (row.systems.length) system.append(renderMessages(row.systems));
     else system.append(element('p', 'ge-note', 'That request contains no system messages.'));
   }
-  const task = section('Task', 'Original user input from the accepted history change.');
+  const task = section('Task', 'Submitted messages, including reused application context.');
   task.append(renderMessages(row.messages));
   node.append(system, task);
 }

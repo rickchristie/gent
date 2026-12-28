@@ -38,15 +38,9 @@ func NewSlidingWindow(
 func (s *SlidingWindowStrategy) Compact(
 	_ context.Context, session *gent.CompactionSession,
 ) (*gent.CompactionPlan, error) {
-	protected := make(map[*gent.CompactionMessage]bool, len(session.Protected))
-	for _, m := range session.Protected {
-		protected[m] = true
-	}
-	var optional gent.Messages
-	for _, m := range session.Active {
-		if !protected[m] {
-			optional = append(optional, m)
-		}
+	optional, err := session.Remove(session.Active, session.Protected...)
+	if err != nil {
+		return nil, err
 	}
 	_, recent := session.Split(optional, s.windowSize)
 	return session.Compose(session.InOrder(recent, session.Protected))

@@ -132,7 +132,7 @@ for (const scenario of [
   {name: 'null document', input: {kind: 'state', json: 'null'},
     expected: 'Pass RunView display JSON or recovered RunState JSON.'},
   {name: 'raw codec bytes are not diagnostic JSON',
-    input: {kind: 'state', json: '{"schemaVersion":8,"digest":"x","state":{}}'},
+    input: {kind: 'state', json: '{"schemaVersion":9,"digest":"x","state":{}}'},
     expected: 'Pass RunView display JSON or recovered RunState JSON.'},
 ]) {
   test(scenario.name, () => {

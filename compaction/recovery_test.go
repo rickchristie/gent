@@ -14,7 +14,6 @@ import (
 	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/output"
-	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -68,73 +67,9 @@ func TestSaveInterruptsRefresh(t *testing.T) {
 	}
 }
 
-// The old writer combined the omission notice and a shortened message. Preserve that
-// exact accepted request on Continue, then use a separate notice on the next compaction.
-func TestLegacyCompaction(t *testing.T) {
-	const path = "../internal/multiturntest/testdata/storage/v5-legacy-compaction.zip"
-	saved, err := zip.OpenReader(path)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, saved.Close()) })
-	file, err := saved.Open("prefix.json")
-	require.NoError(t, err)
-	var prefix struct {
-		Rows            []gent.StoredBatch
-		Earlier, Latest *gent.StoredSnapshot
-	}
-	require.NoError(t, json.NewDecoder(file).Decode(&prefix))
-	require.NoError(t, file.Close())
-	n := len(prefix.Rows)
-	db := &store{rows: prefix.Rows, snapshots: make([]*gent.StoredSnapshot, n),
-		registry: gent.NewCodecRegistry()}
-	db.snapshots[0], db.snapshots[n-1] = prefix.Earlier, prefix.Latest
-	for _, start := range []int{0, 1, n} {
-		h := genttest.NewHarness(t, genttest.Script{
-			genttest.ToolCall{Name: "check"}, genttest.ToolCall{Name: "check"},
-			genttest.Answer{Text: "Done."},
-		})
-		h.ForModel("summary").Respond(genttest.Answer{Text: "S1"}, genttest.Answer{Text: "S2"})
-		chain := toolchain.New().RegisterTool(gent.DefineTool("check", func(
-			ctx context.Context, _ gent.LoopData, _ struct{},
-		) (*gent.ToolExecutionResponse, error) {
-			return &gent.ToolExecutionResponse{Status: gent.ToolExecuted, Instructions: "Good."}, nil
-		}).MustBuild())
-		next := &store{registry: gent.NewCodecRegistry()}
-		require.NoError(t, chain.RegisterCodecs(next.registry))
-		strategy := compaction.NewSummarization("summary", format.NewXML()).
-			WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 21, Marker: "[cut]"})
-		r := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
-			&gent.Config{
-				Runtime: h.Runtime(), Recorder: next, Codecs: next.registry, ToolChain: chain,
-				CompactionTrigger:  compaction.NewStatThresholdTrigger().OnCounter(gent.SCIterations, 1),
-				CompactionStrategy: strategy,
-			})
-		state := load(t, &worker{db: next}, db, n, start)
-		restored, err := r.Restore(t.Context(), state)
-		require.NoError(t, err)
-		require.Equal(t, gent.RestoreReady, restored.Status)
-		execCtx := restored.Context
-		task, err := execCtx.Task()
-		require.NoError(t, err)
-		assert.Equal(t, []*gent.ModelMessage{human("Historical quarterly updates")}, task.Messages)
-		answer, _, err := r.Continue(execCtx)
-		execCtx.Release()
-		require.NoError(t, err)
-		assert.Equal(t, "Done.", answer)
-		h.AssertAllResponsesUsed(t)
-		assert.Equal(t, [][]string{
-			{"system Saved prefix.", "human [cut]uarterly updates", "ai " + summaryText(1)},
-			{"system Saved prefix.", "human [cut]", "human uarterly updates", "ai " + summaryText(2)},
-		}, requestText(h.ModelRequests(gent.DefaultModelId)))
-		all := slices.Concat(db.rows, next.rows)
-		view := genttest.FromStoredBatches(t, next.registry, state.RunId(), all).RunView(t)
-		assert.Len(t, view.ToolCalls(), 2)
-		assert.Equal(t, 2, view.Runtime.Stats().GetCounter(gent.SCCompactions))
-	}
-}
-
-func TestFixedCompactionReceipts(t *testing.T) {
-	const path = "../internal/multiturntest/testdata/storage/v5-compaction.zip"
-	saved, err := zip.OpenReader(path)
+func fixedCompaction(t *testing.T, name string, db *store) {
+	t.Helper()
+	saved, err := zip.OpenReader("../internal/multiturntest/testdata/storage/" + name)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, saved.Close()) })
 	read := func(name string, value any) {
@@ -143,8 +78,6 @@ func TestFixedCompactionReceipts(t *testing.T) {
 		require.NoError(t, json.NewDecoder(file).Decode(value))
 		require.NoError(t, file.Close())
 	}
-	h := newHarness(t)
-	_, _, db := rollingRunner(t, h, "carry", true)
 	read("rows.json", &db.rows)
 	db.snapshots = make([]*gent.StoredSnapshot, len(db.rows))
 	for i, row := range db.rows {
@@ -153,10 +86,25 @@ func TestFixedCompactionReceipts(t *testing.T) {
 			db.compacted = append(db.compacted, i+1)
 		}
 	}
-	require.Len(t, db.compacted, 2)
-	for i, name := range []string{"earlier.json", "latest.json"} {
-		read(name, &db.snapshots[db.compacted[i]-1])
+	last := len(db.rows) - 1
+	require.GreaterOrEqual(t, last, 1)
+	read("latest.json", &db.snapshots[last])
+	var earlier gent.StoredSnapshot
+	read("earlier.json", &earlier)
+	for i, row := range db.rows[:last] {
+		if row.Receipt.LastEventSequenceNumber == earlier.EventNumber {
+			db.snapshots[i] = &earlier
+			return
+		}
 	}
+	t.Fatal("The earlier snapshot has no matching receipt.")
+}
+
+func TestFixedCompactionReceipts(t *testing.T) {
+	h := newHarness(t)
+	_, _, db := rollingRunner(t, h, "carry", true)
+	fixedCompaction(t, "v6-compaction.zip", db)
+	require.Len(t, db.compacted, 2)
 	id := db.rows[0].Batch(t, db.registry).RunId
 	prefix := genttest.FromStoredBatches(t, db.registry, id, db.rows)
 	require.Len(t, prefix.RunView(t).ToolCalls(), 2)
@@ -173,7 +121,7 @@ func TestFixedCompactionReceipts(t *testing.T) {
 		original, err := execCtx.Task()
 		require.NoError(t, err)
 		assert.Equal(t, []*gent.ModelMessage{
-			human(first), human("private key stays local").WithContextKey(memoryKey), human(second),
+			human(first), human("Budget Rp5 million.").WithContextKey(memoryKey), human(second),
 		}, original.Messages)
 		answer, _, err := runner.Continue(execCtx)
 		require.NoError(t, err)
@@ -231,9 +179,12 @@ func TestActiveContextAcrossTurns(t *testing.T) {
 	h.AssertAllResponsesUsed(t)
 	assert.Equal(t, []string{"M", "M!", "N"}, seen)
 	assert.Equal(t, [][]string{
-		{"system Rules.", "human M!", "human First", "ai " + summaryText(1)},
-		{"human M!!", "human First", "human Next", "ai " + summaryText(2)},
-		{"human First", "human Next", "human Last", "human N!", "ai " + summaryText(3)},
+		{"system Rules.", "human " + contextBlock(memoryKey, 2, "M!"), "human First",
+			"ai " + summaryText(1)},
+		{"human " + contextBlock(memoryKey, 3, "M!!"), "human First", "human Next",
+			"ai " + summaryText(2)},
+		{"human First", "human Next", "human Last", "human " + contextBlock(memoryKey, 5, "N!"),
+			"ai " + summaryText(3)},
 	}, requestText(h.ModelRequests(gent.DefaultModelId)))
 	p := genttest.FromStoredBatches(t, db.registry, execCtx.RunId(), db.rows)
 	assert.Equal(t, 3, p.RunView(t).Runtime.Stats().GetCounter(gent.SCCompactions))

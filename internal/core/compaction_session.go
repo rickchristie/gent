@@ -9,17 +9,19 @@ import (
 )
 
 // History owns the identity of each source. A task remains inspectable after the working
-// version changes. The new bindings keep earlier v5 readers from silently losing semantics.
+// version changes.
 const (
 	taskSourceKey  RecordMetadataKey = "gent:task_source"
 	coverageKey    RecordMetadataKey = "gent:summary_coverage"
 	insertedKey    RecordMetadataKey = "gent:compaction_insertion"
 	noticeKey      RecordMetadataKey = "gent:user_retention_notice"
 	otherNoticeKey RecordMetadataKey = "gent:retention_notice"
-	legacyUserKey  RecordMetadataKey = "gent:retained_user"
 )
 
-type taskSource struct{ TurnId, Key string }
+type taskSource struct {
+	TurnId, Key string
+	Revision    int
+}
 type summaryCoverage []EntryId
 
 func taskOrigin(entry *HistoryEntry) taskSource {
@@ -69,9 +71,9 @@ type CompactionSession struct {
 	Info *CompactionInfo
 	// Active includes the entire current conversation in order, without the system prefix.
 	Active Messages
-	// Task selects current task messages still active and all active keyed context.
+	// Task selects current task messages still active and the latest value of each active key.
 	Task Messages
-	// Users selects active user prompts from every turn, before retention.
+	// Users selects active user prompts from every turn. Use Remove(Users, Task...) for earlier turns.
 	Users Messages
 	// Work selects eligible assistant messages, steering and complete exchanges.
 	Work Messages
@@ -99,7 +101,7 @@ type CompactionMessage struct {
 	index   int
 }
 
-// ReAct and task admission put a request and all its replies into a single history entry.
+// ReAct puts a request and all its replies into a single history entry.
 // A strategy sees individual messages but cannot accidentally split that unit.
 type messageGroup struct {
 	session   *CompactionSession
@@ -107,6 +109,8 @@ type messageGroup struct {
 	messages  Messages
 	source    EntryId
 	position  int
+	order     int
+	task      bool
 	protected bool
 	user      bool
 	summary   bool
@@ -171,48 +175,30 @@ func newCompactionSession(execCtx *ExecutionContext) (*CompactionSession, error)
 		RunId: execCtx.RunId(), TurnId: execCtx.TurnId(), Iteration: current.Iteration,
 		Stats: statValues{current.Counters, current.TurnCounterBaselines, current.Gauges},
 	}}
-	keys := map[string]bool{}
+	latest := latestContexts(entries)
 	for i, entry := range entries {
 		s.inputs = append(s.inputs, entry.Id)
 		source := taskOrigin(entry)
-		if source.Key != "" {
-			if keys[source.Key] {
-				return nil, fmt.Errorf("gent: duplicate active key %q", source.Key)
-			}
-			keys[source.Key] = true
-		}
 		g := s.group(entry, i)
 		s.originals = append(s.originals, g)
 		s.Active = append(s.Active, g.messages...)
-		if source.Key != "" || source.TurnId != "" && source.TurnId == s.Info.TurnId {
+		// Classify the accepted source once. A new user correction in this turn can
+		// use the same turn identity. Framework steering has no task source.
+		g.task = latest[source.Key].entry == entry ||
+			source.Key == "" && source.TurnId != "" && source.TurnId == s.Info.TurnId
+		if g.task {
 			s.Task = append(s.Task, g.messages...)
 		}
 		score, _ := GetImportanceScore(entry)
 		_, notice := entry.GetMetadata(noticeKey)
 		s.omitted = s.omitted || notice
-		legacy, projected := entry.Metadata[legacyUserKey].(*UserMessageRetentionEntry)
-		user := entry.Origin == RecordUserInput || projected
+		user := entry.Origin == RecordUserInput
 		switch {
 		case slices.Contains(required, entry.Id) || !user && score >= ImportanceScorePinned:
 			g.protected = true
 			s.Protected = append(s.Protected, g.messages...)
 		case user:
 			g.user = true
-			if projected {
-				// Earlier v5 projections can include the notice as the first part. Use the
-				// saved projection exactly once and never reload the omitted original.
-				if legacy == nil || legacy.Message == nil || len(g.messages) != 1 {
-					return nil, fmt.Errorf("gent: invalid retained user source in %q", entry.Id)
-				}
-				s.omitted = s.omitted || legacy.Truncated
-				if notice {
-					clean, err := s.legacyProjection(g, legacy)
-					if err != nil {
-						return nil, err
-					}
-					g = clean
-				}
-			}
 			s.Users = append(s.Users, g.messages...)
 		case notice, entry.Metadata[otherNoticeKey] != nil, source.Key != "",
 			entry.Metadata[insertedKey] != nil:
@@ -230,7 +216,8 @@ func newCompactionSession(execCtx *ExecutionContext) (*CompactionSession, error)
 }
 
 func (s *CompactionSession) group(entry *HistoryEntry, position int) *messageGroup {
-	g := &messageGroup{session: s, entry: entry, source: entry.Id, position: position}
+	g := &messageGroup{session: s, entry: entry, source: entry.Id,
+		position: position, order: entry.Order}
 	for i, m := range entry.Messages {
 		g.messages = append(g.messages, &CompactionMessage{group: g, message: m, index: i})
 	}
@@ -244,20 +231,5 @@ func (s *CompactionSession) draft(entry *HistoryEntry, position int) (*messageGr
 	}
 	g := s.group(owned, position)
 	s.drafts = append(s.drafts, g)
-	return g, nil
-}
-
-func (s *CompactionSession) legacyProjection(old *messageGroup, user *UserMessageRetentionEntry) (
-	*messageGroup, error,
-) {
-	m := user.Message
-	g, err := s.draft(&HistoryEntry{Origin: RecordCompactedModified, Replaces: []EntryId{old.entry.Id},
-		Metadata: map[RecordMetadataKey]any{legacyUserKey: user},
-		Messages: []*MessageContent{{Role: m.Role, Parts: m.Parts, Continuation: m.Continuation}},
-	}, old.position)
-	if err != nil {
-		return nil, err
-	}
-	g.user, g.source = true, old.source
 	return g, nil
 }

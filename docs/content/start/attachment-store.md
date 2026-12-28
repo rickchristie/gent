@@ -83,7 +83,7 @@ For a new file, the store is required even when the Runner has no Recorder. If t
 or the write fails, Gent returns an error before it admits the task or calls the model.
 
 When you use a [Recorder](/storage/save-batches/), save each complete batch as usual. In storage
-v5, the PDF appears as a reference in the `SaveBatch`, `RunStateSnapshot`, and `RunView`.
+v6, the PDF appears as a reference in the `SaveBatch`, `RunStateSnapshot`, and `RunView`.
 
 ## Preview one saved file
 

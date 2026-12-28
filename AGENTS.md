@@ -1,6 +1,6 @@
 <critical_behavior>
 # Critical Behavior
-- Gent's Go API can change during development. The persistence guarantee below starts with v5.
+- Gent's Go API can change during development. Follow the persistence rules below for saved data.
 - **ALWAYS fully finish your tasks** when executing anything. Never stop to ask "would you like to continue?" or anything similar.
   You are given tasks, fully complete them, don't waste our time. Exception: Destructive actions with irreversible consequences.
 - **ALWAYS verify your work and assumptions**, don't just read the code, actually test what you're doing.
@@ -28,6 +28,10 @@
 <gent_design_principles>
 # Gent design principles
 
+- **Agent correctness first.** Keep agents on task. Preserve current instructions and constraints
+  through compaction and recovery.
+- **Performance and cost second.** Keep prompt prefixes stable so hosted and self-hosted models can
+  reuse cached input.
 - Gent supports only 64-bit systems.
 - Prefer explicit interfaces. Result structs and typed enums must show possible states and fields to
   check. This keeps expected control flow visible in the interface.
@@ -65,9 +69,11 @@
   remains usable. Do not require a saved run to use a matching Runner version. Preserve accepted
   evidence and counters. Allow changes to tools, limits, and steering messages. Report an explicit
   result when application-owned data or external provider state cannot be used.
-- **Persistence compatibility.** Storage v5 is the baseline for all durable documents, including
-  standalone values written by CodecRegistry.Marshal. Reject older storage versions on all roots.
-  After an upgrade, applications can read every accepted v5 or later SaveBatch, RunStateSnapshot,
+- **Persistence compatibility.** The next storage baseline is v6. Apply the
+  [approved reset](req-multi-turn.md#storage-reset-to-v6) to all durable documents, including
+  standalone values written by CodecRegistry.Marshal. Remove all v5 compatibility code.
+  Reject older storage versions on all roots before reading their payloads.
+  From that baseline, upgrades must read every accepted SaveBatch, RunStateSnapshot,
   and RunView. They can replay old and new batches together, Continue an unfinished turn, and
   call NewTurn on a completed conversation.
   The application never has to rewrite its stored bytes or run a data migration for a Gent upgrade.
@@ -75,7 +81,7 @@
   reader before interpreting its payload. Keep support for each released format, run schema,
   Gent-owned type and checkpoint, and its original receipt and replay rules. Adapt historical
   values in memory when necessary. Preserve original evidence, identities, and integrity checks.
-  Keep fixed files from each released representation starting with v5. Test them with the Runner.
+  Keep fixed files from each supported released representation. Test them with the Runner.
   Add fixtures for new representations and behaviors. Never regenerate old fixtures to pass a test.
   Application code owns its custom codecs and external tool recovery bindings.
 - Keep model roles, prompts, retries and checks on the Loop. Bind adapters in gent.Config.Runtime.

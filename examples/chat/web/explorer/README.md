@@ -103,12 +103,15 @@ already shows the selected record, including fields that have no special rendere
   for inspection. It is not a recovery format. Both tabs export the original supplied strings,
   including whitespace and large integer tokens. Parsing the display never changes the export.
 
-Chronology uses EventSequenceNumber, not display timestamps. The execution-start event groups the
-history records from one task admission, including supplied assistant and tool messages. Generated
-guidance does not become a task merely because it uses a human role. A call's context, attempt, and
-call ID join its start and finish. This keeps parallel calls separate. It also keeps recovery in a
-later attempt separate from the unfinished original call. **No saved completion** means no finish
-event is present. It does not claim that a worker is still running. A complete response
+Chronology follows EventSequenceNumber. The execution-start event preserves the submitted task.
+The explorer shows its user and assistant messages and identifies application data by key.
+A task can reuse an earlier block without creating a history entry. A tool exchange or generated
+correction belongs to execution history.
+
+A call's context, attempt and call ID join its start and finish. This keeps parallel calls separate.
+It also keeps recovery in a later attempt separate from the unfinished original call.
+**No saved completion** means no finish event is present. The worker can have stopped.
+A complete response
 replaces its stream fragments in the display. If it is absent, saved fragments remain available.
 Accepted output appears separately from the original candidate because output processing can
 change it. Source disclosures keep the underlying events and their JSON paths.
@@ -132,10 +135,10 @@ scope. Accepted history can also link logical tool IDs to one request message, i
 ReAct normalized. Nearby timestamps, matching tool names, or a reused ambiguous provider ID do not
 prove a relationship. Calls without a saved link stay separate. Each attempt keeps its own group.
 
-The task's system prompt is explicitly labeled as the **first saved effective request, after
-Hooks**. RunView does not retain a separate instruction prefix on each task history entry. The
-current checkpoint cannot prove an earlier prefix. If no request is present for that task, the
-viewer states this limit. Each model point retains that call's own effective system messages.
+The **System prompt** section uses the first saved effective request after Hooks. The submitted
+instructions in `execution_started.Task` can differ from what a model received. If no request
+is present for that task, the viewer states this limit. Each model point retains the effective
+messages for that call, including any context revisions still present.
 
 RunState shows only its retained recovery evidence. Its chronology can be empty at a completed
 savepoint. It does not contain the full activity archive. Use RunView for earlier tasks and calls,

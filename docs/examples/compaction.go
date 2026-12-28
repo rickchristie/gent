@@ -67,7 +67,7 @@ type ReviewStrategy struct {
 func (strategy *ReviewStrategy) Compact(
 	ctx context.Context, s *gent.CompactionSession,
 ) (*gent.CompactionPlan, error) {
-	memory, ok := s.Get(s.Task, progressKey)
+	memory, ok := s.GetLatest(s.Task, progressKey)
 	if !ok {
 		return nil, fmt.Errorf("review: missing %q", progressKey)
 	}
@@ -79,18 +79,29 @@ func (strategy *ReviewStrategy) Compact(
 	if err != nil {
 		return nil, err
 	}
-	task, err = s.InsertAfter(task, task[len(task)-1], gent.TextPart("Check the file count."))
+	earlier, err := s.Remove(s.Users, s.Task...)
 	if err != nil {
 		return nil, err
 	}
-
-	older, recent := s.Split(s.Work, strategy.Recent)
-	input := s.InOrder(s.ActiveSummaries, s.Users, older)
+	work, err := s.Remove(s.Work, s.Task...)
+	if err != nil {
+		return nil, err
+	}
+	protected, err := s.Remove(s.Protected, s.Task...)
+	if err != nil {
+		return nil, err
+	}
+	older, recent := s.Split(work, strategy.Recent)
+	input := s.InOrder(s.ActiveSummaries, earlier, task, older)
 	summary, err := s.Summarize(ctx, input, strategy.Summary)
 	if err != nil {
 		return nil, err
 	}
-	return s.Compose(task, summary, s.Protected, recent)
+	task, err = s.InsertAfter(task, task[len(task)-1], gent.TextPart("Check the file count."))
+	if err != nil {
+		return nil, err
+	}
+	return s.Compose(task, summary, protected, recent)
 }
 
 // docs:end custom-summary

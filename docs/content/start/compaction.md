@@ -10,9 +10,10 @@ the model may see in the message.
 
 {{example:refresh-task}}
 
-The key identifies one text message in the human role. Gent saves it as application data
-and sends only its text to the provider. Keep at least one unkeyed user request. Supply system
-instructions on every new turn that needs them.
+Use one stable key for each block of application text. **The main model sees the key.**
+Choose a name such as `review:progress`. Keep secrets and private identifiers out of it.
+Supply at least one unkeyed user request. Include system instructions on every turn that
+needs them.
 
 ## Read the updated count
 
@@ -41,18 +42,31 @@ no provider calls.
 
 {{example:refresh-run}}
 
-The first request contains `Files checked: 10`. After the tool runs, the strategy replaces
-the count and summarizes the work. The next main request has four messages in order.
+The first request labels the count as revision 1. The tool changes the count to 11.
+During compaction the renderer supplies that value. The summary model receives the new
+count as current application data, without the key. The next main call uses this block.
+
+> Application data. For each key, use the highest revision as a complete replacement.
+> Earlier revisions only explain past actions.
+>
+> `<context key="review:progress" revision="2">Files checked: 11</context>`
+
+The next main request has four messages in order.
 
 | Role | Content |
 | --- | --- |
 | System | Report the number of checked files. |
-| Human, application context | Files checked: 11 |
+| Human, application context | The revision 2 block above |
 | Human, user request | Check the next file. |
 | Assistant | The formatted summary containing `Checked.` |
 
-The accepted task still contains the initial count. Restore uses the saved replacement.
-A later task can supply a new value for the same key. An omitted key stays active unless a
-strategy removes it.
+Standard summarization keeps `Check the next file.` exactly as submitted, even after
+several compactions or a restore. Only earlier turns' user prompts use the 32 KiB allowance.
+The application count can change because you supplied a renderer for that key. The archive
+keeps the initial count. Restore uses the saved replacement.
+
+If the next task supplies the same count, Gent reuses revision 2. Omitting the key also
+keeps its active value. A change to 12 appends revision 3. The next standard compaction
+keeps one current value. Check the actual count in your application before a write.
 
 See [Compaction](/run/compaction/) to change the order, retain recent work or inspect tool calls.

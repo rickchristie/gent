@@ -6,7 +6,7 @@ import (
 )
 
 // Check the complete task before the first upload. This includes references inside
-// cached parts, tool replies, assistant groups and already split native items.
+// nested cache wrappers on both instructions and conversation messages.
 func validateTaskFiles(task *Task) error {
 	var references map[string]fileCheck
 	check := func(ref *AttachmentRef) error {
@@ -38,10 +38,7 @@ func validateTaskFiles(task *Task) error {
 				err = checkFileType(v.MIMEType)
 			}
 		})
-		if err != nil || msg.Continuation == nil {
-			return err
-		}
-		return msg.Continuation.checkFiles(check)
+		return err
 	}
 	for i, msg := range task.Instructions {
 		if err := validate(msg); err != nil {

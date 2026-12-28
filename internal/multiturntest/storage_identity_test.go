@@ -22,9 +22,9 @@ import (
 // Keep the source run fixed. Generating new identities or timestamps changes both the JSON
 // size and the compression result, even when the same twelve turns complete.
 func BenchmarkRunViewDisplay(b *testing.B) {
-	wire, err := os.ReadFile("testdata/storage/v5-display-12.json")
+	wire, err := os.ReadFile("testdata/storage/v6-display-12.json")
 	require.NoError(b, err)
-	require.Equal(b, "975d3eae4f2a56e880be6198beac08915fb0bbbac199f494d4606978095a0e1a",
+	require.Equal(b, "709a4cdb05746f7ba1935014a8b03edc42f9756bc9f3234ba692a9f5dcdfbd3c",
 		fmt.Sprintf("%x", sha256.Sum256(wire)))
 	codecs := gent.NewCodecRegistry()
 	var view gent.RunView
@@ -87,9 +87,9 @@ func TestCloneKeepsLiveAndDetachedFormsOfOneBatch(t *testing.T) {
 // A worker can receive a queued task before it creates an execution context.
 func fixedUpload(t *testing.T) *gent.Task {
 	t.Helper()
-	data, err := os.ReadFile("testdata/storage/v5-global-task.json")
+	data, err := os.ReadFile("testdata/storage/v6-global-task.json")
 	require.NoError(t, err)
-	require.Equal(t, "d78151c809d2d3be81c9c330d2d9212ce33a912802b8c6fc1c0104ff5dd21e1b",
+	require.Equal(t, "088b79244b48ca6fa76ff74d44c9b1df6bf820e0b0f0eb2ca3fa3dd13869bc57",
 		fmt.Sprintf("%x", sha256.Sum256(data)))
 	var task *gent.Task
 	require.NoError(t, gent.NewCodecRegistry().Unmarshal(data, &task))
@@ -115,11 +115,11 @@ func TestFixedGlobalAttachment(t *testing.T) {
 	assert.Equal(t, []gent.AttachmentRef{*ref}, files.Writes())
 }
 
-// The fixed v5 archive contains references to two distinct files. Restoring a typed image
+// The fixed v6 archive contains references to two distinct files. Restoring a typed image
 // result or reading its native evidence must fetch only the referenced image.
 func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
-	const name = "testdata/storage/v5-files.zip"
-	const digest = "dc7c91c5f6b2ae7f0a83195566b84296d42f75c264df2f2b838e136b8e936d6c"
+	const name = "testdata/storage/v6-files.zip"
+	const digest = "b94d1d5a30d11f09d270ea76e93a0ef19407171f181225ece11c0f71fa96212a"
 	data, err := os.ReadFile(name)
 	require.NoError(t, err)
 	require.Equal(t, digest, fmt.Sprintf("%x", sha256.Sum256(data)))
@@ -127,7 +127,7 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 	require.NoError(t, err)
 	run := string(fixtureFile(t, fixture, "run"))
 	image := fixtureFile(t, fixture, "output.png")
-	imageRef := tt.FileRef(t, "12954064-77cd-4ecd-9121-5e7ca6c3bb12", "image/png", image)
+	imageRef := tt.FileRef(t, "33fbe9a8-3c21-4904-9b13-f3c771de11b5", "image/png", image)
 	pdf := tt.FileRef(t, "c5c3214d-cb03-4c4a-ac16-c6b4ef97e62a", "application/pdf",
 		fixtureFile(t, fixture, "input.pdf"))
 	task := gent.NewTask(gent.TextPart("Read the PDF."), pdf)
@@ -196,8 +196,8 @@ func TestFixedRunReceiptsAndContinuation(t *testing.T) {
 		expected expected
 	}
 	for _, test := range []testCase{
-		{input{"v5.zip"},
-			expected{"150ca75fd60edd2f6114d51f771e3419877fcbfe6cc8eb303159df434b4cc17d"}},
+		{input{"v6.zip"},
+			expected{"4f6f72a5ac03580f0b312925d2b85c0024358d92156371373e30975fba3c9a65"}},
 	} {
 		t.Run(test.input.name, func(t *testing.T) {
 			data, err := os.ReadFile("testdata/storage/" + test.input.name)
@@ -233,8 +233,19 @@ func TestFixedRunReceiptsAndContinuation(t *testing.T) {
 					require.Equal(t, gent.RestoreReady, handle.Status, handle.Detail)
 					task, err := handle.Context.Task()
 					require.NoError(t, err)
-					assert.Equal(t, []json.RawMessage{json.RawMessage(` { "text": "\u0041" } `)},
-						task.Messages[0].Continuation.Items)
+					assert.Equal(t, &gent.Task{Messages: []*gent.ModelMessage{
+						gent.TextParts(gent.ChatMessageTypeAI, "Earlier."),
+						gent.TextParts(gent.ChatMessageTypeHuman, "Read."),
+					}}, task)
+					if head == 3 {
+						var items []json.RawMessage
+						for _, event := range view.Activity {
+							if call, ok := event.Payload.(*gent.AfterModelCallEvent); ok {
+								items = append(items, call.Response.Choices[0].Continuation.Items...)
+							}
+						}
+						assert.Equal(t, []json.RawMessage{json.RawMessage(` { "text": "\u0041" } `)}, items)
+					}
 					var value string
 					var result *gent.ExecutionResult
 					if head == 3 {

@@ -60,7 +60,7 @@ func FuzzSavedDocument(f *testing.F) {
 	})
 }
 
-// Change the authenticated v5 body so random input reaches its text dictionary, typed root,
+// Change the authenticated v6 body so random input reaches its text dictionary, typed root,
 // expansion limits, and table reader. Reuse the stored data only after it passes all checks.
 func FuzzRunDocument(f *testing.F) {
 	codecs := NewCodecRegistry(WithCodecCompression(CodecCompressionNone),

@@ -14,7 +14,7 @@ import (
 // Check declarations independently of the reader. A field rename or type change can
 // invalidate a receipt even when a same-version round trip still succeeds.
 func TestFixedWireDeclarations(t *testing.T) {
-	const path = "../multiturntest/testdata/storage/v5-wire-identities.json"
+	const path = "../multiturntest/testdata/storage/v6-wire-identities.json"
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	var baseline struct {

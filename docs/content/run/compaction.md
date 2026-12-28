@@ -16,15 +16,23 @@ prefix stays unchanged. Saved request evidence shows the content sent through th
 
 {{example:compaction-retention}}
 
-The allowance measures content bytes, not model tokens. Zero selects the default 32 KiB allowance.
-Saved origin determines eligibility. Generated corrections, tool guidance, and summaries do not
-become user input merely because they have a user role.
+Standard summarization keeps the current task intact across repeated compactions and
+`Continue`. This includes the user's exact words, files and caller-supplied assistant messages. A
+registered renderer can still update keyed application text. The model must have room
+for the task, the system instructions and the other selected messages.
+
+Only user prompts from **earlier turns** use the allowance. A new turn makes the previous
+turn eligible at the next compaction. Zero selects the default of 32 KiB of content.
+Saved origin determines eligibility. Generated corrections, tool guidance and summaries
+keep their own rules even when the model sees them in the user role.
 
 Gent keeps the newest consecutive messages that fit. If any are missing, Gent reserves
 space for one complete omission notice, then works backwards. It stops at the first message
-that does not fit. For example, `Do not book this visit.` takes 23 UTF-8 bytes. With an
-allowance of 21 bytes and `Marker: "[cut]"`, only the notice remains. The summary model still
-receives the complete instruction on that pass. Check permission again at the write tool.
+that does not fit. For example, `Do not book this visit.` takes 23 UTF-8 bytes. Gent keeps
+the whole sentence in the current turn. If it is the only earlier prompt in the next turn,
+an allowance of 21 bytes with `Marker: "[cut]"` leaves only the notice in its place. The
+summary model receives the complete instruction on that pass. Check permission again at
+the write tool.
 
 A caption and its file stay together. Gent counts the file size from the reference without
 opening it. A tool request and its replies also form one group. The default budget for
@@ -34,8 +42,8 @@ opening it. A tool request and its replies also form one group. The default budg
 | Main request after standard compaction | Source |
 | --- | --- |
 | System prefix | The accepted instructions for this turn |
-| Context and user messages | Refreshed keys and retained prompts in source order |
-| Summary | The previous active summary, user input and older eligible work |
+| Prompts | Earlier prompts that fit, the current task and active keys in source order |
+| Summary | The active summary, earlier prompts, the refreshed task and older work |
 | Protected messages | Required corrections and pinned work |
 | Recent work | Complete groups from the recent window |
 
@@ -44,15 +52,36 @@ each key once. A missing renderer, invalid text or an exceeded byte limit fails 
 The optional third argument to `WithContextRefresh` sets a separate limit for that block.
 Zero means no limit. Unused registrations do no work.
 
-Retention runs only at compaction boundaries. Requests can grow by appending messages between those
-boundaries. This can help provider cache reuse, but it does not guarantee a hit.
+### Keep an unchanged prefix
+
+The main model sees a human-role block for each application message. Gent escapes the key
+and text. Use stable names without secrets. Earlier blocks explain past actions. The highest
+revision for a key supplies its entire current value.
+
+| New task or refresh | Main request |
+| --- | --- |
+| First value A | Gent adds revision 1. |
+| A again, or key omitted on the next turn | The active block stays at revision 1. |
+| New task supplies B | Gent appends revision 2 and keeps revision 1 in place. |
+| New task returns to A | Gent appends revision 3. |
+| Standard compaction | Keep the latest block. Only a change advances its revision. |
+
+Gent compares the ordered text parts exactly. It preserves the submitted message order.
+If the user puts a new question before an unchanged block, the block moves after the
+question with its existing revision. An unchanged prefix can help a provider reuse cached
+input. It cannot guarantee a cache hit. Earlier revisions still use context space.
+
+On each standard pass the summary model gets the earlier prompts, complete refreshed task
+and eligible older work in source order. It sees application text marked as current data
+without the key or revision. The main request keeps the prompts before the summary.
+Use the application's current state to check write permissions and other preconditions.
 
 ## Use a sliding window
 
 {{example:compaction-window}}
 
-A window drops older active entries without creating an LLM summary. It preserves required contracts
-and the original archive. Choose the strategy according to the context your loop needs.
+A window drops older active entries without creating an LLM summary. It can drop current task
+messages too. It preserves required groups and the original archive.
 
 ## Attach the selected configuration
 
@@ -80,7 +109,7 @@ keep per-run progress in an unsaved shared strategy instance.
 
 ## Replace retention
 
-This strategy omits explicit user messages and retains the omission notice:
+This example omits all earlier user prompts. Gent adds the omission notice if needed.
 
 {{example:retention-custom}}
 
@@ -88,9 +117,9 @@ Set it on the summarization `strategy` from the first example, before creating t
 
 {{example:compaction-retention-use}}
 
-A retention strategy receives read-only handles. Return a subset in input order. Gent
-checks identity, order and size, then adds any required notice. Keep external work, writes
-and model calls outside the retention callback.
+Standard summarization gives the retention callback read-only handles for earlier prompts
+only. Return a subset in input order. Gent checks identity, order and size. Keep external
+work, writes and model calls outside the retention callback.
 
 ## Supply a strategy
 
@@ -118,22 +147,29 @@ request. Inspect that request in RunView.
 | Selection | Contents |
 | --- | --- |
 | `Active` | The current conversation in prompt order |
-| `Task` | Active input from the current task and active keyed context |
+| `Task` | Current input and the latest active value for each key |
 | `Users` | User prompts still active across turns |
 | `Work` | Eligible assistant messages, tool groups and steering |
 | `Protected` | Groups that every plan must preserve |
 | `ActiveSummaries` | Summaries that still participate in the conversation |
 
-These selections can overlap. A question can appear in both `Task` and `Users`. An imported
-tool exchange can appear in both `Task` and `Work`. Choose each source once per request.
-Gent rejects duplicate sources, conflicting replacements and partial groups. Equal text in
-different messages remains valid.
+A question can appear in both `Task` and `Users`. An assistant message supplied by the
+caller can appear in both `Task` and `Work`. Choose each source once per request. Gent
+rejects duplicate sources, conflicting edits, foreign handles and partial groups. Two
+messages with the same text can have different identities.
 
-`Get` finds a key within a selection. `Replace` changes only application text. Use `Get`
-again for the new handle. `InsertBefore` and `InsertAfter` accept content parts at group
-boundaries. Insertions expire at the next standard compaction. `Remove` drops whole optional
-groups. `IsSteering` identifies injected guidance. `Split` counts groups from the end.
-`InOrder` merges selections by source position.
+Use `earlier, err := session.Remove(session.Users, session.Task...)` to select earlier
+prompts. Use `current, err := session.Intersect(session.Users, session.Task...)` to select
+current prompts. Both compare identities and keep source order. Absent and repeated targets
+have no effect. A custom strategy can summarize the entire task and keep only the summary
+and required groups.
+
+`session.Get(session.Active, key)` finds all versions in selection order.
+`session.GetLatest(session.Task, key)` returns the last accepted match and a boolean.
+Reordering a selection cannot change which match is latest. `Replace` edits application text.
+`InsertBefore` and `InsertAfter` add guidance at group boundaries. It expires at the next
+standard compaction. `IsSteering` identifies injected guidance. `Split` counts groups from
+the end. `InOrder` merges selections by source position.
 
 Each operation returns independent slice slots. The handles and their parts are read-only.
 Use them within the current attempt. `Info.Stats` records the counters and gauges before the
@@ -146,7 +182,8 @@ summarizes A and B but also keeps both exchanges verbatim. When it passes that s
 A, B and C to `Summarize`, only C enters as new work. Gent tracks source identities with
 the accepted summary. Identical calls with different identities count separately. Dropping
 the summary also drops its coverage. If a Hook changes the summary request, Gent can send
-the original work again on a later pass. Coverage records delivery, not model recall.
+the original work again on a later pass. A current task message always enters the standard
+summary request, even when a previous summary already used it.
 
 ## Inspect tool calls
 
@@ -186,8 +223,5 @@ Continue reuse the saved selection. Recover from [recorded batches or a RunState
 and its tail](/storage/restore/). The original task, previous versions and source links
 remain available in the archive.
 
-When you [upgrade a worker](/storage/codecs/#upgrade-gent-with-saved-runs), an older v5
-summary can lack coverage information. Gent then sends the selected work again. This
-preserves evidence when the worker cannot tell what the old summarizer received. A saved
-user message that an older worker had shortened stays as saved. Gent never reloads the
-omitted text from the archive during compaction.
+[Upgrade readers and workers together](/storage/codecs/#upgrade-gent-with-saved-runs).
+Storage v6 preserves the accepted revisions across recovery.

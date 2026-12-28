@@ -26,6 +26,13 @@ func human(text string) *gent.ModelMessage {
 	return gent.TextParts(gent.ChatMessageTypeHuman, text)
 }
 
+func contextBlock(key string, revision int, body string) string {
+	const format = `Application data. For each key, use the highest revision as a complete replacement.
+Earlier revisions only explain past actions.
+<context key="%s" revision="%d">%s</context>`
+	return fmt.Sprintf(format, key, revision, body)
+}
+
 func memoryTask() *gent.Task {
 	return &gent.Task{
 		Instructions: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem, "Rules.")},
@@ -138,9 +145,21 @@ func (r *renders) refresh(ctx context.Context, in *gent.ContextRefreshInput) (
 
 func refreshWorker(t *testing.T, r *renders, override ...gent.CompactionStrategy) *worker {
 	t.Helper()
+	return runRefreshScript(t, r, refreshScript(t), override...)
+}
+
+func refreshScript(t *testing.T) *genttest.Harness {
+	t.Helper()
 	h := genttest.NewHarness(t, genttest.Script{genttest.ToolCall{Name: "advance"},
 		genttest.ToolCall{Name: "advance"}, genttest.Answer{Text: "Done."}})
 	h.ForModel("summary").Respond(genttest.Answer{Text: "S1"}, genttest.Answer{Text: "S2"})
+	return h
+}
+
+func runRefreshScript(
+	t *testing.T, r *renders, h *genttest.Harness, override ...gent.CompactionStrategy,
+) *worker {
+	t.Helper()
 	chain := toolchain.New().RegisterTool(gent.DefineTool("advance", func(
 		ctx context.Context, data gent.LoopData, _ struct{},
 	) (*gent.ToolExecutionResponse, error) {
@@ -154,6 +173,7 @@ func refreshWorker(t *testing.T, r *renders, override ...gent.CompactionStrategy
 	}).RegisterCodecs(codecs))
 	db := &store{registry: codecs}
 	strategy := compaction.NewSummarization("summary", format.NewXML()).
+		WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 1, Marker: "!"}).
 		WithContextRefresh("absent", r.refresh).
 		WithContextRefresh("static", r.refresh).
 		WithContextRefresh(memoryKey, r.refresh, 2).
@@ -203,9 +223,9 @@ func verifyRefresh(t *testing.T) {
 	require.Len(t, requests, 3)
 	for i, request := range requests {
 		wantMessages := []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem, "Rules."),
-			human("Ask."), human("A0"), human("Also."), human("Same")}
+			human("Ask."), human(contextBlock(memoryKey, i+1, fmt.Sprint("A", i))), human("Also."),
+			human(contextBlock("static", 1, "Same"))}
 		if i > 0 {
-			wantMessages[2].Parts = []gent.ContentPart{gent.TextPart("A"), gent.TextPart(fmt.Sprint(i))}
 			wantMessages = append(wantMessages, gent.TextParts(gent.ChatMessageTypeAI, summaryText(i)))
 		}
 		assert.Equal(t, wantMessages, request.Messages)
@@ -309,7 +329,7 @@ func TestConcurrentStrategies(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, "Done.", answer)
 			if err == nil {
-				assert.Equal(t, fmt.Sprint(i), gent.ContentText(
+				assert.Equal(t, contextBlock(memoryKey, 1, fmt.Sprint(i)), gent.ContentText(
 					w.h.ModelRequests(gent.DefaultModelId)[2].Messages[2].Parts))
 			}
 		}()

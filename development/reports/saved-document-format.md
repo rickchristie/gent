@@ -1,8 +1,10 @@
 # Saved document format
 
-Storage v5 and run schema 8 start the current persistence guarantee under
-[D149](../../req-multi-turn.md#storage-compatibility-from-v5). The reader rejects storage v4 and
-earlier. The measurements below record earlier formats and do not describe the size of v5 runs.
+This report describes the released v5 format and run schema 8 under
+[D149](../../req-multi-turn.md#storage-compatibility-from-v5). The v5 reader rejects storage
+v4 and earlier. The [approved v6 reset](../../req-multi-turn.md#storage-reset-to-v6)
+supersedes this report's compatibility rules for the next implementation. The measurements
+below cover earlier formats and do not describe the size of v5 runs.
 
 ## Run documents in v5
 
@@ -471,7 +473,7 @@ constructing the output buffer or hashing it. It runs the same codec and expansi
 
 ## Reading old runs after an upgrade
 
-Keep the original bytes. New Gent releases must read all documents from v5 onward and append new
+Under D149, releases within the v5 baseline must read the original documents and append new
 batches to the recovered run without a storage migration. Keep the appropriate historical reader
 and convert Gent-owned data in memory as necessary. Application code continues to use
 `Unmarshal`, `UnmarshalRunState`, `Apply`, and `Restore`.

@@ -10,8 +10,8 @@ import (
 // ModelMessage is the provider-neutral request message. Continuation contains the exact ordered
 // provider items for an assistant turn. An adapter must preserve them or reject the request.
 type ModelMessage struct {
-	// ContextKey identifies a text-only application message in Task.Messages. Gent keeps
-	// the key in the task and history. Providers receive only the content.
+	// ContextKey identifies a text-only application message in Task.Messages. ReAct sends
+	// the key and revision to the main model. Never put secrets in a key.
 	ContextKey   string `json:"contextKey,omitempty"`
 	Role         ChatMessageType
 	Parts        []ContentPart
@@ -19,7 +19,7 @@ type ModelMessage struct {
 }
 
 // WithContextKey marks one human-role message as refreshable application context.
-// Use a stable, nonblank key once per task. A later task can replace the same key.
+// Use a stable, nonblank key once per task. Changes append a complete revision.
 func (m *ModelMessage) WithContextKey(key string) *ModelMessage {
 	if key == "" {
 		panic("gent: empty context key")

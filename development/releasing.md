@@ -51,7 +51,9 @@ a Chromium executable. Set `RELEASE_REPORT_DIR` to choose the log folder.
 
 The root suites read the fixed persistence corpus in
 [`internal/multiturntest/testdata/storage`](../internal/multiturntest/testdata/storage/README.md).
-Keep the corpus from storage v5 onward. Add files for each new representation or run schema.
+The [storage baseline](../req-multi-turn.md#storage-reset-to-v6) is v6 with run schema 9.
+Check the fixed v6 runs and rejection of older formats on every root. Keep all supported
+representations from this baseline. Add files for each new representation or run schema.
 Verify old receipts, archive content, and continuation with the current writer before release.
 An encoder and decoder built from the same revision cannot establish upgrade compatibility alone.
 

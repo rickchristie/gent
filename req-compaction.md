@@ -2,10 +2,19 @@
 
 **Implemented on 2026-12-27.** C12 through C26 define the public API. The owner's request to
 implement the refactor supersedes the design-only restriction in C01.
-Keep the current summary prompt for this refactor. The earlier research on prompts and
-budgets is separate. See [the multi-turn contract][current-compaction].
+The refactor kept the original summary prompt. C32 revises the guidance on application
+context and what the next agent receives. The earlier research on prompts and budgets
+is separate. See [the multi-turn contract][current-compaction].
 Source review date: 2026-11-09. Prompt review updated: 2026-11-11.
 Context refresh and strategy authoring review: 2026-12-27.
+
+**2026-12-28.** C27 changes standard summarization. Only earlier turns use the historical
+allowance. C28 sets the retention rule for future live user steering. D28 still defers the
+input API.
+
+**Implemented on 2026-12-28.** C29 through C33 cover identity filters, conversational
+input, the full summary source and [appending changed context](#appending-changed-context).
+The owner approved a [clean storage reset](req-multi-turn.md#storage-reset-to-v6) for this work.
 
 ## Status rules
 
@@ -89,11 +98,46 @@ approval to adjacent proposals.
   or automatic write filter. A developer can adapt the standard strategy to keep a policy
   exchange. Do not add a standard option for keeping the last call. Source: the owner's
   two exclusions in the tool inspection review.
+- **C27 — Keep the current task, 2026-12-28.** Standard summarization must keep the current
+  task verbatim through every compaction and recovery. Apply the user allowance only to
+  earlier turns. Keep the summary after the prompts. At the historical cutoff, keep complete
+  messages under C19. Messages from one earlier task can fall on opposite sides of the cutoff.
+  C12 still governs keyed application context. The owner approved these rules in the review
+  of the two-turn room search. Custom strategies can summarize the task itself.
+- **C28 — Protect accepted user steering, 2026-12-28.** Once Gent supports live input,
+  standard summarization must keep each accepted user correction verbatim for the rest
+  of its turn. Use the same selection as C27. A later turn can retain each earlier
+  correction as a whole message. Source: the owner's decision on active user steering
+  and the scope of standard summarization.
+- **C29 — Filter by identity, 2026-12-28.** Replace `SplitTask` with variadic `Remove`
+  and `Intersect`. Both preserve input order, independent slice slots and complete groups.
+  Ignore absent and repeated targets. Reject foreign handles and conflicting edits.
+  Source: the owner's approval to remove `SplitTask` in the keyed context review.
+- **C30 — Inspect keyed messages, 2026-12-28.** `Get` selects all matches in the supplied
+  order. `GetLatest` selects the most recently accepted match within that selection.
+  Reordering the same handles must never change the winner. A custom strategy can inspect
+  older versions still present without reading the archive. Source: the owner's explicit
+  approval of acceptance order in the keyed context review.
+- **C31 — Admit conversational content, 2026-12-28.** Allow system instructions, ordinary
+  user and assistant messages and keyed application context in new submissions. Gent owns
+  execution history. Source: the owner's approval of the admission boundary. For accepted
+  saves, see the separate [storage guarantee](req-multi-turn.md#storage-reset-to-v6).
+- **C32 — Summarize the complete current task, 2026-12-28.** On each standard pass, send
+  the refreshed task once in source order. Keep every caller-supplied assistant message
+  in both the summary request and the next main request, even after a prior summary saw
+  it. Coverage can exclude repeated agent work only. Distinguish application data from
+  user input. Apply C27 and C28 to the main call. See [summary input](#standard-summary-input).
+  Source: the owner's confirmation of whole-task protection for assistant dialogue.
+- **C33 — Show keys and revisions, 2026-12-28.** Send the escaped key and its accepted
+  revision to the main model. Preserve unchanged blocks and append changed values. At
+  standard compaction keep the latest value for each key. The owner approved model-visible
+  keys. C32 governs the separate summary request.
 
 ## Keyed context and custom strategies
 
 **Locked for the refactor, 2026-12-27.** C12 through C26 apply here, including
-[tool inspection](#tool-calls-and-policy-evidence). The examples show the target API.
+[tool inspection](#tool-calls-and-policy-evidence). C27 and C28 define
+[standard retention](#current-task-and-historical-prompts).
 See the [compaction contract][current-compaction].
 The November comparison later in this document describes an earlier checkout.
 
@@ -119,6 +163,19 @@ When `Config.IncludeOutputInstructions` is enabled, Gent appends the current out
 nonempty guidance once. Gent saves the effective prefix with the turn. `Continue` reuses it.
 `ExecutionContext.Instructions()` reads this prefix. `ExecutionContext.Task()` reads the
 submitted task. Reject system messages inside `Task.Messages`. See [D160][turn-instructions].
+
+Apply C31 to `ValidateTask`, `PrepareTask` and `NewTurn` before storing files or accepting
+input. Require at least one unkeyed human message. Allow ordinary conversational parts,
+including text, data, media and attachment references. Check nested cache wrappers too.
+Reject tool-role messages, call requests or replies, provider continuations on any role
+and Gent execution records such as classified `AssistantContent`. An ordinary assistant
+message can supply earlier dialogue. It cannot certify an action or an accepted outcome.
+Private initial LoopData keeps its separate contract.
+
+Use the same conversation rules for admission and restore. D163 removes all v5 compatibility
+paths, including the need to restore tasks with imported execution evidence. Preserve Gent's
+own model calls, tool groups and native evidence through replay, Restore and Continue. Keep
+opaque continuations out of the summary prompt.
 
 [turn-instructions]: req-multi-turn.md#task-and-effective-system-instructions
 
@@ -192,11 +249,10 @@ func configureVisits(cfg *gent.Config, tokenThreshold float64) error {
 }
 ```
 
-Five recent groups are an example. The existing default is zero. The default user allowance
-is 32 KiB across turns. The accepted `RetentionPolicy` generalizes the current
-`UserMessageRetentionConfig` so the same policy can apply to any selection. Keep a custom
-selection strategy optional. The trigger uses reported iteration usage. It cannot predict
-the exact size of the next request.
+Five recent groups are an example. The default is zero. Under C27, the default 32 KiB
+allowance covers earlier user messages only. A custom strategy can apply `RetentionPolicy`
+to any selection. The trigger uses reported iteration usage. It cannot predict the exact size
+of the next request.
 
 ```go
 func runVisit(
@@ -286,22 +342,67 @@ func memoryPart(data gent.LoopData) (gent.ContentPart, error) {
 
 1. Allow keys on whole, text-only application messages in the human role. Keep the role and
    distinguish the origin from user input. Require a real request. Bind callbacks in trusted
-   code. Keep keys out of provider messages. Reject duplicate keys in a task or configuration.
+   code. Use model-visible names without secrets. Reject duplicate keys in a task or configuration.
 2. At NewTurn, a supplied version supersedes the active version for its key. Omitting a key
    leaves its active conversation message in place. C18 concerns only system instructions.
    A tool update changes LoopData. Refresh occurs at compaction. A tool can return an
    immediate update in its reply if the next call needs it sooner.
-3. Resolve active keys in message order before the standard strategy spends tokens. Skip
-   registrations without active messages. Fail on an active key without its renderer. Exclude
-   keyed blocks from the summary source and the user byte allowance. An older summary or tool
-   result can still mention stale facts. Identify the current memory as data for those fields.
+3. Resolve each current key once in message order before the standard strategy spends tokens.
+   Skip registrations without active messages. Fail on an active key without its renderer.
+   Include the refreshed text as current application data in the summary source. Exclude it
+   from the user allowance. An older summary or tool result can still mention stale facts.
 4. Place one replacement per key in the original order relative to surviving user messages.
    Preserve the main system prefix and the original task. The summary system prompt configures
    only the summary call. Mid-turn changes to system instructions require a separate decision.
 5. Accept the replacements, summary and next selection together. A failed attempt must leave
    the last accepted state usable. Unsaved rendering can repeat. Replay and Restore use accepted
-   text directly. Keep earlier versions and their source links in RunView. Preserve unkeyed v5
-   saves and their original receipts.
+   text directly. Keep earlier versions and their source links in RunView. Preserve all
+   accepted v6 saves and their original receipts.
+
+### Appending changed context
+
+**Locked, 2026-12-28.** The main model sees the application key. Escape the key and text.
+Keep the original message role and the caller's system prefix. The summary model receives
+only the latest refreshed data with its application origin. Keys must be safe to send to
+the main provider. The label is guidance. Applications still enforce write preconditions.
+
+Use a stable key within the run. Give each complete value a revision. For example,
+
+```xml
+Application data. For each key, use the highest revision as a complete replacement.
+Earlier revisions only explain past actions.
+<context key="room:taste" revision="1">Room budget Rp5 million. Near the MRT.</context>
+```
+
+After a search at that budget, append the new value without editing the old message.
+
+```xml
+Application data. For each key, use the highest revision as a complete replacement.
+Earlier revisions only explain past actions.
+<context key="room:taste" revision="2">Room budget Rp7 million.</context>
+```
+
+The MRT preference no longer applies. The earlier search still used Rp5 million.
+Keep labels and revisions in Gent metadata. Never infer them from tags in user or tool text.
+Escape the body for display to the model. Keep original task parts and accepted changes in
+RunView. Keep the current message role and the caller's system prefix.
+
+- A revision counts accepted changes to one key. Start at 1. Compare the ordered parts
+  with the current value before assigning the next revision. An identical resubmission
+  or refresh reuses the same block byte for byte. An omitted key keeps its value. A
+  callback invocation, retry, restore or compaction alone never advances the revision.
+  Preserve submitted task order. If reuse would move a block ahead of an earlier message
+  in the same task, place the block where the caller supplied it even if cache reuse falls.
+- A change back to the first value creates revision 3. Keep revisions stable on exact retry
+  and after restore. Use the same acceptance order as C30. Never mark an old block as
+  current with a flag that would need an edit when the next version arrives.
+- At standard compaction, refresh the latest value once per key. Give both models only
+  the resulting value for that key. Keep its revision if unchanged. Preserve prior versions
+  in the archive. Check actual write preconditions against application state.
+
+For a single key, test A → A → omitted → B → B → A. The active revisions must be
+1 → 1 → 1 → 2 → 2 → 3. Verify identical block bytes on reuse and no rewrite of any earlier
+block when appending a change. A compaction can still change other parts of the request.
 
 ### Write a complete compaction strategy
 
@@ -326,24 +427,27 @@ parts to the session. A strategy never needs a history revision, entry ID or sto
 
 | Input selection | Meaning |
 | --- | --- |
-| `session.Task` | Active conversation input from this task and active keyed application context |
+| `session.Active` | The current conversation in prompt order, before this pass |
+| `session.Task` | Active task input and one current message per active application key |
 | `session.Users` | Active user-authored prompts across turns, before retention |
 | `session.Work` | Eligible work, including assistant messages and complete tool exchanges |
 | `session.ActiveSummaries` | Only summaries still in use |
 | `session.Protected` | Required groups and pinned work outside the recent count |
 
-These are views of the same sources. A question in `Task` can also be in `Users`. An imported
-exchange can occur in both `Task` and `Work`. Choose which occurrence to include in a given
+These are views of the same sources. A question in `Task` can also be in `Users`. A supplied
+assistant message can be in both `Task` and `Work`. Choose one occurrence per
 request. Never identify a source by matching text. Keep the original submission in RunView
 and `ExecutionContext.Task()`. A later compaction starts from the accepted edits.
 
 | Session operation | Result |
 | --- | --- |
-| `Get(msgs, key)` | One keyed message and a found flag |
+| `Get(msgs, key)` | All matches in selection order, empty if none |
+| `GetLatest(msgs, key)` | The most recently accepted match in this selection and a found flag |
 | `Replace(msgs, msg, parts...)` | A selection with new application content at that position |
 | `InsertBefore(msgs, msg, parts...)` | A selection with one new message before the target |
 | `InsertAfter(msgs, msg, parts...)` | A selection with one new message after the target |
-| `Remove(msgs, targets...)` | A selection without those messages |
+| `Remove(msgs, targets...)` | Messages in the input outside the target set |
+| `Intersect(msgs, targets...)` | Messages in the input inside the target set |
 | `Split(msgs, n)` | Older groups and the last n complete groups |
 | `Retain(msgs, policy)` | Whole messages within the allowance, in input order |
 | `ToolCalls(msgs)` | Managed calls in this selection, in original call order |
@@ -362,6 +466,24 @@ This includes overlapping input views, both results of `Split`, `InOrder`, no-op
 full-fit retention. A returned plan must keep its order if the caller later edits a slice.
 Share immutable content, including large text and file references. Never download files for
 selection or lookup. Validate selections before a managed call or acceptance.
+
+Both filters return `(Messages, error)`. Check identity and version, never text or key
+equality. An absent target from this session is harmless. An edit competing with a
+different version of the same source is an error, even when the target handle is absent.
+Repeated targets are harmless. Duplicate sources in the input remain invalid under C24.
+With no targets, `Remove` returns an independent copy and `Intersect` returns no messages.
+Reject a result that splits a group. A filter can set aside a complete protected group
+already present in another selection. `Compose` still requires every protected group.
+
+Use `session.Get(session.Active, key)` to inspect all matching occurrences available in
+this pass. Use `session.GetLatest(session.Task, key)` to read the current value. The key
+can identify several successive accepted messages. Each has its own source. Two edits
+of a single source are competing versions. Neither lookup reloads discarded history.
+
+Under C30, suppose Gent accepted A₁, B₂ and A₃ for one key. The two A messages have
+the same text. For the selection [A₃, B₂, A₁], `Get` returns that order and `GetLatest`
+returns A₃. For [B₂, A₁], it returns B₂. Resolve this from accepted source order even
+after restore. A local replacement keeps its source and supplies the edited value.
 
 Go assignment and manual reslicing inside application code keep normal Go semantics. Use a
 session operation to make a new selection. The isolation guarantee applies to Gent's results.
@@ -384,7 +506,7 @@ type BTRStrategy struct {
 func (s *BTRStrategy) Compact(
     ctx context.Context, session *gent.CompactionSession,
 ) (*gent.CompactionPlan, error) {
-    memory, ok := session.Get(session.Task, memoryKey)
+    memory, ok := session.GetLatest(session.Task, memoryKey)
     if !ok {
         return nil, fmt.Errorf("btr: missing context %q", memoryKey)
     }
@@ -451,7 +573,7 @@ used for the main request can still contain the steering.
 func prepareSource(
     session *gent.CompactionSession, older gent.Messages, replacement gent.ContentPart,
 ) (gent.Messages, error) {
-    if msg, ok := session.Get(older, "policy:context"); ok {
+    if msg, ok := session.GetLatest(older, "policy:context"); ok {
         updated, err := session.Replace(older, msg, replacement)
         if err != nil {
             return nil, err
@@ -459,19 +581,17 @@ func prepareSource(
         older = updated
     }
 
-    if steering, ok := session.Get(older, "policy:reminder"); ok {
-        return session.Remove(older, steering)
-    }
-    return older, nil
+    reminders := session.Get(older, "policy:reminder")
+    return session.Remove(older, reminders...)
 }
 ```
 
-- Each application key identifies one active message. Use `msg.IsSteering()`
+- Each application key has one current value. Use `msg.IsSteering()`
   to select repeated steering by saved origin and purpose. A human role or a text match
   cannot identify steering. Required corrections remain in `session.Protected`.
 - A handle identifies one version in this attempt. Insertion never changes an existing
-  handle. After replacement, use `Get` again for the new version. The original handle remains
-  valid in the original selection. Fail on foreign, stale or absent targets.
+  handle. After replacement, use `GetLatest` on the result. The original handle remains
+  valid in the original selection. Replacement and insertion require an exact target.
 - `Replace` preserves application origin, position, role and key. Restrict replacements to
   text-only application messages. A strategy can exclude user evidence from a selection.
   It cannot rewrite what a user said or what a tool returned.
@@ -499,13 +619,59 @@ func withoutSteering(
 }
 ```
 
+#### Current task and historical prompts
+
+Under C27, keep the current task once in its submitted order, including all parts of each
+message. Preserve the effective system prefix separately. Merge the surviving earlier prompts,
+active keyed blocks and current input in source order. Then add the rolling summary, protected
+groups and recent work. Select each source only once, even when it belongs to multiple
+selections. A summary that quotes a request cannot replace the original request.
+
+For example, both turns supply a preference under `room:taste`, followed by a question.
+Turn 2 supersedes the first preference at admission. After compaction the main request contains
+the system prefix, any retained Turn 1 question, the current preference, the Turn 2 question
+and the summary. Only the Turn 1 question uses the historical allowance. Replacing a key does
+not cause an omission notice. The archive keeps both submissions, even if their text matches.
+
+At the next `NewTurn`, the previous turn's user messages become eligible for retention.
+Apply the cutoff only when compaction runs. `Continue` stays in the same turn. Preserve the
+accepted selection on replay. Do not restore previously omitted history from the archive.
+
+**C28, for future live steering.** Keep user corrections accepted in the current turn
+verbatim in acceptance order alongside the task. Keep the original submission unchanged.
+When the next turn starts, each earlier correction becomes eligible as a separate complete
+message. Identify user corrections by their saved source and turn. Generated tool feedback
+and output corrections keep their own rules. D28 still defers the live input API.
+
+For example, suppose Turn 1 contains a question and a later correction. Turn 2 has
+the same structure. A compaction in Turn 2 can keep both earlier messages, only the
+correction or neither. Both Turn 2 messages must stay in order before the summary.
+Only accepted input qualifies. A queued correction must not enter the prompt early.
+
+These are rules for standard summarization. `Compose` never inserts optional messages.
+A custom strategy can summarize the complete task and keep only the summary and required
+groups. The filters follow source identity, even when two turns use identical text.
+Each result keeps its input order and owns its slice slots.
+
 #### Retention on any selection
 
 The same operation works for user text, task messages, optional work or a custom selection.
 
 ```go
 func keepUsers(session *gent.CompactionSession) (gent.Messages, error) {
-    return session.Retain(session.Users, &gent.RetentionPolicy{MaxBytes: 32 * 1024})
+    earlier, err := session.Remove(session.Users, session.Task...)
+    if err != nil {
+        return nil, err
+    }
+    current, err := session.Intersect(session.Users, session.Task...)
+    if err != nil {
+        return nil, err
+    }
+    retained, err := session.Retain(earlier, &gent.RetentionPolicy{MaxBytes: 32 * 1024})
+    if err != nil {
+        return nil, err
+    }
+    return session.InOrder(retained, current), nil
 }
 
 func keepWork(session *gent.CompactionSession, work gent.Messages) (gent.Messages, error) {
@@ -513,25 +679,9 @@ func keepWork(session *gent.CompactionSession, work gent.Messages) (gent.Message
 }
 ```
 
-`Retain` charges the selection supplied to it. The standard strategy applies the user allowance
-only to `session.Users`. It keeps fresh keyed context separately. To reproduce that policy after
-refresh, select the application messages from the updated task and merge them with retained users.
-Run this example with the updated task before any optional reminder is inserted.
-
-```go
-users, err := keepUsers(session)
-if err != nil {
-    return nil, err
-}
-var application gent.Messages
-for _, msg := range task {
-    if msg.ContextKey() != "" {
-        application = append(application, msg)
-    }
-}
-prompts := session.InOrder(application, users)
-return session.Compose(prompts, summary, session.Protected, recent)
-```
+`Retain` charges the supplied selection. `keepUsers` returns user prompts only. A strategy
+that includes the complete refreshed task already has the current prompts. It only needs
+to select the earlier prompts with `Remove`.
 
 `keepWork` illustrates a separate allowance. For example, a strategy can summarize all work
 and also keep the most recent 8 KiB verbatim. The coverage rule below prevents repeated
@@ -544,15 +694,81 @@ Preserve source order. Never skip a newer message to fill spare bytes with an ol
 Count every part. An attachment and its caption stay together. A tool request and its replies
 stay together. An allowance smaller than the notice is an invalid configuration.
 
-For example, `Do not book this visit.` takes 23 UTF-8 bytes. With a 21-byte allowance and
-`[cut]` as the configured notice, the previous implementation produced `[cut]book this visit.`
+For example, the earlier message `Do not book this visit.` takes 23 UTF-8 bytes. With a 21-byte
+allowance and `[cut]` as the notice, the previous implementation produced `[cut]book this visit.`
 The new selection contains only the notice. The summary model receives the complete original
 before retention. At 23 bytes with no prior omission it fits exactly, with no notice.
 
 Keep the notice separate from user text and preserve its framework origin. Carry prior omissions
-through repeated compaction without stacking notices. An empty user selection is valid under
-D110. Summarization cannot guarantee that a model will retain a prohibition. An application
-that requires permission for a booking should check that permission when executing the tool.
+through repeated compaction without stacking notices. All earlier user messages can fall
+outside the allowance. Summarization cannot guarantee that a model will retain a prohibition.
+An application that requires booking permission should check it when executing the tool.
+
+#### Standard summary input
+
+Use the original handles in `session.Task` for membership tests. Use the refreshed
+`task` in both requests. A renderer can produce a new handle for a message that still
+has its original source. Comparing this edit with the original during filtering would
+create a version conflict.
+
+```go
+task, err := s.refreshTask(ctx, session)
+if err != nil {
+    return nil, err
+}
+earlier, err := session.Remove(session.Users, session.Task...)
+if err != nil {
+    return nil, err
+}
+retained, err := session.Retain(earlier, s.userRetention)
+if err != nil {
+    return nil, err
+}
+work, err := session.Remove(session.Work, session.Task...)
+if err != nil {
+    return nil, err
+}
+protected, err := session.Remove(session.Protected, session.Task...)
+if err != nil {
+    return nil, err
+}
+older, recent := session.Split(work, s.keepRecent)
+source := session.InOrder(session.ActiveSummaries, earlier, task, older)
+summary, err := session.Summarize(ctx, source, options)
+if err != nil {
+    return nil, err
+}
+return session.Compose(session.InOrder(retained, task), summary, protected, recent)
+```
+
+Here `options` holds the configured summary role, format and prompts. Validate all
+selections before the model call. Give the summary model all available earlier prompts
+before this pass applies its cutoff. The main model gets the retained subset. Supply the
+effective system prefix separately as read-only context. Preserve source order and all
+current task parts, including caller-supplied assistant dialogue. Keep recent work and
+protected groups outside the summary unless they belong to the task. Never include
+superseded keyed blocks in the standard summary input.
+
+Identify each refreshed block as **current application context** using its saved origin.
+Omit the key from the summary request. Preserve user and assistant attribution.
+The summary model receives the rendered data, even if it uses a different provider from
+the main model. Only render data suitable for both. Never send private LoopData itself.
+
+Update the default guidance wherever it describes what the next agent receives. The
+next agent also receives the current task. Apply the following guidance to the default
+summary prompts. Preserve caller-supplied prompt templates.
+
+> Current application context represents the latest known application state. Use it to
+> understand the user's goals, constraints and the relevance of prior work. Preserve
+> important decisions and their reasons. Avoid duplicating mutable application state in
+> the summary, because the next agent receives that state directly. Distinguish historical
+> facts from current constraints. Do not present superseded information as current or
+> assume that historical decisions used the current state.
+
+For example, a search used Friday and the user now prefers Saturday. Preserve the date
+used for the search. Never infer that the search checked Saturday. Gent controls the
+source data and instructions. A generated summary cannot enforce permissions or guarantee
+that the model will follow them.
 
 #### Tool calls and policy evidence
 
@@ -832,9 +1048,10 @@ as input. The author does not have to call a separate filter.
 3. Commit coverage together with the summary and active selection. Restore it without reading
    the archive. Never mark work covered on a failed or unaccepted call. Drop stale coverage
    when its summary is discarded or its source is superseded. Keep the original archive.
-4. Preserve deliberate context such as current user input, instructions and required groups.
-   Coverage records delivery. It cannot establish which facts a model retained. When delivery
-   cannot be established, prefer a repeated input to silently losing evidence.
+4. Never suppress a selected current task message, even if an assistant message also
+   belongs to `Work` and a prior summary covered it. Preserve coverage for agent work.
+   Coverage records delivery. It cannot establish which facts a model retained. When
+   delivery is uncertain, supply the input again.
 
 ### Strategy and recovery checks
 
@@ -856,24 +1073,45 @@ expected requests. Repeat with different tool results and with more passes than 
 
 Also test these boundaries.
 
+- Run two standard passes with a refreshed budget, caller-supplied assistant dialogue,
+  an unkeyed question and a tool call. Compare both summary and main requests. Repeat
+  after recovery. Verify attribution, no internal key, complete task on each pass, and
+  agent work covered once. Check an old summary that mentions a different budget.
+- Test absent and repeated targets, foreign handles, conflicting edits, equal text from
+  separate sources, split exchanges and protected overlap. Drop a required group from
+  every selection and verify that composition fails. Test filtered and reordered key
+  selections, no match, and distinct accepted versions with the same key. Repeat the
+  C30 example after full replay and after a RunStateSnapshot plus its accepted tail.
+- Reject new execution evidence at all admission points, including continuations in
+  instructions and nested call parts. Check zero file writes and no acceptance on failure.
+  Restore a fixed v6 run with caller-supplied assistant dialogue and a Gent tool call
+  through both replay paths. Continue and start a new valid turn. Verify receipts and evidence.
 - Run no-work, first, repeated and multi-turn compactions. Keep a group across many passes.
   Move it out of the recent window. Check that retained coverage stays bounded by active work.
 - Mix parallel calls, handled failures, retries, equal text under different identities, native
   continuations, media, pins and required corrections. Change one source version. Cover a
   group for the first time only after it leaves the recent window.
 - Merge or drop active summaries. Test empty, partial and disjoint coverage, a failed summary,
-  a Hook changing the summary input, and a historical v5 save with no coverage information.
+  a Hook changing the summary input, and a summary with no prior coverage.
 - Interleave user messages and application keys. Test missing, duplicate, superseded and
   inherited keys, stale handles, inserts before an existing target, invalid group splits,
   independent drafts, repeated notes, multiple parts, byte limits and UTF-8 boundaries.
+- Test C27 at the exact allowance and one byte over. Keep an oversized current task intact
+  across repeated compactions, pause and Continue. Use two turns with the same key and
+  identical or changed text. Verify the archive, a single active block in its new position,
+  and earlier messages that fit in full, fit in part as whole messages, or all fall outside
+  the budget. Compare full replay and a RunStateSnapshot plus its tail.
+- When live steering is available, test C28 with corrections in both turns. Check the
+  acceptance boundary, repeated compactions, pause, restore and the next turn. Distinguish
+  a queued correction, an accepted user correction and generated guidance with equal text.
 - Test both insertion directions at the first and last message and around complete groups.
-  Test task edits before any retention, a task after the summary and an omitted task. Check
+  With a custom strategy, test task edits, a task after the summary and an omitted task. Check
   that repeated compaction and Restore do not reinsert the original submission.
 - Test an explicit first prefix followed by nil, empty, repeated and changed instructions.
-  Only Restore and Continue of the same turn reuse its saved prefix. Test historical v5
-  prefixes too. Check the exact prefix with output guidance on and off, including
-  after recovery, task omission and repeated compaction. Keep the summary prompt separate.
-  Test imported history, empty retained input, omission notices, Hooks and expiry. Verify the
+  Only Restore and Continue of the same turn reuse its saved prefix. Check the exact prefix
+  with output guidance on and off after recovery, task omission and repeated compaction.
+  Keep the summary prompt separate.
+  Test caller dialogue, empty retained input, omission notices, Hooks and expiry. Verify the
   original task and archive after edits. Opening either must perform zero file reads.
 - Verify independent edits with spare slice capacity, two different replacements for one
   source, duplicate handles, identical text from different sources and overlap across views.
@@ -890,8 +1128,8 @@ Also test these boundaries.
 - Interrupt before and after acceptance, including failed rendering and failed saves. Replay
   all batches, an earlier RunStateSnapshot plus tail and the latest RunStateSnapshot. Continue
   and start a new turn. Verify no accepted refresh runs twice. Test independent concurrent runs.
-- Keep fixed pre-change v5 documents, original receipts and continuation. Reject incompatible
-  new documents explicitly in readers that cannot interpret their semantics.
+- Reject v5 at the storage boundary before decoding any task. Keep fixed v6 documents,
+  original receipts and continuation. Check full replay and RunStateSnapshot plus tail.
 
 ## Prior decisions and dependencies
 
@@ -908,7 +1146,7 @@ earlier rules for inherited caller instructions and boundary truncation in the r
 - D28: defer live user steering and input queues. Existing human text in saved history can still
   be retained; this compaction review does not add an active-turn input API.
 
-Provider-native approaches supply comparison evidence. C12 through C26 and D160 through D161
+Provider-native approaches supply comparison evidence. C12 through C33 and D160 through D163
 govern the refactor wherever earlier notes describe different behavior. The older comparison
 and prompt research below retain their original scope.
 

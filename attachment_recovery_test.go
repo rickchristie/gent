@@ -39,14 +39,28 @@ func TestAttachmentIntegrityAtRead(t *testing.T) {
 	ctx := t.Context()
 	files := genttest.NewAttachmentStore()
 	data := []byte("abcd")
-	task := gent.NewTask(gent.PDFPart(data))
 	item := json.RawMessage(fmt.Sprintf(`{"body":"%s"}`, base64.StdEncoding.EncodeToString(data)))
-	task.Messages[0].Continuation = &gent.ProviderContinuation{
-		Provider: "fixture", Items: []json.RawMessage{item}}
-	prepared, err := gent.NewCodecRegistry().PrepareTask(ctx, task, files)
+	response := &gent.ProviderContinuation{Provider: "fixture", Items: []json.RawMessage{item}}
+	refusal := &gent.ModelRefusal{Code: "unsupported", Content: []gent.ContentPart{gent.PDFPart(data)}}
+	model := tt.NewMockModel().AddRawResponse(&gent.ModelCallResponse{Choices: []*gent.ContentChoice{{
+		Completion:   gent.ModelCompletion{Status: gent.ModelStatusRefused, Refusal: refusal},
+		Continuation: response,
+	}}})
+	var native *gent.ProviderContinuation
+	recorder := prepareRecorder(func(batch *gent.SaveBatch, _ func() (*gent.RunState, error)) error {
+		for _, event := range batch.Events {
+			if call, ok := event.Payload.(*gent.AfterModelCallEvent); ok {
+				native = call.Response.Choices[0].Continuation
+			}
+		}
+		return nil
+	})
+	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
+		&gent.Config{Runtime: tt.Runtime(model), Recorder: recorder, AttachmentStore: files})
+	_, result, err := runner.Run(ctx, "native integrity", gent.NewTask(gent.TextPart("Read.")))
 	require.NoError(t, err)
-	native := prepared.Messages[0].Continuation
-	ref := prepared.Messages[0].Parts[0].(*gent.AttachmentRef)
+	require.NotNil(t, native)
+	ref := result.Refusal.Content[0].(*gent.AttachmentRef)
 	type input struct {
 		data string
 		err  error

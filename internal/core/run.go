@@ -11,10 +11,10 @@ import (
 	"time"
 )
 
-// RunSchemaVersion identifies the current logical schema for saved runs. Storage v5 uses
-// schema 8. Future releases must read and replay that schema, including its batch receipts.
+// RunSchemaVersion identifies the current logical schema for saved runs. Storage v6 uses
+// schema 9. Future releases must read and replay that schema, including its batch receipts.
 // The storage discriminator and versions of individual component codecs are independent.
-const RunSchemaVersion = 8
+const RunSchemaVersion = 9
 
 // RecordedEvent carries ordered execution evidence with a concrete, frozen payload.
 // Consumers MUST NOT modify this envelope or any value reachable through its fields.
@@ -178,7 +178,7 @@ func (batch *SaveBatch) ShouldCaptureRunStateSnapshot(everyNEvents int) bool {
 // continuation and recovery evidence. A RunStateSnapshot is optional replay acceleration; it must
 // never be the only saved copy of custom data or the last completed turn's result. The application
 // stores complete batches through Save; Gent owns coherent state capture, encoding, and replay.
-// This invariant applies across Gent upgrades from storage v5 onward. Store each document once.
+// This invariant applies across Gent upgrades from storage v6 onward. Store each document once.
 // Gent reads old framework data and preserves receipt identities without a storage migration.
 //
 // The invariant restores saved logical state, not a Go stack or identical future model output.
@@ -429,7 +429,7 @@ func (run *executionRun) record(
 
 // BatchDigest includes typed values, so distinct numeric or custom content types cannot share
 // an identity merely because ordinary JSON would render them alike.
-// For a v5 batch the preimage includes its references and local text definitions. Checking
+// For a v6 batch the preimage includes its references and local text definitions. Checking
 // an exact retry never needs an earlier batch or an attachment read.
 // It returns a SHA-256 hexadecimal digest of the request with BatchId cleared. Supply the run's
 // codec registry for custom types; omitting it uses the default registry. Gent uses this digest
@@ -453,7 +453,7 @@ func batchDigest(batch *SaveBatch, encoder *valueEncoder) (string, batchEncoding
 	copy.BatchId = ""
 	// Receipt identity uses the typed batch and its original content references, independent
 	// of storage tables and compression. An older inline value stays inline on verification.
-	// If a later run schema adds a field, keep this encoding for schema 8 so retries still match.
+	// If a later run schema adds a field, keep this encoding for schema 9 so retries still match.
 	value, err := encoder.documentValue(&copy)
 	if err != nil {
 		return "", batchEncoding{}, err

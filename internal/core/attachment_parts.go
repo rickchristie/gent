@@ -143,16 +143,6 @@ func (p *attachmentPass) task(input *Task) (*Task, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Messages: %w", err)
 	}
-	// A native item can precede the part that supplies its file. Secure all explicit
-	// file parts before splitting native evidence, including files in a different message.
-	task.Instructions, _, err = projectItems(task.Instructions, p.messageNative)
-	if err != nil {
-		return nil, fmt.Errorf("Instructions: %w", err)
-	}
-	task.Messages, _, err = projectItems(task.Messages, p.messageNative)
-	if err != nil {
-		return nil, fmt.Errorf("Messages: %w", err)
-	}
 	return &task, nil
 }
 

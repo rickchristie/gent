@@ -40,7 +40,7 @@ type registeredValue struct {
 
 // CodecRegistry binds wire names to concrete types. Register custom types before starting a run;
 // decoding never loads code or guesses a Go type from an untrusted checkpoint.
-// Gent upgrades read durable storage v5 and later without application data migrations.
+// Gent upgrades read durable storage v6 and later without application data migrations.
 // Application codecs remain responsible for reading their own saved representations.
 type CodecRegistry struct {
 	mu       sync.RWMutex
@@ -472,15 +472,8 @@ func (r *valueEncoder) encodeExpected(
 		if err := registration.shape.checkPositions(v); err != nil {
 			return encodingValue{}, err
 		}
-		version := registration.version
 		fields := make(map[string]encodingValue, registration.shape.valueCount)
 		for i, field := range registration.shape.fields {
-			if field.name == registration.shape.extension {
-				if v.Field(i).IsZero() {
-					continue
-				}
-				version = extendedValueVersion
-			}
 			if field.runtime {
 				if err := r.saveCloneBasis(fields, v); err != nil {
 					return encodingValue{}, err
@@ -510,7 +503,7 @@ func (r *valueEncoder) encodeExpected(
 			value.DeclaredType = r.declaredFieldType(field.typ)
 			fields[field.name] = value
 		}
-		return encodingValue{Type: registration.id, Version: version, Data: fields}, nil
+		return encodingValue{Type: registration.id, Version: registration.version, Data: fields}, nil
 	case reflect.Float32, reflect.Float64:
 		if math.IsInf(v.Float(), 0) || math.IsNaN(v.Float()) {
 			return encodingValue{}, errors.New("gent: non-finite number")

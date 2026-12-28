@@ -3,7 +3,6 @@ package gent_test
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,8 +65,8 @@ func TestStoreAttachmentAcrossRuns(t *testing.T) {
 	assert.Equal(t, []gent.AttachmentRef{*first, *next}, files.Writes())
 }
 
-// Use imported conversation content, including a tool reply, because background jobs can
-// queue the complete conversation before a worker has its own run ID.
+// Background jobs can queue instructions and earlier dialogue before a worker has a
+// run ID. Include files in each role to check that preparation covers the whole task.
 func TestPrepareTaskBeforeQueue(t *testing.T) {
 	ctx, files := t.Context(), genttest.NewAttachmentStore()
 	codecs := gent.NewCodecRegistry()
@@ -75,24 +74,12 @@ func TestPrepareTaskBeforeQueue(t *testing.T) {
 	upload, err := gent.StoreAttachment(ctx, files, bytes.NewReader(pdf), "application/pdf")
 	require.NoError(t, err)
 	file := &gent.BinaryContent{MIMEType: "application/pdf", Data: pdf}
-	record, err := gent.NewToolCallRecordBuilder("lookup-1", "attempt-1", "lookup").
-		Execution(&gent.ToolExecutionResponse{Status: gent.ToolExecuted,
-			Parts: []gent.ContentPart{file}}).
-		ModelReply("read", "lookup", file).Build()
-	require.NoError(t, err)
-	raw := json.RawMessage(fmt.Sprintf(`{ "source" : "%s" }`,
-		base64.StdEncoding.EncodeToString(pdf)))
-	native := &gent.ProviderContinuation{Provider: "fixture", Items: []json.RawMessage{raw}}
 	task := &gent.Task{Instructions: []*gent.ModelMessage{{
 		Role:  gent.ChatMessageTypeSystem,
 		Parts: []gent.ContentPart{&gent.CachedContent{ContentPart: file}},
 	}}, Messages: []*gent.ModelMessage{
-		{Role: gent.ChatMessageTypeAI, Continuation: native, Parts: []gent.ContentPart{
-			&gent.AssistantContent{MessageId: "report", Content: []gent.ContentPart{
-				gent.CachedContent{ContentPart: file}}},
-			gent.ModelToolCallRequest{ID: "read", FunctionCall: &gent.FunctionCall{Name: "lookup"}},
-		}},
-		{Role: gent.ChatMessageTypeTool, Parts: []gent.ContentPart{record.Response()}},
+		{Role: gent.ChatMessageTypeAI, Parts: []gent.ContentPart{
+			gent.CachedContent{ContentPart: file}, gent.TextPart("Earlier.")}},
 		{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
 			gent.TextPart("Check."), gent.ImageURLPart("https://example.org/file.png"),
 			upload, gent.PDFPart(pdf), gent.PDFPart(pdf), gent.BytesPart("image/png", []byte("pic")),
@@ -104,31 +91,23 @@ func TestPrepareTaskBeforeQueue(t *testing.T) {
 	prepared, err := codecs.PrepareTask(ctx, task, files)
 	require.NoError(t, err)
 	writes := files.Writes()
-	require.Len(t, writes, 7)
+	require.Len(t, writes, 6)
 	seen := make(map[string]bool)
 	for i, ref := range writes {
 		assert.False(t, seen[ref.Id])
 		seen[ref.Id] = true
 		mime, data := "application/pdf", pdf
-		if i == 6 {
+		if i == 5 {
 			mime, data = "image/png", []byte("pic")
 		}
 		assert.Equal(t, tt.FileRef(t, ref.Id, mime, data), &ref)
 	}
 	assert.Equal(t, &gent.CachedContent{ContentPart: &writes[1]}, prepared.Instructions[0].Parts[0])
-	assistant := prepared.Messages[0]
-	assert.Equal(t, []gent.ContentPart{
-		&gent.AssistantContent{MessageId: "report", Content: []gent.ContentPart{
-			gent.CachedContent{ContentPart: &writes[2]}}}, task.Messages[0].Parts[1],
-	}, assistant.Parts)
-	assert.Equal(t, []*gent.AttachmentRef{&writes[2]}, assistant.Continuation.FileItems[0].Files)
-	reply, err := record.Response().WithParts(&writes[3])
-	require.NoError(t, err)
-	assert.Equal(t, &gent.ModelMessage{Role: gent.ChatMessageTypeTool,
-		Parts: []gent.ContentPart{reply}}, prepared.Messages[1])
+	assert.Equal(t, []gent.ContentPart{gent.CachedContent{ContentPart: &writes[2]},
+		gent.TextPart("Earlier.")}, prepared.Messages[0].Parts)
 	assert.Equal(t, []gent.ContentPart{gent.TextPart("Check."),
-		gent.ImageURLPart("https://example.org/file.png"), upload, &writes[4], &writes[5],
-		&writes[6]}, prepared.Messages[2].Parts)
+		gent.ImageURLPart("https://example.org/file.png"), upload, &writes[3], &writes[4],
+		&writes[5]}, prepared.Messages[1].Parts)
 
 	queued, err := codecs.Marshal(prepared)
 	require.NoError(t, err)
@@ -143,14 +122,10 @@ func TestPrepareTaskBeforeQueue(t *testing.T) {
 	assert.Equal(t, prepared, withoutStore)
 	assert.Empty(t, files.Reads())
 	assert.Equal(t, writes, files.Writes())
-	items, err := assistant.Continuation.ReadItems(ctx, files)
-	require.NoError(t, err)
-	assert.Equal(t, native.Items, items)
-	assert.Equal(t, []string{writes[2].Id}, files.Reads())
 
-	prepared.Messages[2].Parts[2].(*gent.AttachmentRef).Id = "edit"
+	prepared.Messages[1].Parts[2].(*gent.AttachmentRef).Id = "edit"
 	prepared.Instructions[0].Parts[0].(*gent.CachedContent).ContentPart = gent.TextPart("edit")
-	assistant.Continuation.FileItems[0].Fragments[0][0] = '!'
+	prepared.Messages[0].Parts[1] = gent.TextPart("edit")
 	after, err := codecs.Marshal(task)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
@@ -319,7 +294,7 @@ func TestPrepareTaskReturnsNoPartialTask(t *testing.T) {
 				" requires an AttachmentStore"}},
 		{"storage", input{task, &uploadStore{putErr: failure}}, expected{cause: failure}},
 		{"task structure", input{gent.NewTask(nil), nil},
-			expected{detail: "Messages[0]: content part is nil"}},
+			expected{detail: "Messages[0]: gent: part 0 is nil"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prepared, err := codecs.PrepareTask(ctx, tc.input.task, tc.input.store)

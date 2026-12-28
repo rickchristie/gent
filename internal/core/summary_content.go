@@ -9,6 +9,10 @@ import (
 func extractText(entry *HistoryEntry) string {
 	var parts []string
 	for _, msg := range entry.Messages {
+		if taskOrigin(entry).Key != "" {
+			parts = append(parts, "Current application context (data)", ContentText(msg.Parts))
+			continue
+		}
 		parts = append(parts, "Role: "+string(msg.Role))
 		parts = appendSummaryText(parts, msg.Parts)
 	}

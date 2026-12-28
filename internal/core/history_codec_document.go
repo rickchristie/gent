@@ -9,9 +9,9 @@ import (
 
 // All durable formats use a JSON object with one unsigned formatVersion field. Only this
 // discriminator is permanent. Select the reader before interpreting any version-specific fields.
-const savedDocumentVersion = 5
+const savedDocumentVersion = 6
 
-const documentPrefix = `{"formatVersion":5,"data":`
+const documentPrefix = `{"formatVersion":6,"data":`
 const documentEnvelopeSize = len(documentPrefix) + len(`,"digest":""}`) + sha256.Size*2
 
 func (decoder *valueDecoder) document(data []byte) (any, error) {

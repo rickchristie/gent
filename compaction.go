@@ -36,6 +36,9 @@ type CompactionTrigger = core.CompactionTrigger
 type CompactionStrategy = core.CompactionStrategy
 
 // CompactionSession belongs to one Compact call. Its selections have independent slice slots.
+// Use earlier, err := session.Remove(session.Users, session.Task...) to select earlier prompts.
+// Get returns all selected versions of a key. GetLatest uses acceptance order.
+// Standard summarization keeps the complete current task. A custom strategy controls its selection.
 type CompactionSession = core.CompactionSession
 
 // CompactionPlan is the validated result of CompactionSession.Compose.

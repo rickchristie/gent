@@ -12,9 +12,10 @@ In this example, `enqueue` saves the task for a worker.
 
 {{example:task-validate}}
 
-The check returns an error for a nil task, invalid messages or content, and missing or mismatched
-tool replies. It leaves the task and its files untouched. The worker still needs the correct
-attachment store, codecs and provider. If you call `NewTurn` directly, it already checks the task.
+You can supply ordinary user and assistant dialogue. Gent owns tool requests, tool replies,
+provider continuations and other execution evidence. It rejects these even inside cached parts.
+Validation runs before the first file upload. The worker still needs the correct attachment
+store, codecs and provider. `NewTurn` also checks the task.
 
 ## Submit the task
 
@@ -45,8 +46,9 @@ omit caller instructions. Later model calls in the same turn use the saved prefi
 history. Changing the prefix can reduce provider cache reuse.
 
 Use [keyed application messages](/start/compaction/) for current application data. Supply
-at least one unkeyed user request. A new task can replace an active key. An omitted key
-keeps its current value in the conversation until a strategy replaces or removes it.
+at least one unkeyed user request. The main model sees each key and its revision. Use
+stable names without secrets. Unchanged values keep their position when task order permits.
+Changed values append a complete replacement. An omitted key keeps its active value.
 
 ## Include output guidance
 

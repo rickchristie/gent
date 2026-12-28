@@ -48,7 +48,7 @@ func (s *CompactionSession) Summarize(
 	}
 	var sources []EntryId
 	for _, g := range groups {
-		if g.work && covered[g.entry.Id] {
+		if g.work && !g.task && covered[g.entry.Id] {
 			continue
 		}
 		if !g.summary {

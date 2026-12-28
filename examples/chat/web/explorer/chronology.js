@@ -6,8 +6,8 @@ function compareSequence(a, b) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-// Admission can append several records, including caller-supplied assistant and tool messages.
-// The execution_started boundary identifies one task. A human role alone is not an admission.
+// A task can reuse keyed content from an earlier turn. Only the admission event can
+// identify all messages the caller supplied and the order in which they supplied them.
 function taskRows(activity) {
   const rows = [], pending = new Map(), started = new Set();
   for (const reference of activity) {
@@ -21,11 +21,9 @@ function taskRows(activity) {
     if (event.type !== 'execution_started') continue;
     started.add(key);
     const events = pending.get(key) || []; pending.delete(key);
-    const entries = events.flatMap(item => item.source.payload.appendedEntries)
-      .filter(entry => ['', 'user_input'].includes(entry.Origin));
-    if (!entries.some(entry => entry.Origin === 'user_input')) continue;
-    const messages = entries.flatMap(entry => entry.Messages || []);
-    const first = events[0];
+    const messages = event.payload?.Task?.Messages;
+    if (!messages?.length) continue;
+    const first = events[0] || reference;
     rows.push({...first, id: `task:${key}`, title: 'User input (Task)', type: 'task-step',
       subtitle: `Event ${first.order} · Task admitted`,
       text: messages.map(message => partText(message.Parts)).join('\n\n'), messages,

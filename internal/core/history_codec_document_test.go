@@ -167,9 +167,9 @@ func TestRunStateDocumentLoadResults(t *testing.T) {
 		expected expected
 	}
 	cases := []testCase{
-		{"unsupported format", input{func(value *savedDocument) { value.FormatVersion = 6 }},
+		{"unsupported format", input{func(value *savedDocument) { value.FormatVersion = 7 }},
 			expected{result: &RunStateLoadResult{Status: RunStateIncompatible,
-				Detail: "gent: unsupported saved document version 6"}}},
+				Detail: "gent: unsupported saved document version 7"}}},
 		{"changed table", input{func(value *savedDocument) {
 			value.Data = bytes.Replace(value.Data, []byte(`"run:document"`), []byte(`"run:changed"`), 1)
 		}}, expected{result: &RunStateLoadResult{Status: RunStateInvalid,
@@ -208,7 +208,7 @@ func TestRunStateDocumentLoadResults(t *testing.T) {
 	}
 }
 
-func TestRunStateChecksLogicalSchemaInsideStorageV5(t *testing.T) {
+func TestRunStateChecksLogicalSchemaInsideStorageV6(t *testing.T) {
 	type input struct{ value any }
 	type expected struct{ result *RunStateLoadResult }
 	type testCase struct {
@@ -219,9 +219,9 @@ func TestRunStateChecksLogicalSchemaInsideStorageV5(t *testing.T) {
 	cases := []testCase{
 		{"wrong document kind", input{"text"}, expected{&RunStateLoadResult{Status: RunStateInvalid,
 			Detail: "gent: RunStateSnapshot contains string, expected run state"}}},
-		{"retired run schema", input{runStateData{SchemaVersion: 7, RunId: "saved"}},
+		{"retired run schema", input{runStateData{SchemaVersion: 8, RunId: "saved"}},
 			expected{&RunStateLoadResult{Status: RunStateIncompatible,
-				Detail: "gent: unsupported run schema 7"}}},
+				Detail: "gent: unsupported run schema 8"}}},
 		{"future run schema", input{runStateData{SchemaVersion: RunSchemaVersion + 1, RunId: "saved"}},
 			expected{&RunStateLoadResult{Status: RunStateIncompatible,
 				Detail: fmt.Sprintf("gent: unsupported run schema %d", RunSchemaVersion+1)}}},
@@ -267,9 +267,9 @@ func TestRunStorageSharesVersionMarker(t *testing.T) {
 		expected expected
 	}
 	for _, test := range []testCase{
-		{"batch", input{batches[0]}, expected{5}},
-		{"RunStateSnapshot", input{encodeRunState(t, codecs, state)}, expected{5}},
-		{"archive", input{archive}, expected{5}},
+		{"batch", input{batches[0]}, expected{6}},
+		{"RunStateSnapshot", input{encodeRunState(t, codecs, state)}, expected{6}},
+		{"archive", input{archive}, expected{6}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var header struct {
@@ -281,7 +281,7 @@ func TestRunStorageSharesVersionMarker(t *testing.T) {
 	}
 }
 
-// Future versions can replace every v5 field except the discriminator. The dispatcher must
+// Future versions can replace every v6 field except the discriminator. The dispatcher must
 // classify the version before consulting table, compression, or schema rules.
 func TestSavedDocumentVersionDispatch(t *testing.T) {
 	type input struct{ document string }
@@ -304,8 +304,10 @@ func TestSavedDocumentVersionDispatch(t *testing.T) {
 			expected{RunStateIncompatible, "gent: unsupported saved document version 3"}},
 		{"retired attachment format", input{`{"formatVersion":4,"data":{}}`},
 			expected{RunStateIncompatible, "gent: unsupported saved document version 4"}},
-		{"future payload and reordered header", input{`{"binary":"AA==","formatVersion":6}`},
-			expected{RunStateIncompatible, "gent: unsupported saved document version 6"}},
+		{"retired execution format", input{`{"formatVersion":5,"data":{}}`},
+			expected{RunStateIncompatible, "gent: unsupported saved document version 5"}},
+		{"future payload and reordered header", input{`{"binary":"AA==","formatVersion":7}`},
+			expected{RunStateIncompatible, "gent: unsupported saved document version 7"}},
 		{"largest future version", input{`{"formatVersion":18446744073709551615}`},
 			expected{RunStateIncompatible, "gent: unsupported saved document version 18446744073709551615"}},
 		{"missing", input{`{"data":{},"digest":""}`}, expected{RunStateInvalid,
@@ -539,8 +541,8 @@ func TestSavedDocumentIntegrityAndTruncation(t *testing.T) {
 			return bytes.Replace(data, []byte(`95`), []byte(`96`), 1)
 		}}, expected{"gent: saved document digest mismatch"}},
 		{"version", input{func(data []byte) []byte {
-			return bytes.Replace(data, []byte(`"formatVersion":5`), []byte(`"formatVersion":6`), 1)
-		}}, expected{"gent: unsupported saved document version 6"}},
+			return bytes.Replace(data, []byte(`"formatVersion":6`), []byte(`"formatVersion":7`), 1)
+		}}, expected{"gent: unsupported saved document version 7"}},
 		{"truncated", input{func(data []byte) []byte { return data[:len(data)-1] }},
 			expected{"gent: invalid encoded JSON"}},
 	}
@@ -553,6 +555,34 @@ func TestSavedDocumentIntegrityAndTruncation(t *testing.T) {
 			assert.EqualError(t, registry.Unmarshal(test.input.change(data), &value),
 				test.expected.errorText)
 			assert.Equal(t, uint64(0), value)
+		})
+	}
+}
+
+func TestRetiredStorageLeavesEachTargetIntact(t *testing.T) {
+	type input struct{ target any }
+	type expected struct{ unchanged any }
+	type testCase struct {
+		name string
+		in   input
+		want expected
+	}
+	task := func() *Task { return NewTask(TextPart("Keep this task.")) }
+	batch := func() *SaveBatch { return &SaveBatch{RunId: "keep"} }
+	outcome := func() *SavedOutcome { return &SavedOutcome{Result: &ExecutionResult{}} }
+	registry := NewCodecRegistry()
+	doc := []byte(`{"formatVersion":5,"data":null}`)
+	for _, tc := range []testCase{
+		{"task", input{task()}, expected{task()}},
+		{"batch", input{batch()}, expected{batch()}},
+		{"outcome", input{outcome()}, expected{outcome()}},
+		{"view", input{NewRunView("keep")}, expected{NewRunView("keep")}},
+		{"state", input{NewRunState("keep")}, expected{NewRunState("keep")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := registry.Unmarshal(doc, tc.in.target)
+			assert.EqualError(t, err, "gent: unsupported saved document version 5")
+			assert.Equal(t, tc.want.unchanged, tc.in.target)
 		})
 	}
 }

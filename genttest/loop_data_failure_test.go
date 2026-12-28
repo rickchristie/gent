@@ -194,42 +194,41 @@ func TestLoopDataMissingRestoreBinding(t *testing.T) {
 		Detail: `gent: missing or incompatible LoopData "test.notes" version 3`}, result)
 }
 
-func TestLoopDataVersionBoundary(t *testing.T) {
+func TestSingleLoopDataLayout(t *testing.T) {
 	data := &gent.SavedCheckpointState{Type: "test.notes", Version: 3,
 		Value: gent.EncodedValue{Type: "notes.json", Version: 7, Data: []byte(`{}`)}}
 	type input struct {
 		plain, withData any
-		field           string
 	}
-	type expected struct{ v1, v2 int }
+	type expected struct{ version int }
 	type testCase struct {
 		name string
 		in   input
 		want expected
 	}
 	for _, tc := range []testCase{
-		{"Task", input{gent.Task{}, gent.Task{InitialLoopData: data}, "InitialLoopData"}, expected{1, 2}},
-		{"SavedOutcome", input{gent.SavedOutcome{}, gent.SavedOutcome{LoopData: data}, "LoopData"},
-			expected{1, 2}},
+		{"Task", input{gent.Task{}, gent.Task{InitialLoopData: data}}, expected{1}},
+		{"SavedOutcome", input{gent.SavedOutcome{}, gent.SavedOutcome{LoopData: data}},
+			expected{1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			codecs := gent.NewCodecRegistry()
 			original, err := codecs.Encode(tc.in.plain)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want.v1, original.Version)
+			assert.Equal(t, tc.want.version, original.Version)
 			current, err := codecs.Encode(tc.in.withData)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want.v2, current.Version)
+			assert.Equal(t, tc.want.version, current.Version)
 			assert.Equal(t, original.Type, current.Type)
 			restored, err := codecs.Decode(current)
 			require.NoError(t, err)
 			assert.Equal(t, tc.in.withData, restored)
-			original.Version, current.Version = tc.want.v2, tc.want.v1
+			original.Version, current.Version = 2, 2
 			for _, invalid := range []gent.EncodedValue{original, current} {
 				value, err := codecs.Decode(invalid)
 				assert.Nil(t, value)
-				assert.EqualError(t, err, fmt.Sprintf("gent: invalid %s for %s version %d",
-					tc.in.field, invalid.Type, invalid.Version))
+				assert.EqualError(t, err, fmt.Sprintf("gent: unsupported %s version %d",
+					invalid.Type, invalid.Version))
 			}
 		})
 	}

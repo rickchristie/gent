@@ -70,7 +70,15 @@ func (x *observer) Compact(
 	case "carry", "hook", "vary":
 		n = 2
 	}
-	users, err := s.Retain(s.Users, policy)
+	earlier, err := s.Remove(s.Users, s.Task...)
+	if err != nil {
+		return nil, err
+	}
+	current, err := s.Intersect(s.Users, s.Task...)
+	if err != nil {
+		return nil, err
+	}
+	users, err := s.Retain(earlier, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -85,10 +93,10 @@ func (x *observer) Compact(
 	if err != nil {
 		return nil, err
 	}
-	if msg, ok := s.Get(s.Task, memoryKey); ok {
-		users = s.InOrder(users, gent.Messages{msg})
+	if msg, ok := s.GetLatest(s.Task, memoryKey); ok {
+		current = s.InOrder(current, gent.Messages{msg})
 	}
-	return s.Compose(users, result, s.Protected, recent)
+	return s.Compose(s.InOrder(users, current), result, s.Protected, recent)
 }
 
 func newHarness(t *testing.T) *genttest.Harness {
@@ -180,9 +188,6 @@ Rules.
 
 `, prev)
 	human := []string{first, second}
-	if style == "trim" && round > 1 {
-		human = []string{second}
-	}
 	for i, text := range human {
 		buf += fmt.Sprintf(`### Message %d
 
@@ -266,9 +271,6 @@ func TestRollingSummary(t *testing.T) {
 				for k, ids := range ex.want.ids {
 					n := k + 1
 					pass := viewOfPass{Original: []string{first, second}}
-					if n > 1 && ex.in.style == "trim" {
-						pass.Original = []string{second}
-					}
 					if n > 1 {
 						pass.Prior = []string{summaryText(n - 1)}
 					}
@@ -278,11 +280,8 @@ func TestRollingSummary(t *testing.T) {
 					want.Active = append(want.Active, pass)
 					want.Archive = append(want.Archive, summaryText(n))
 					want.Summary = append(want.Summary, wantSummary(id, n, ids, ex.in.style))
-					user := "human " + first
-					if ex.in.style == "trim" {
-						user = "human [cut]"
-					}
-					main := []string{"system Rules.", user, "human " + second, "ai " + summaryText(n)}
+					main := []string{"system Rules.", "human " + first, "human " + second,
+						"ai " + summaryText(n)}
 					for i := 0; i < min(n, ex.want.keep); i++ {
 						main = append(main, "ai ", "tool ")
 					}

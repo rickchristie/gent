@@ -1,8 +1,8 @@
 # Multi-turn execution and RunStateSnapshots
 
 Decisions through D145 cover multi-turn execution, recovery, and capture. D146–D148 define
-[content references and attachments](#content-references-and-attachments). D149 sets the
-[storage compatibility baseline at v5](#storage-compatibility-from-v5). D150 defines
+[content references and attachments](#content-references-and-attachments). D149 describes the
+[released v5 baseline](#storage-compatibility-from-v5). D150 defines
 [RunView display JSON](#runview-display-json). D151 and D152 define
 [single-batch and paginated replay](#replay-and-load-interfaces). D153 defines
 [worker execution](#execution-apis-and-task-input). D154 defines
@@ -10,9 +10,10 @@ Decisions through D145 cover multi-turn execution, recovery, and capture. D146�
 [automatic output instructions](#task-and-effective-system-instructions). D156 defines
 [tool selection per run](#tool-selection-per-run). D157 defines
 [model roles and scripted execution](#model-roles-and-scripted-execution). D158 defines
-[ReAct checkpoint registration](#react-checkpoint-registration). D160 and D161 set the next
-compaction refactor's [explicit instructions](#task-and-effective-system-instructions) and
-[whole-message retention](#compaction-and-retained-user-messages).
+[ReAct checkpoint registration](#react-checkpoint-registration). D160 defines
+[explicit instructions](#task-and-effective-system-instructions). D161 and D162 define
+[whole-message retention and current task protection](#compaction-and-retained-user-messages).
+D163 sets the [next storage baseline at v6](#storage-reset-to-v6).
 
 The latest locked decision governs each topic. Superseded declarations and review questions have
 been removed. Decision IDs below identify approval sources; they do not define competing versions.
@@ -269,10 +270,12 @@ Instructions both supply none. Preserve the submitted Task as evidence. This rep
 inheritance rules of D85/D89/D119/D155. See [C18](req-compaction.md#locked-decisions).
 
 NewTask(parts...) creates one user message and leaves Instructions nil. Messages contains new
-ordered conversation input, with at least one user message. Validate Instructions as system prefix
-messages and reject system instructions in Messages. Caller-authored assistant/tool context is
-permitted when it forms a valid request. Reject locally detectable invalid task/setup before
-acceptance. (D85/D89/D119)
+ordered conversation input, with at least one unkeyed user message. Validate Instructions as
+system prefix messages and reject system instructions in Messages. For the next revision,
+[C31](req-compaction.md#system-messages-belong-to-the-turn) limits new submissions to ordinary
+user and assistant content and keyed application text. Reject tool traffic, continuations
+and framework execution evidence before acceptance. Under D163, use the same conversation
+rules for submitted and restored tasks. Only the runner records execution evidence. (D85/D89/D119)
 
 **D155, 2026-12-15.** `Config.IncludeOutputInstructions` defaults to false. When enabled,
 NewTurn selects the caller's messages first and appends nonempty `Loop.Output().Instructions()`
@@ -281,8 +284,8 @@ Task separately. Do not infer authorship from text equality or change caller-own
 
 On every NewTurn use the current task, output and configuration. Never copy a previous turn's
 generated guidance. Restore and Continue use the saved prefix without generating instructions
-again. This includes older v5 turns that accepted inherited instructions. The next NewTurn
-uses D160. ReAct and custom loops read the same prefix through `ExecutionContext.Instructions()`.
+again. The next NewTurn uses D160. ReAct and custom loops read the same prefix through
+`ExecutionContext.Instructions()`.
 Native output controls, local validation, Hooks and compaction retain their existing contracts.
 
 Accept instruction replacement and input in the same NewTurn save before dependent work. Continue
@@ -926,7 +929,7 @@ cost reductions. Keep all logical content and behavior. Measurements, implementa
 the limits of local capacity tests are recorded in
 [Persistence and execution footprint](development/performance-footprint.md).
 
-Keep the public Marshal, Unmarshal, MarshalRunState, and UnmarshalRunState calls. In storage v5,
+Keep the public Marshal, Unmarshal, MarshalRunState, and UnmarshalRunState calls. In storage v6,
 full type names occur in local tables. Layouts retain declared fields and versions. Equal typed
 values can use local references. A RunStateSnapshot and a RunView each define all their own text.
 A batch can refer to text and unchanged checkpoint components in its accepted prefix. Files use
@@ -945,25 +948,47 @@ retain their existing purpose.
 Measure stored bytes, CPU time, allocations, and replay behavior. Run the full native, CGO-disabled,
 and race suites. Review the completed change against this requirements document before claiming
 completion, as the owner requested. The later footprint decision includes lossless compression.
-Storage v5 uses no external compression dictionary. D147 gives shared logical content an identity
+Storage v6 uses no external compression dictionary. D147 gives shared logical content an identity
 inside the run.
 
 ### Storage compatibility from v5
 
-**D149, revised 2026-12-23.** No application has deployed a Gent archive. Start the storage
-guarantee at v5 and run schema 8. This replaces all earlier baselines. Use one representation
-for each Gent type. File references use global UUIDs and separate digests. Integer fields use
-their declared types. Use one canonical name for native JSON across supported Go toolchains.
+**D149, historical.** Gent v0.23.0 through v0.26.0 use storage v5 and run schema 8.
+See the [v5 format report](development/reports/saved-document-format.md). D163 supersedes
+this baseline for the next implementation.
 
-Write all durable roots in v5, including SaveBatch, RunStateSnapshot, RunView, and standalone
+### Storage reset to v6
+
+**D163, locked 2026-12-28.** The owner confirmed there are no deployed archives and
+approved a breaking reset on condition that Gent removes all v5 compatibility code.
+The writer and reader use v6 only. Existing v5 documents cannot resume, replay or
+mix with new batches. Do not provide a migration, fallback reader or version override.
+
+Write all durable roots in v6, including SaveBatch, RunStateSnapshot, RunView, and standalone
 values passed to `CodecRegistry.Marshal`. Plain tables and Snappy blocks are two representations
 of the same format. Component `Encode` and `Decode` have a separate EncodedValue contract.
+The explorer's `displayVersion` also has a separate contract.
 
 Read the permanent top-level integer `formatVersion` before interpreting a payload. Reject
-earlier versions. `Unmarshal` leaves its target intact. `UnmarshalRunState` returns
-RunStateIncompatible with nil State and nil operation error. Never relabel or migrate older data.
+unsupported versions, including v5. `Unmarshal` leaves its target intact. `UnmarshalRunState`
+returns RunStateIncompatible with nil State and nil operation error. Never relabel older data.
 
-Keep the original v5 bytes and receipts valid in subsequent releases. Test full replay,
+Remove the following with the reset.
+
+- Remove old truncated user projections, their registered types and inherited instruction
+  markers. Remove the task admission and restore paths for imported execution evidence.
+  Keep ordinary assistant dialogue and all native evidence from Gent's own model calls.
+- Use one field layout per Gent type. Remove the old layout branches for `Task`,
+  `SavedOutcome`, `ModelMessage` and managed program calls. Preserve all current fields.
+  Keep application codec versions and aliases independent of the Gent storage version.
+- Retire v5 success fixtures and compatibility tests. Test rejection on every root with
+  small unsupported documents. Build new fixed v6 fixtures through real runs. Preserve
+  the coverage for interruption, receipt checks, recovery, native evidence and the explorer.
+  Update the release gate, API documentation and Quick Start in the same change.
+
+Keep global file UUIDs and separate digests, declared integer types, stable native JSON
+names across Go toolchains, shared content and checkpoint references. Keep the original
+v6 bytes and receipts valid in subsequent releases. Test full replay,
 RunStateSnapshot plus accepted tail, archive replay, exact retries and new batches appended
 by the current Runner. Exercise Continue and NewTurn on fixed runs. Check native evidence,
 compaction, custom data and managed tool recovery. Applications supply compatible custom
@@ -1029,8 +1054,8 @@ selection must preserve accepted input, receipts and recovery evidence.
 
 ### Content references and attachments
 
-D146–D148 define file and text references in v5. Keep the existing Recorder.Save and replay
-calls. D149 governs compatibility for these documents.
+D146–D148 define file and text references in v6. Keep the existing Recorder.Save and replay
+calls. D163 governs compatibility for these documents.
 
 #### D146. Gent stores files before accepting references — locked
 
@@ -1079,8 +1104,8 @@ size and SHA-256 from offset zero of an `io.ReadSeeker`, rewinds it, and writes 
 a fresh random UUID. The caller closes the source. Return no reference on failure.
 
 `codecs.PrepareTask(ctx, task, store)` validates the entire task before the first write. Return
-an independently owned task with the same roles, order, instructions, tool relationships, URLs
-and native evidence. Replace each inline file with a new reference, including nested content.
+an independently owned task with the same roles, order, instructions, application keys and URLs.
+Replace each inline file with a new reference, including nested content.
 Preserve supplied references. Repeating preparation on a prepared task performs zero file I/O.
 Leave the input unchanged and return no task on error. `ValidateTask` needs no file store.
 The application may persist the returned task using `codecs.Marshal` and queue it for any worker.
@@ -1157,7 +1182,7 @@ payload at the same name. A removed value cannot supply a later reference. A fai
 never supply any reference. Keep the Recorder input complete and the application API unchanged.
 Check the batch receipt without the prefix. For a new successor, verify each referenced value
 before changing RunState or RunView. Neither a RunStateSnapshot nor a saved RunView can depend
-on earlier batches to supply custom data. Preserve the original receipts of inline v5 batches.
+on earlier batches to supply custom data. Preserve receipts for inline and referenced components.
 
 #### D148. The explorer fetches a file on demand — locked
 
@@ -1198,7 +1223,7 @@ when their content is identical. Only an explicit reference shares an upload acr
 trusted descriptor includes the lowercase hexadecimal SHA-256, byte count and MIME type.
 The application checks access to both the run and the file, supplies trusted metadata and owns
 retention and cleanup, including uploads left by a failed transaction. An ID grants no rights.
-Keep all run identity, replay and receipt checks under D149.
+Keep all run identity, replay and receipt checks under D163.
 
 On admission, check new references before accepting them. On a read, limit the source to the
 declared size plus one byte. Verify the length and digest before using the bytes. Surface missing
@@ -1213,7 +1238,7 @@ unchanged. The application controls access to the run and issues any download li
 
 #### Locked reader behavior — approved separately on 2026-12-01
 
-Inspecting a run performs zero attachment reads. For v5 runs, History(), Instructions(),
+Inspecting a run performs zero attachment reads. For v6 runs, History(), Instructions(),
 ExecutionContext.Task(), RunView, Live and Accepted Subscriber events, and ExecutionResult.Output
 expose the same `*AttachmentRef` values in the original order. Reading Task() returns the original
 text and file references. Keep the concrete event envelopes and make each published file reference
@@ -1254,17 +1279,17 @@ their existing URL charge. Storage sharing alone must not change which user mess
 - Compare full replay with RunStateSnapshot plus tail at each boundary, including after
   compaction. Check standalone receipts, gaps, invalid references, exact retries, Continue,
   NewTurn, and full archive inspection. From the next storage version onward, also verify mixed
-  batches from supported writers under D149.
+  batches from supported writers under D163.
 - Keep Gent-owned wire names independent of Go reflection names, including field declarations and
   nested container types. Gent v0.10.1 once recorded two Go names for the same `json.RawMessage`
-  field. Use fixed v5 fixtures across supported toolchains to detect this class of error. Verify
+  field. Use fixed v6 fixtures across supported toolchains to detect this class of error. Verify
   exact native values, original receipts, full and accelerated replay, RunView, Continue, and
   NewTurn. Preserve application-owned codec bindings.
 
 The [file storage guide](docs/content/agent/content.md) shows the public interface. The
-[storage format report](development/reports/saved-document-format.md) describes the v5 writer.
+[storage format report](development/reports/saved-document-format.md) records v5 measurements.
 The [fixed compatibility corpus](internal/multiturntest/testdata/storage/README.md) includes
-v5 text, file, and managed tool runs. It also covers compaction and unfinished tool recovery.
+v6 text, file, and managed tool runs. It also covers compaction and unfinished tool recovery.
 
 ### RunView display JSON
 
@@ -1297,7 +1322,7 @@ and registered codec representation. Use the accepted representation when availa
 application codec fails while encoding that field again, identify its path and type and mark the
 value unavailable. The operator can still inspect the rest of the run.
 
-Use v5 saves for the following reference explorer checks.
+Use v6 saves for the following reference explorer checks.
 
 - Replay accepted batches. Open a provider error, inspect its message and the tool schema, and
   open the original history entry. Include a registered error backed by `map[bool]string`.
@@ -1370,7 +1395,7 @@ For ApplyInvalid or ApplyIncompatible, ApplyStateResult.Reason distinguishes inv
 external receipt mismatch, a missing codec or codec version, an unsupported storage format, run
 schema, or checkpoint. Other statuses need no reason. An unexpected application codec failure
 returns a nil result and its wrapped error. For manual replay, the caller checks the final cursor
-against the head from the same storage read. Keep the original v5 bytes and receipts.
+against the head from the same storage read. Keep the original v6 bytes and receipts.
 
 **D152, 2026-12-15. Paginated replay and recovery.** RunView.Replay and RunState.Replay read
 complete StoredBatch rows through a BatchReader. Use one consistent read of a single run at
@@ -1694,7 +1719,7 @@ provisional state before retry. ResetTurn has no error return and adds no genera
 (D43/D48/D84/D120/D133)
 
 **D159, 2026-12-26.** A caller can freeze private initial data with Task.SetInitialLoopData.
-PrepareTask and the v5 queue document preserve the component separately from messages. A
+PrepareTask and the v6 queue document preserve the component separately from messages. A
 LoopDataCodec factory must create independent data of the registered type and version. Reject
 an unknown or incompatible initial component before acceptance. On the first turn, reset the
 fresh instance before loading the supplied fields. Save that state at PhaseInitial. Preserve
@@ -1750,7 +1775,7 @@ saved-data changes without another conversion protocol to implement and maintain
 
 This requirement concerns custom LoopData's persisted contract, its serializers, and the code that
 uses restored values. It does not require public Gent Go APIs to remain backward compatible during
-development. D149 specifies Gent's framework-format guarantee. Older applications can require an
+development. D163 specifies Gent's framework-format guarantee. Older applications can require an
 upgrade to read newer saves. Document this guidance directly on LoopData. D83/D84 later lock the
 factory and turn-reset APIs.
 
@@ -2533,9 +2558,24 @@ presentation is application work. (D98/D104)
 
 **D161, 2026-12-27.** For the compaction refactor, remove boundary truncation. Keep whole
 messages by default. A retained message includes every part in order. Keep required groups
-intact. This replaces the clipping rules in D22/D93/D102/D107/D109/D120. Preserve accepted
-v5 projections and original receipts without inventing omitted content. See
+intact. This replaces the clipping rules in D22/D93/D102/D107/D109/D120. Under D163,
+remove support for historical clipped projections. See
 [C19 and the approved session operations](req-compaction.md#retention-on-any-selection).
+
+**D162, 2026-12-28.** Under [C27](req-compaction.md#current-task-and-historical-prompts),
+standard summarization must preserve the current task verbatim through repeated compactions
+and recovery. Only earlier turns' user messages use the retention allowance. Apply D161 at
+each message boundary within that history. Keep one active version of each application key
+under the [refresh rules](req-compaction.md#refresh-order-and-recovery). The summary follows
+the retained prompts and current input. This changes D110 for the current task. A custom
+strategy can summarize the task. Under [C29](req-compaction.md#one-set-of-operations), use
+`session.Remove(session.Users, session.Task...)` for earlier prompts and
+`session.Intersect(session.Users, session.Task...)` for current prompts.
+
+Under [C28](req-compaction.md#current-task-and-historical-prompts), future live user
+corrections receive the same protection after acceptance in the current turn. Preserve
+the original task separately. Earlier corrections use the same whole-message cutoff as
+earlier prompts. D28 still defers live input and queues.
 
 Use a generic LLM summary with bounded retained user messages beside compacted loop context. Retain
 originals in the archive. Provider-native compaction endpoints and opaque provider compaction output
@@ -2589,9 +2629,8 @@ Build retention input from saved user-authored origin, not message role alone. A
 can hold an output correction, tool-error guidance, injected framework instructions, or a summary.
 Such generated content is not user input and must not consume the user-retention allowance. Keep
 source identity and origin through acceptance, restoration, and repeated compaction without
-rescanning the full archive. D110 removes user-message protection; it does not make generated
-guidance eligible. Required output-correction and native groups still follow their own rules.
-(D13/D26/D110)
+rescanning the full archive. Required output-correction and native groups still follow their
+own rules. (D13/D26/D162)
 
 Retain proposes retained data only. It must not write history, reset counters, call a model, or
 mutate original messages or execution state. The standard compactor combines the proposal with the
@@ -2603,7 +2642,7 @@ a custom retention policy from changing execution before the combined change is 
 
 | Configuration | Behavior |
 | --- | --- |
-| No option or MaxBytes == 0 | Combined 32 KiB allowance |
+| No option or MaxBytes == 0 | Combined 32 KiB for earlier user messages |
 | MaxBytes > 0 | Explicit allowance |
 | MaxBytes < 0 | Invalid configuration |
 | No custom notice | Default notice |
@@ -2646,11 +2685,10 @@ before the summary call. (D108/D109)
 ### Timing, coverage, and failures
 
 Retention runs only when the existing compaction trigger fires at the normal before-iteration point,
-including the first iteration of a turn. NewTurn does not trim unconditionally. A user message may
-be omitted before the first model response or before the task completes. No user
-prompt, including the newest task or P1, is protected from the configured policy. Do not add
-Required, consumption tracking, permanent-P1 preservation, or a protected-input overflow state.
-Fewer retained messages or an empty user selection are valid. (D24/D110/D120)
+including the first iteration of a turn. NewTurn makes the previous turn's prompts eligible
+without trimming them. Continue keeps the current turn and its protection. A compaction can
+omit every earlier prompt. Keep the current task even if it alone exceeds the historical
+allowance. The model's context limit still applies. (D24/D120/D162)
 
 Apply retention at the same boundary as compaction to avoid extra changes to the request prefix
 between compactions. This keeps opportunities for prompt-cache reuse while normal turns append
@@ -2658,20 +2696,19 @@ messages. Compaction does not necessarily invalidate the whole cache: an unchang
 can remain reusable under the provider's rules. This is a design reason for the schedule, not a
 guarantee of cache reuse or lossless recall. (D24/D120)
 
-The summarizer sees attributed covered active input before this pass omits any user messages.
-Preserve roles, covered user text, the effective system prefix as read-only context, and
-required tool/output-correction groups. It need not read the whole archive. Keep the current summary
-prompt initially; the broader prompt/budget redesign in [req-compaction.md](req-compaction.md)
-remains separate. Accept the summary, retained projections/notice, trigger state, and selection
-together at the compaction savepoint. (D120)
+The summarizer sees earlier active user input before this pass omits any messages.
+[C32](req-compaction.md#standard-summary-input) includes the complete refreshed task on
+each standard pass, with distinct application, user and assistant attribution. Supply the
+effective system prefix as read-only context. Preserve required groups in the main request.
+Accept refreshed messages, summary, retained prompts, notice, trigger state and selection
+together at the compaction savepoint. Preserve the original task in RunView. (D120/D162)
 
-Removing user protection does not remove CompactionSession.Protected, native protocol constraints,
-managed recovery safeguards, or required output-correction context. Preserve system instructions
-outside the compacted selection. Invalid configuration, strategy failures, invalid updates, and
-unusable requests follow D103. Do not add CompactionResult, UserMessageRetentionStatus, CannotFit,
-RetentionLimit, or a retention-specific termination reason for the removed protection case.
-Exceeding the configured allowance is a defect, not a normal success or expected overflow result.
-(D103/D110)
+Preserve CompactionSession.Protected, native protocol constraints, managed recovery safeguards
+and required output-correction context. Keep system instructions outside the compacted selection.
+Invalid configuration, strategy failures, invalid updates and unusable requests follow D103.
+Do not add CompactionResult, UserMessageRetentionStatus, CannotFit, RetentionLimit or a
+retention-specific termination reason. The retained historical messages and any omission
+notice must fit the configured allowance. (D103/D162)
 
 Save enough accepted evidence for RunView to show the original messages/identities, actual summary
 request and covered context, response/summary, effective retention settings, retained/omitted

@@ -1,164 +1,176 @@
 package gent
 
 import (
+	"errors"
 	"fmt"
-	"sort"
-	"strings"
+	"html"
+	"maps"
+	"math"
+	"slices"
 )
 
-// A task can contain prior conversation, including complete native call/reply groups. Its
-// messages are not tool-return content. Validate their roles and correlations without changing
-// assistant classification or opaque provider evidence; adapters validate native details later.
-func validateTaskConversation(messages []*ModelMessage) error {
-	pending := map[string]string{}
-	seen := map[string]bool{}
-	for i, message := range messages {
-		if message.Role == ChatMessageTypeTool && len(message.Parts) == 0 {
-			return fmt.Errorf("Messages[%d]: tool message requires a correlated tool response", i)
-		}
-		if message.Role == ChatMessageTypeHuman && len(pending) != 0 {
-			return fmt.Errorf("Messages[%d]: user input interrupts unanswered tool calls: %s",
-				i, taskCallIds(pending))
-		}
-		for _, part := range message.Parts {
-			if err := validateTaskPart(message.Role, part, pending, seen); err != nil {
-				return fmt.Errorf("Messages[%d]: %w", i, err)
-			}
-		}
+// Only the managed loop can establish execution evidence. Check nested parts before
+// preparing any files so a rejected task has no storage side effects.
+func validateTaskMessage(message *ModelMessage) error {
+	if message.Continuation != nil {
+		return errors.New("gent: a task cannot supply provider continuation")
 	}
-	if len(pending) != 0 {
-		return fmt.Errorf("Task.Messages has unanswered tool calls: %s", taskCallIds(pending))
-	}
-	return nil
+	return validateParts(message.Parts, "task")
 }
 
-func validateTaskPart(role ChatMessageType, part ContentPart, pending map[string]string,
-	seen map[string]bool,
-) error {
-	if nilContentPart(part) {
-		return fmt.Errorf("content part is nil")
-	}
-	switch part := part.(type) {
-	case *AssistantContent:
-		if role != ChatMessageTypeAI {
-			return fmt.Errorf("assistant content requires an assistant message")
-		}
-		return validateAssistantItem(part, false)
-	case ModelToolCallRequest:
-		return validateTaskCall(role, &part, pending, seen)
-	case *ModelToolCallRequest:
-		return validateTaskCall(role, part, pending, seen)
-	case *ModelToolCallResponse:
-		if role != ChatMessageTypeTool {
-			return fmt.Errorf("tool response requires a tool message")
-		}
-		name, exists := pending[part.ToolCallID()]
-		if !exists {
-			return fmt.Errorf("tool response %q has no preceding request", part.ToolCallID())
-		}
-		if name != part.Name() {
-			return fmt.Errorf("tool response %q names %q, expected %q",
-				part.ToolCallID(), part.Name(), name)
-		}
-		if err := ValidateContentParts(part.Parts()); err != nil {
-			return err
-		}
-		delete(pending, part.ToolCallID())
-		return nil
-	default:
-		if role == ChatMessageTypeTool {
-			return fmt.Errorf("tool message requires a correlated tool response")
-		}
-		return ValidateContentParts([]ContentPart{part})
-	}
+// Selection order can change. Keep the accepted position and the selected position separate.
+type activeContext struct {
+	entry    *HistoryEntry
+	position int
 }
 
-func validateTaskCall(role ChatMessageType, call *ModelToolCallRequest, pending map[string]string,
-	seen map[string]bool,
-) error {
-	if role != ChatMessageTypeAI {
-		return fmt.Errorf("tool request requires an assistant message")
-	}
-	if call.ID == "" || call.FunctionCall == nil || call.FunctionCall.Name == "" {
-		return fmt.Errorf("tool request requires a call ID and function name")
-	}
-	if seen[call.ID] {
-		return fmt.Errorf("duplicate tool request %q", call.ID)
-	}
-	seen[call.ID] = true
-	pending[call.ID] = call.FunctionCall.Name
-	return nil
-}
-
-func taskCallIds(pending map[string]string) string {
-	ids := make([]string, 0, len(pending))
-	for id := range pending {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return strings.Join(ids, ", ")
-}
-
-// Validation has proved that calls have complete replies. Keep each group in one record so
-// record-based compaction cannot retain a reply after removing its request. User input keeps its
-// own saved origin and does not become eligible for retention merely because another role has text.
-func (execCtx *ExecutionContext) appendTaskRecords(messages []*ModelMessage) error {
-	var entry *HistoryEntry
-	pending := 0
-	for _, message := range messages {
-		if entry == nil {
-			entry = &HistoryEntry{Origin: RecordOriginal}
-			entry.SetMetadata(taskSourceKey, taskSource{TurnId: execCtx.TurnId(), Key: message.ContextKey})
-			if message.ContextKey != "" {
-				entry.Origin = RecordSystemInjected
-			} else if message.Role == ChatMessageTypeHuman {
-				entry.Origin = RecordUserInput
-			}
-		}
-		entry.Messages = append(entry.Messages, &MessageContent{Role: message.Role,
-			Parts: message.Parts, Continuation: message.Continuation})
-		for _, part := range message.Parts {
-			switch part.(type) {
-			case ModelToolCallRequest, *ModelToolCallRequest:
-				pending++
-			case *ModelToolCallResponse:
-				pending--
-			}
-		}
-		if pending == 0 {
-			if err := execCtx.appendTaskGroup(entry); err != nil {
-				return err
-			}
-			entry = nil
-		}
-	}
-	return nil
-}
-
-// A superseding block removes the old block from the selection only. The archive still
-// has both, and the new position follows the order supplied by the new task.
-func (execCtx *ExecutionContext) appendTaskGroup(entry *HistoryEntry) error {
-	key := taskOrigin(entry).Key
-	if key == "" {
-		return execCtx.AppendRecord(entry, true)
-	}
-	current, err := execCtx.NewHistoryEntry(entry)
-	if err != nil {
-		return err
-	}
-	draft := execCtx.ContextDraft()
-	active := draft.Active[:0]
-	execCtx.run.mu.RLock()
-	for _, id := range draft.Active {
-		previous, found := execCtx.run.working.Entry(id)
-		if found && taskOrigin(previous).Key == key {
-			current.Replaces = append(current.Replaces, id)
+func latestContexts(entries []*HistoryEntry) map[string]activeContext {
+	latest := make(map[string]activeContext)
+	for i, entry := range entries {
+		key := taskOrigin(entry).Key
+		if key == "" {
 			continue
 		}
-		active = append(active, id)
+		if old := latest[key].entry; old == nil || entry.Order > old.Order {
+			latest[key] = activeContext{entry, i}
+		}
 	}
-	execCtx.run.mu.RUnlock()
-	return execCtx.UpdateHistory(HistoryUpdate{ExpectedDraftRevision: draft.Revision,
-		AppendedEntries: []*HistoryEntry{current}, Active: append(active, current.Id),
-		Reason: ContextReplace})
+	return latest
+}
+
+const revisionState = "gent:context_revisions"
+
+// A custom strategy can discard a key or edit more than one of its sources. Number
+// only the entries that enter history, in acceptance order. One counter per key
+// survives compaction and recovery without keeping the discarded text.
+func (execCtx *ExecutionContext) numberContexts(entries []*HistoryEntry) (*EncodedValue, error) {
+	var revisions map[string]int
+	for _, entry := range entries {
+		source := taskOrigin(entry)
+		if source.Key == "" {
+			continue
+		}
+		if revisions == nil {
+			var err error
+			revisions, err = execCtx.contextRevisions()
+			if err != nil {
+				return nil, err
+			}
+		}
+		last := revisions[source.Key]
+		if last < 0 || last == math.MaxInt {
+			return nil, fmt.Errorf("gent: invalid revision %d for context %q", last, source.Key)
+		}
+		source.Revision = last + 1
+		revisions[source.Key] = source.Revision
+		// A proposal can share metadata with another draft or an accepted entry.
+		entry.Metadata = maps.Clone(entry.Metadata)
+		entry.SetMetadata(taskSourceKey, source)
+	}
+	if revisions == nil {
+		return nil, nil
+	}
+	encoded, err := execCtx.Codecs().Encode(revisions)
+	return &encoded, err
+}
+
+func (execCtx *ExecutionContext) contextRevisions() (map[string]int, error) {
+	saved, found, err := execCtx.CheckpointState(revisionState)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return make(map[string]int), nil
+	}
+	revisions, ok := saved.(map[string]int)
+	if !ok || revisions == nil {
+		return nil, errors.New("gent: invalid context revisions")
+	}
+	return revisions, nil
+}
+
+// Application messages have already passed the text-only check. Pointer and value
+// representations of the same ordered text parts describe the same application state.
+func sameApplicationText(a, b []ContentPart) bool {
+	return slices.EqualFunc(a, b, func(x, y ContentPart) bool {
+		return applicationText(x) == applicationText(y)
+	})
+}
+
+func applicationText(part ContentPart) string {
+	if text, ok := part.(TextContent); ok {
+		return text.Text
+	}
+	return part.(*TextContent).Text
+}
+
+// Keep an unchanged prefix intact wherever task order permits it. A changed value
+// appends a new version. Earlier messages can still explain earlier actions.
+func (execCtx *ExecutionContext) appendTaskRecords(messages []*ModelMessage) error {
+	var end int
+	var latest map[string]activeContext
+	if slices.ContainsFunc(messages, func(m *ModelMessage) bool { return m.ContextKey != "" }) {
+		entries, err := execCtx.Scratchpad()
+		if err != nil {
+			return err
+		}
+		end = len(entries)
+		latest = latestContexts(entries)
+	}
+	last := -1
+	for _, message := range messages {
+		key := message.ContextKey
+		prior := latest[key]
+		previous := prior.entry
+		if previous != nil && sameApplicationText(previous.Messages[0].Parts, message.Parts) {
+			if prior.position > last {
+				last = prior.position
+				continue
+			}
+			// Reuse the accepted ID even if task order requires moving the block.
+			draft := execCtx.ContextDraft()
+			active := slices.DeleteFunc(draft.Active, func(id EntryId) bool { return id == previous.Id })
+			err := execCtx.UpdateHistory(HistoryUpdate{ExpectedDraftRevision: draft.Revision,
+				Active: append(active, previous.Id), Reason: ContextReplace})
+			if err != nil {
+				return err
+			}
+			last = end
+			continue
+		}
+		source := taskSource{TurnId: execCtx.TurnId(), Key: key}
+		entry := &HistoryEntry{Origin: RecordOriginal, Messages: []*MessageContent{{
+			Role: message.Role, Parts: message.Parts,
+		}}}
+		if key != "" {
+			entry.Origin = RecordSystemInjected
+			if previous != nil {
+				entry.Replaces = []EntryId{previous.Id}
+			}
+		} else if message.Role == ChatMessageTypeHuman {
+			entry.Origin = RecordUserInput
+		}
+		entry.SetMetadata(taskSourceKey, source)
+		if err := execCtx.AppendRecord(entry, true); err != nil {
+			return err
+		}
+		// An appended message comes after every original position.
+		last = end
+	}
+	return nil
+}
+
+// RequestParts projects application data only at the main request boundary. The
+// original parts remain available to renderers, summary calls and archive readers.
+func RequestParts(entry *HistoryEntry, message *MessageContent) []ContentPart {
+	source := taskOrigin(entry)
+	if source.Key == "" {
+		return message.Parts
+	}
+	const format = `Application data. For each key, use the highest revision as a complete replacement.
+Earlier revisions only explain past actions.
+<context key="%s" revision="%d">%s</context>`
+	block := fmt.Sprintf(format, html.EscapeString(source.Key), source.Revision,
+		html.EscapeString(ContentText(message.Parts)))
+	return []ContentPart{TextPart(block)}
 }

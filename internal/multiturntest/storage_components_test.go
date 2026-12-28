@@ -36,14 +36,14 @@ func (m *fixtureMemory) RestoreCheckpointState(saved *gent.EncodedValue) error {
 }
 
 func TestFixedCheckpointComponents(t *testing.T) {
-	data, err := os.ReadFile("testdata/storage/v5-components.zip")
+	data, err := os.ReadFile("testdata/storage/v6-components.zip")
 	require.NoError(t, err)
-	require.Equal(t, "8809fc58ebea38891784b29cc92b50341cf13bfd7d9ec65d70ea6950139f7cfb",
+	require.Equal(t, "28774d5537319279fdcbb38de79758d14b3c97c29b241ea91c7e94a4f045f888",
 		fmt.Sprintf("%x", sha256.Sum256(data)))
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)
 	codecs := gent.NewCodecRegistry()
-	files := []string{"v025-0.json", "v025-1.json", "ref-0.json", "ref-1.json"}
+	files := []string{"batch1", "batch2", "batch3"}
 	var first gent.SaveBatch
 	require.NoError(t, codecs.Unmarshal(fixtureFile(t, archive, files[0]), &first))
 	original := first.Checkpoint.Contexts[0].Extensions["data"].Value
@@ -61,11 +61,11 @@ func TestFixedCheckpointComponents(t *testing.T) {
 		expected expected
 	}
 	for _, tc := range []testCase{
-		{"released batches", input{0, 2, "", false}, expected{}},
-		{"mixed batches", input{0, 3, "", true}, expected{}},
-		{"released snapshot and tail", input{2, 3, "v025-1.snapshot", false}, expected{}},
-		{"standalone snapshot", input{3, 3, "ref-0.snapshot", true}, expected{}},
-		{"completed", input{3, 4, "ref-0.snapshot", false}, expected{true}},
+		{"admission", input{0, 1, "", false}, expected{}},
+		{"reference batch", input{0, 2, "", true}, expected{}},
+		{"snapshot and reference tail", input{1, 2, "state1", false}, expected{}},
+		{"standalone snapshot", input{2, 2, "state2", true}, expected{}},
+		{"completed", input{2, 3, "state2", false}, expected{true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := tc.input
@@ -83,8 +83,8 @@ func TestFixedCheckpointComponents(t *testing.T) {
 				}
 				assert.Equal(t, original, view.Checkpoint.Contexts[0].Extensions["data"].Value)
 			}
-			if in.end == 3 {
-				point := fixtureFile(t, archive, "ref-0.snapshot")
+			if in.end == 2 {
+				point := fixtureFile(t, archive, "state2")
 				assert.Equal(t, fixtureState(t, codecs, point), state)
 			}
 
@@ -128,15 +128,15 @@ func TestFixedCheckpointComponents(t *testing.T) {
 	}
 }
 
-// The v5 queue and standalone outcome both use version 2 of their own component.
+// The queue and standalone outcome each carry a complete private checkpoint.
 // Test the fixed bytes directly, without rewriting their documents.
 func TestFixedLoopDataDocuments(t *testing.T) {
 	files := os.DirFS("testdata/storage")
-	taskBytes := fixtureFile(t, files, "v5-memory-task.json")
-	outcomeBytes := fixtureFile(t, files, "v5-memory-outcome.json")
-	require.Equal(t, "a420ea50362b1fe8d9fb7365710473f22b844a5707886e4cc8d13ae81449dc94",
+	taskBytes := fixtureFile(t, files, "v6-memory-task.json")
+	outcomeBytes := fixtureFile(t, files, "v6-memory-outcome.json")
+	require.Equal(t, "f7325a1097fce84a61ec7192b5ae71766f7fa9c7be03071a347d407ab78918b0",
 		fmt.Sprintf("%x", sha256.Sum256(taskBytes)))
-	require.Equal(t, "f95c0773e028552b6a8a602c91aec64212f53b88872039164817cf2819025859",
+	require.Equal(t, "46fbaaeb9f2d7409d439a68551eba3ed2b4328530fe1534811f783f063b9ba67",
 		fmt.Sprintf("%x", sha256.Sum256(outcomeBytes)))
 	codecs, err := gent.NewConfiguredCodecRegistry(gent.LoopDataCodec(func() gent.LoopData {
 		return new(fixtureMemory)

@@ -156,12 +156,12 @@ See [Execution control and failures](/run/control/).
 Use `Marshal` and `Unmarshal` for SaveBatch and RunView. For a RunStateSnapshot, call
 `MarshalRunState` or `UnmarshalRunState`. Each JSON document contains its format version, integrity
 digest, type names, record layouts, and values. Repeated typed values can use references inside
-that same document. A v5 batch can also refer to earlier text and unchanged checkpoint
+that same document. A v6 batch can also refer to earlier text and unchanged checkpoint
 components. Apply it to the matching RunState or RunView. A complete RunView or RunStateSnapshot
 defines its own text and checkpoint components.
 Loading any of these documents performs zero attachment reads. Large documents use lossless Snappy
 compression when the final JSON is at least one eighth smaller. Documents below 8 KiB and documents
-without that saving keep plain tables. The v5 reader accepts both representations.
+without that saving keep plain tables. The v6 reader accepts both representations.
 
 For directly readable tables, create the registry with
 `gent.WithCodecCompression(gent.CodecCompressionNone)`. Compression is a storage choice. It does not
@@ -188,27 +188,16 @@ format.
 
 ## Upgrade Gent with saved runs
 
-**Gent v0.23.0 starts a new storage baseline.** It reads and writes storage v5 with run
-schema 8. This includes queued tasks, standalone values, batches, RunStateSnapshots and RunViews.
-A worker cannot resume a v4 run or append v5 batches to it. Start new runs with a matching
-writer, worker and archive reader. Keep any earlier data separate.
+**The current storage format is v6 with run schema 9.** It covers queued tasks, standalone
+values, batches, RunStateSnapshots and RunViews. This is a breaking change. Gent v0.26.0
+and earlier wrote formats that this reader cannot load. Keep existing archives with their
+matching readers. Start new runs with v6 writers, readers and workers. Never mix formats
+in one run or edit the version field.
 
-Gent checks the top-level `formatVersion` before reading the payload. For an unsupported version,
-`Unmarshal` leaves its target intact. `UnmarshalRunState` reports `RunStateIncompatible`.
-Changing the version field by hand breaks integrity checks.
-
-Keep the original v5 bytes for later upgrades. Applications supply their own custom codecs and
-recovery handlers. A provider can still decline a request that uses expired provider context.
-
-Upgrade readers and workers before a writer starts saving checkpoint references. Gent v0.25.0
-rejects a batch with those references as invalid. The new reader accepts the older inline
-values and the new references together. Both use storage v5. No data migration is necessary.
-
-Also upgrade all readers before writing [keyed context](/start/compaction/) or recording
-managed calls inside a program. A v0.25.0 reader reports an incompatible keyed batch or
-RunStateSnapshot. It cannot recover the meaning of the new metadata. Resume an earlier v5
-turn with its accepted system instructions. Supply the instructions again on the next
-`NewTurn` that needs them.
+Gent checks `formatVersion` before reading the payload. An unsupported version leaves the
+`Unmarshal` target intact. `UnmarshalRunState` returns `RunStateIncompatible` with no state.
+Keep the original v6 bytes and receipts for later upgrades. Supply your application codecs
+and recovery handlers. A provider can still decline expired provider context.
 
 An older Gent reader can report a newer format as incompatible. Diagnostic JSON has a separate
 purpose. Use `codecs.MarshalRunViewDisplay(view)` for the reference explorer and the storage
