@@ -66,7 +66,7 @@ tool.call({tool:"consume",args:{id:reply.parts[0].data.id}});`
 			var records []*gent.ToolCallRecord
 			loop := &toolTestLoop{next: func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 				var err error
-				records, err = executeTestCode(wrapper, execCtx, test.input.code, testFormat())
+				records, err = executeTestCode(wrapper, execCtx, test.input.code)
 				if err != nil {
 					return nil, err
 				}

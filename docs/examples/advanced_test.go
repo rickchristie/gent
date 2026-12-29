@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
-	"github.com/rickchristie/gent/format"
 	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/toolchain"
@@ -26,29 +25,33 @@ func TestMediaScript(t *testing.T) {
 		return &gent.ToolExecutionResponse{Status: gent.ToolExecuted,
 			Parts: []gent.ContentPart{gent.PNGPart(bytes)}}, nil
 	}).MustBuild()
-	chain := programmatic(toolchain.New().RegisterTool(tool))
+	wrapped := programmatic(toolchain.New().RegisterTool(tool))
+	// docs:start code-output-wrapper
+	wrapped.WithCodeOutputWrapper(func(output string) string {
+		return "Script result: " + output
+	})
+	// docs:end code-output-wrapper
 	files := tt.Files()
-	config := &gent.Config{ToolChain: chain, AttachmentStore: files}
+	config := &gent.Config{ToolChain: wrapped, AttachmentStore: files}
 	runCheck(t, config, func(execCtx *gent.ExecutionContext) error {
 		args, err := json.Marshal(map[string]string{"code": mediaScript})
 		if err != nil {
 			return err
 		}
-		plan, err := chain.PrepareCalls(execCtx, []*gent.ModelToolCallRequest{
+		plan, err := wrapped.PrepareCalls(execCtx, []*gent.ModelToolCallRequest{
 			toolCall("run_code", string(args))})
 		if err != nil {
 			return err
 		}
-		record, err := chain.ExecuteNext(execCtx, plan, format.NewXML())
+		record, err := wrapped.ExecuteNext(execCtx, plan)
 		if err != nil {
 			return err
 		}
 		assert.Equal(t, gent.ToolExecuted, record.Execution().Status)
 		assert.Equal(t, []gent.ContentPart{
 			gent.TextPart("Tool receipt (call " + execCtx.ContextId() + ":tool:2):"),
-			tt.FileRef(t, files.Writes()[0].Id, "image/png", bytes), gent.TextPart(`<output>
-Receipt ready.
-</output>`),
+			tt.FileRef(t, files.Writes()[0].Id, "image/png", bytes),
+			gent.TextPart("Script result: Receipt ready."),
 		}, record.Response().Parts())
 		return nil
 	})
@@ -107,7 +110,7 @@ func TestRecoveryExamples(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		record, err := chain.ExecuteNext(execCtx, plan, format.NewXML())
+		record, err := chain.ExecuteNext(execCtx, plan)
 		if err != nil {
 			return err
 		}

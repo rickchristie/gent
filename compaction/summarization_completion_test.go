@@ -6,11 +6,50 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/compaction"
-	"github.com/rickchristie/gent/format"
 	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// The fixed introduction and section alone must never replace the selected history.
+func TestSummaryRequiresModelAndContent(t *testing.T) {
+	type input struct{ role string }
+	type mocks struct{ reply string }
+	type expected struct {
+		calls int
+		err   string
+	}
+	type testCase struct {
+		name string
+		in   input
+		mock mocks
+		want expected
+	}
+	for _, tc := range []testCase{
+		{"missing model", input{""}, mocks{"Paid."},
+			expected{0, "gent: summary requires a model role"}},
+		{"blank answer", input{gent.DefaultModelId}, mocks{"  "},
+			expected{1, "summarization model returned no summary text"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := tt.NewMockModel().AddResponse(tc.mock.reply, 10, 5)
+			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
+			defer execCtx.Release()
+			entry := &gent.HistoryEntry{Messages: []*gent.MessageContent{{
+				Role:  gent.ChatMessageTypeHuman,
+				Parts: []gent.ContentPart{gent.TextPart("Check payment.")},
+			}}}
+			require.NoError(t, execCtx.AppendRecord(entry, true))
+			before := execCtx.ContextDraft()
+			update, err := core.ProposeCompaction(execCtx, compaction.NewSummarization(tc.in.role))
+			assert.EqualError(t, err, tc.want.err)
+			assert.Len(t, model.CapturedRequests, tc.want.calls)
+			assert.Nil(t, update)
+			assert.Equal(t, before, execCtx.ContextDraft())
+		})
+	}
+}
 
 func TestSummarization_RequiresCompletedSummary(t *testing.T) {
 	type input struct{ choice *gent.ContentChoice }
@@ -394,7 +433,7 @@ The order is paid.
 				return
 			}
 			draft := execCtx.ContextDraft()
-			strategy := compaction.NewSummarization(gent.DefaultModelId, format.NewXML())
+			strategy := compaction.NewSummarization(gent.DefaultModelId)
 			update, err := core.ProposeCompaction(execCtx, strategy)
 			if test.expected.err != "" {
 				wantError := test.expected.err
@@ -419,8 +458,8 @@ The order is paid.
 			if !assert.NoError(t, err) || !assert.Len(t, active, 1) {
 				return
 			}
-			assert.Equal(t, []*gent.MessageContent{{Role: gent.ChatMessageTypeAI,
-				Parts: []gent.ContentPart{gent.TextContent{Text: test.expected.summary}}}},
+			assert.Equal(t, []*gent.MessageContent{{Role: gent.ChatMessageTypeHuman,
+				Parts: []gent.ContentPart{gent.TextPart(summaryIntro + test.expected.summary)}}},
 				active[0].Messages)
 			assert.Equal(t, update.Active, execCtx.ContextDraft().Active)
 			// Compact proposes a selection; it must not mutate the borrowed source records.

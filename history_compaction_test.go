@@ -7,7 +7,6 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -73,7 +72,7 @@ func TestHistoryCompaction_PreservesBothSummariesAndResumes(t *testing.T) {
 			}),
 			ToolChain:          chain,
 			CompactionTrigger:  compaction.NewStatThresholdTrigger().OnCounter(gent.SCIterations, 1),
-			CompactionStrategy: compaction.NewSummarization("summary", format.NewXML()).WithKeepRecent(0)}
+			CompactionStrategy: compaction.NewSummarization("summary").WithKeepRecent(0)}
 	}
 	agent, config := newAgent(model, summaries)
 	config.Codecs, config.Recorder = store.codecs, store
@@ -125,10 +124,18 @@ func TestHistoryCompaction_PreservesBothSummariesAndResumes(t *testing.T) {
 	assert.Len(t, markers[1].ModelCallIds, 1)
 	// The first summary remains fully decodable even though the second summary lost the fact.
 	first, second := summaryEntries[0], summaryEntries[1]
-	assert.Equal(t, `<prior_work_summary>
+	assert.Equal(t, gent.ChatMessageTypeHuman, first.Messages[0].Role)
+	assert.Equal(t, gent.ChatMessageTypeHuman, second.Messages[0].Role)
+	assert.Equal(t, `This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+
+<prior_work_summary>
 Policy P10 permits refunds within 30 days.
 </prior_work_summary>`, first.Messages[0].Parts[0].(interface{ String() string }).String())
-	assert.Equal(t, `<prior_work_summary>
+	assert.Equal(t, `This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+
+<prior_work_summary>
 Two policy lookups were completed.
 </prior_work_summary>`, second.Messages[0].Parts[0].(interface{ String() string }).String())
 	assert.NotEqual(t, summaries.requests[0].Messages, summaries.requests[1].Messages)

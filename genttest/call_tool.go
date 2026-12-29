@@ -6,7 +6,6 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
@@ -70,7 +69,7 @@ func (loop *toolLoop) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResul
 	if err := execCtx.SetToolPlan(plan); err != nil {
 		return nil, err
 	}
-	if _, err := chain.ExecuteNext(execCtx, plan, format.NewXML()); err != nil {
+	if _, err := chain.ExecuteNext(execCtx, plan); err != nil {
 		return nil, fmt.Errorf("execute tool %q: %w", loop.call.Name, err)
 	}
 	if len(plan.Results) != 1 {

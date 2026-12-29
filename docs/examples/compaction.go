@@ -3,10 +3,10 @@ package examples
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/compaction"
-	"github.com/rickchristie/gent/format"
 )
 
 // docs:start refresh-task
@@ -52,7 +52,7 @@ func refreshProgress(_ context.Context, in *gent.ContextRefreshInput) (
 func compactReview(cfg *gent.Config) {
 	cfg.CompactionTrigger = compaction.NewStatThresholdTrigger().
 		OnCounter(gent.SCIterations, 1)
-	cfg.CompactionStrategy = compaction.NewSummarization("summary", format.NewXML()).
+	cfg.CompactionStrategy = compaction.NewSummarization("summary").
 		WithContextRefresh(progressKey, refreshProgress)
 }
 
@@ -93,11 +93,14 @@ func (strategy *ReviewStrategy) Compact(
 	}
 	older, recent := s.Split(work, strategy.Recent)
 	input := s.InOrder(s.ActiveSummaries, earlier, task, older)
-	summary, err := s.Summarize(ctx, input, strategy.Summary)
+	task, err = s.InsertAfter(task, task[len(task)-1], gent.TextPart("Check the file count."))
 	if err != nil {
 		return nil, err
 	}
-	task, err = s.InsertAfter(task, task[len(task)-1], gent.TextPart("Check the file count."))
+	// Keep this attempt's message handles out of shared configuration.
+	options := *strategy.Summary
+	options.Retained = slices.Concat(task, protected, recent)
+	summary, err := s.Summarize(ctx, input, &options)
 	if err != nil {
 		return nil, err
 	}

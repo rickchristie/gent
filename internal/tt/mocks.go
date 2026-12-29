@@ -110,23 +110,6 @@ func (m *MockModel) GenerateContentStream(
 	return gent.NewCompletedStream(response, nil), nil
 }
 
-// -----------------------------------------------------------------------------
-// MockFormat - implements gent.TextFormat with proper event publishing
-// -----------------------------------------------------------------------------
-
-type MockFormat struct{}
-
-func NewMockFormat() *MockFormat { return &MockFormat{} }
-
-// FormatSections implements gent.TextFormat.
-func (f *MockFormat) FormatSections(sections []gent.FormattedSection) string {
-	var result string
-	for _, s := range sections {
-		result += "<" + s.Name + ">\n" + s.Content + "\n</" + s.Name + ">\n"
-	}
-	return result
-}
-
 // ----------------------------------------------------------
 // MockCompactionTrigger
 // ----------------------------------------------------------

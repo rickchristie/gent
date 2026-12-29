@@ -2582,7 +2582,7 @@ originals in the archive. Provider-native compaction endpoints and opaque provid
 are outside this feature; neither is a Gent RunStateSnapshot. (D13/D22-D24)
 
 The standard compactor owns the user allowance and the replaceable retention strategy.
-Bind the summary model in Runtime. Supply compaction.NewSummarization("summary", textFormat) in
+Bind the summary model in Runtime. Supply `compaction.NewSummarization("summary")` in
 Config.CompactionStrategy with a CompactionTrigger. Do not add a second retention configuration or
 mandatory retention pass on Runner/Loop. A custom compactor may use its own policy while preserving
 required instruction, history, output-correction, and native-continuation groups. (D94-D96)

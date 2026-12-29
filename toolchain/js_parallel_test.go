@@ -44,7 +44,7 @@ func TestProgramParallelOverlapAndOrder(t *testing.T) {
 		records, err = executeTestCode(wrapper, execCtx,
 			`const results=tool.parallelCall([{tool:"read",args:{id:"first"}},
 {tool:"read",args:{id:"second"}}]);
-console.log(results.map(r=>r.parts[0].text).join(","));`, testFormat())
+console.log(results.map(r=>r.parts[0].text).join(","));`)
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +112,7 @@ func TestInterruptedProgramNeverRestarts(t *testing.T) {
 			}
 			chain := build()
 			loop := &toolTestLoop{next: func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
-				if _, err := executeTestCode(chain, execCtx, code, testFormat()); err != nil {
+				if _, err := executeTestCode(chain, execCtx, code); err != nil {
 					return nil, err
 				}
 				return toolTestDone(execCtx)
@@ -194,7 +194,7 @@ TypeError: tool.parallelCall requires a ParallelToolChain
 			wrapper := NewJsToolChainWrapper(test.input.wrap(chain))
 			runToolScenario(t, wrapper, &gent.Config{}, func(execCtx *gent.ExecutionContext) {
 				records, err := executeTestCode(wrapper, execCtx,
-					`tool.parallelCall([{tool:"read",args:{}},{tool:"read",args:{}}]);`, testFormat())
+					`tool.parallelCall([{tool:"read",args:{}},{tool:"read",args:{}}]);`)
 				if !assert.NoError(t, err) {
 					return
 				}
@@ -239,7 +239,7 @@ func TestParallelPanicStopsAndJoinsWorkers(t *testing.T) {
 	wrapper := NewJsToolChainWrapper(chain)
 	loop := &toolTestLoop{next: func(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 		_, err := executeTestCode(wrapper, execCtx,
-			`tool.parallelCall([{tool:"wait",args:{}},{tool:"fail",args:{}}]);`, testFormat())
+			`tool.parallelCall([{tool:"wait",args:{}},{tool:"fail",args:{}}]);`)
 		return nil, err
 	}}
 	runner, ctx, _ := newToolTestRun(t, base, loop, &gent.Config{ToolChain: wrapper})

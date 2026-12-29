@@ -134,3 +134,47 @@ func TestCreateModel_HTTPRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicySuggestionRequests(t *testing.T) {
+	type input struct{ suggestion string }
+	type expected struct{ messages []*gent.ModelMessage }
+	type testCase struct {
+		name string
+		in   input
+		want expected
+	}
+	task := gent.TextParts(gent.ChatMessageTypeHuman, "Can I change my booking?")
+	guidance := gent.TextParts(gent.ChatMessageTypeHuman, `<policy_suggestion>
+Check dates.
+Confirm availability.
+</policy_suggestion>`)
+	for _, tc := range []testCase{
+		{"none", input{}, expected{[]*gent.ModelMessage{task}}},
+		{"policy", input{`Check dates.
+Confirm availability.`}, expected{[]*gent.ModelMessage{task, guidance}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			hook := &PolicySuggestionHook{text: "Can I change my booking?",
+				suggester: func(ctx context.Context, text string) string {
+					calls++
+					assert.Equal(t, t.Context(), ctx)
+					assert.Equal(t, "Can I change my booking?", text)
+					return tc.in.suggestion
+				}}
+			topics := []string{llmResponseTopic, "compaction", llmResponseTopic,
+				llmResponseTopic, llmResponseTopic}
+			for i, topic := range topics {
+				request := gent.NewModelCallRequest([]*gent.ModelMessage{task})
+				event := &gent.BeforeModelCallEvent{StreamTopicId: topic, Request: request}
+				assert.NoError(t, hook.BeforeModelCall(t.Context(), event))
+				want := tc.want.messages
+				if topic == "compaction" || i == 4 {
+					want = []*gent.ModelMessage{task}
+				}
+				assert.Equal(t, want, request.Messages)
+			}
+			assert.Equal(t, 1, calls)
+		})
+	}
+}

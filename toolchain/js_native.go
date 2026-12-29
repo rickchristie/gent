@@ -100,14 +100,14 @@ type codeInput struct {
 }
 
 func (w *JsToolChainWrapper) ExecuteNext(execCtx *gent.ExecutionContext,
-	plan *gent.ToolPlan, format gent.TextFormat,
+	plan *gent.ToolPlan,
 ) (*gent.ToolCallRecord, error) {
 	if err := checkToolPlan(execCtx, plan); err != nil {
 		return nil, err
 	}
 	call := plan.Calls[plan.NextCall]
 	if call.Name != nativeCodeTool && !w.directCallDisabled {
-		return w.wrapped.ExecuteNext(execCtx, plan, format)
+		return w.wrapped.ExecuteNext(execCtx, plan)
 	}
 	if plan.AttemptId != execCtx.AttemptId() {
 		// Accepted outer evidence takes priority over an older program checkpoint. Rebuilding
@@ -128,7 +128,7 @@ func (w *JsToolChainWrapper) ExecuteNext(execCtx *gent.ExecutionContext,
 		return nil, err
 	}
 	if found {
-		return w.recoverProgram(execCtx, plan, program, format)
+		return w.recoverProgram(execCtx, plan, program)
 	}
 	unbind := execCtx.BindToolCall(plan)
 	defer unbind()
@@ -167,7 +167,7 @@ func (w *JsToolChainWrapper) ExecuteNext(execCtx *gent.ExecutionContext,
 			if err := execCtx.RecordingError(); err != nil {
 				return nil, err
 			}
-			return w.executeCode(execCtx, input.Code, format, parsed)
+			return w.executeCode(execCtx, input.Code, parsed)
 		}).MustBuild())
 	}
 	record, err := local.executeInternalCall(execCtx, parsed)

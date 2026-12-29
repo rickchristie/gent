@@ -53,7 +53,6 @@ func TestProgramDefinitionsAndDirectPolicy(t *testing.T) {
 							wrapper,
 							execCtx,
 							`tool.call({tool:"read",args:{}});`,
-							testFormat(),
 						)
 						assert.NoError(t, err)
 						assert.Equal(t, gent.ToolExecuted, records[0].Execution().Status)

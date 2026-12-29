@@ -47,7 +47,7 @@ tool.forward(reply.parts.filter(p=>p.kind==="bytes"));`
 			files := tt.Files()
 			config := &gent.Config{AttachmentStore: files}
 			runToolScenario(t, wrapper, config, func(execCtx *gent.ExecutionContext) {
-				records, err := executeTestCode(wrapper, execCtx, code, testFormat())
+				records, err := executeTestCode(wrapper, execCtx, code)
 				if !assert.NoError(t, err) {
 					return
 				}
@@ -107,7 +107,7 @@ func TestProgramErrorGuidanceIsAutomatic(t *testing.T) {
 	wrapper := NewJsToolChainWrapper(chain)
 	runToolScenario(t, wrapper, config, func(execCtx *gent.ExecutionContext) {
 		records, err := executeTestCode(wrapper, execCtx,
-			`const r=tool.call({tool:"fail",args:{}});console.log(r.kind,r.executionStatus);`, testFormat())
+			`const r=tool.call({tool:"fail",args:{}});console.log(r.kind,r.executionStatus);`)
 		assert.NoError(t, err)
 		parts := records[0].Response().Parts()
 		assert.Equal(t, []gent.ContentPart{gent.TextPart("SAFE ERROR"),
@@ -146,8 +146,14 @@ func TestProgramPrevalidationAndRuntimeCorrection(t *testing.T) {
 				return capturedToolResponse("read", nil)
 			}).MustBuild()
 			wrapper := NewJsToolChainWrapper(New().RegisterTool(tool))
+			if test.input.prevalidation {
+				wrapper.WithCodeOutputWrapper(func(string) string {
+					t.Error("prevalidation must bypass the script output wrapper")
+					return ""
+				})
+			}
 			runToolScenario(t, wrapper, &gent.Config{}, func(execCtx *gent.ExecutionContext) {
-				records, err := executeTestCode(wrapper, execCtx, test.input.code, testFormat())
+				records, err := executeTestCode(wrapper, execCtx, test.input.code)
 				assert.NoError(t, err)
 				assert.Equal(t, test.expected, expected{calls, records[0].Execution().Status})
 				// Both paths use the same complete schema correction core.
@@ -184,13 +190,13 @@ func TestProgramPrevalidationAndRuntimeCorrection(t *testing.T) {
 func TestProgramTimeoutAndSuccessfulReset(t *testing.T) {
 	wrapper := NewJsToolChainWrapper(New()).WithCodeTimeout(time.Millisecond)
 	runToolScenario(t, wrapper, &gent.Config{}, func(execCtx *gent.ExecutionContext) {
-		records, err := executeTestCode(wrapper, execCtx, `while(true){}`, testFormat())
+		records, err := executeTestCode(wrapper, execCtx, `while(true){}`)
 		assert.NoError(t, err)
 		assert.Equal(t, gent.ToolExecuted, records[0].Execution().Status)
 		assert.Equal(t, 1, execCtx.Stats().GetCounter(gent.SCCodeExecutionsError))
 		assert.Equal(t, float64(1), execCtx.Stats().GetGauge(gent.SGCodeExecutionsErrorConsecutive))
 		wrapper.WithCodeTimeout(time.Second)
-		records, err = executeTestCode(wrapper, execCtx, `console.log("done");`, testFormat())
+		records, err = executeTestCode(wrapper, execCtx, `console.log("done");`)
 		assert.NoError(t, err)
 		assert.Equal(t, "<output>\ndone\n</output>", recordText(records[0]))
 		assert.Equal(t, float64(0), execCtx.Stats().GetGauge(gent.SGCodeExecutionsErrorConsecutive))

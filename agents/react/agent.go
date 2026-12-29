@@ -6,7 +6,6 @@ import (
 
 	"github.com/rickchristie/gent"
 	agentutil "github.com/rickchristie/gent/agents"
-	"github.com/rickchristie/gent/format"
 	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/toolchain"
 )
@@ -20,7 +19,7 @@ import (
 // definitions; output controls come from Output.Configure, independently of prompt text.
 type Agent[T any] struct {
 	modelId                string
-	format                 gent.TextFormat
+	reminderWrapper        func(string) string
 	output                 gent.Output[T]
 	options                *gent.CallOptions
 	repetitionConfig       agentutil.RepetitionConfig
@@ -31,7 +30,8 @@ type Agent[T any] struct {
 // NewLoop uses the specified Runtime binding for new model calls. The same loop can run
 // with different bindings. Accepted responses and their original usage survive a change.
 func NewLoop[T any](modelId string, out gent.Output[T]) *Agent[T] {
-	return &Agent[T]{modelId: modelId, output: out, format: format.NewXML(),
+	return &Agent[T]{modelId: modelId, output: out,
+		reminderWrapper:        DefaultReminderWrapper,
 		repetitionConfig:       agentutil.DefaultRepetitionConfig(),
 		maxResponseChars:       agentutil.DefaultMaxResponseChars,
 		responseTooLongMessage: agentutil.DefaultResponseTooLongMessage}
@@ -48,9 +48,20 @@ func (r *Agent[T]) tools(execCtx *gent.ExecutionContext) gent.ToolChain {
 	return execCtx.Config().ToolChain
 }
 
-// WithToolResultFormat selects the renderer for tool results and loop recovery messages.
-func (r *Agent[T]) WithToolResultFormat(f gent.TextFormat) *Agent[T] {
-	r.format = f
+// DefaultReminderWrapper marks a response length or repetition reminder for the model.
+func DefaultReminderWrapper(message string) string {
+	return "<system_error>\n" + message + "\n</system_error>"
+}
+
+// WithReminderWrapper wraps the selected reminder after filtering and substitution.
+// Return message unchanged to omit the tags. Preserve its information. A blank result
+// stops the attempt. Configure the loop before use and supply a deterministic function
+// safe for concurrent calls. Recovery reuses accepted messages without calling it again.
+func (r *Agent[T]) WithReminderWrapper(wrap func(message string) string) *Agent[T] {
+	if wrap == nil {
+		panic("gent: nil reminder wrapper")
+	}
+	r.reminderWrapper = wrap
 	return r
 }
 
@@ -125,34 +136,8 @@ func (r *Agent[T]) handleResponseTooLong(
 	execCtx *gent.ExecutionContext,
 	response *gent.ModelCallResponse,
 ) (*gent.AgentLoopResult, error) {
-	responseContent := ""
-	if response != nil && len(response.Choices) > 0 {
-		responseContent = gent.ContentText(response.Choices[0].CandidateContent())
-	}
-
-	// Expired record with truncated response (debugging only).
-	expiredIter := r.buildIteration(responseContent, "Response exceeded max length")
-	expiredIter.ExpireAfterIteration = max(execCtx.Iteration(), 1)
-	if err := execCtx.AppendRecord(expiredIter, true); err != nil {
-		return nil, err
-	}
-
-	// Conciseness reminder (persists in scratchpad).
-	reminder := r.format.FormatSections([]gent.FormattedSection{
-		{Name: "system_error", Content: r.responseTooLongMessage},
-	})
-	reminderIter := &gent.HistoryEntry{
-		Origin: gent.RecordSystemInjected,
-		Messages: []*gent.MessageContent{{
-			Role:  gent.ChatMessageTypeHuman,
-			Parts: []gent.ContentPart{gent.TextContent{Text: reminder}},
-		}},
-	}
-	if err := execCtx.AppendRecord(reminderIter, true); err != nil {
-		return nil, err
-	}
-
-	return &gent.AgentLoopResult{Action: gent.LAContinue}, nil
+	return r.appendReminder(execCtx, response, "Response exceeded max length",
+		r.responseTooLongMessage)
 }
 
 // handleRepetition processes a detected repetition loop. For RepetitionRecover, it
@@ -189,7 +174,17 @@ func (r *Agent[T]) handleRepetition(
 	} else {
 		reminderText = cfg.RecoverPoisonedMessage
 	}
+	return r.appendReminder(execCtx, response, "Repetition loop detected", reminderText)
+}
 
+func (r *Agent[T]) appendReminder(execCtx *gent.ExecutionContext, response *gent.ModelCallResponse,
+	reason, message string,
+) (*gent.AgentLoopResult, error) {
+	// Validate before changing history. Only the rendered reminder survives the next iteration.
+	reminder := r.reminderWrapper(message)
+	if strings.TrimSpace(reminder) == "" {
+		return nil, fmt.Errorf("gent: ReAct reminder wrapper returned blank text for %q", reason)
+	}
 	// Extract raw response content for the expired iteration.
 	responseContent := ""
 	if response != nil && len(response.Choices) > 0 {
@@ -197,16 +192,13 @@ func (r *Agent[T]) handleRepetition(
 	}
 
 	// 1. Expired record with the truncated response (debugging only).
-	expiredIter := r.buildIteration(responseContent, "Repetition loop detected")
+	expiredIter := r.buildIteration(responseContent, reason)
 	expiredIter.ExpireAfterIteration = max(execCtx.Iteration(), 1)
 	if err := execCtx.AppendRecord(expiredIter, true); err != nil {
 		return nil, err
 	}
 
 	// 2. Recovery reminder (persists in scratchpad).
-	reminder := r.format.FormatSections([]gent.FormattedSection{
-		{Name: "system_error", Content: reminderText},
-	})
 	reminderIter := &gent.HistoryEntry{
 		Origin: gent.RecordSystemInjected,
 		Messages: []*gent.MessageContent{{

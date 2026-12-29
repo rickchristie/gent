@@ -58,3 +58,20 @@ func TestRawJSONComponentIdentity(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 }
+
+// An application could store sections as ordinary values before the renderer was removed.
+// A reader must preserve the original wire identity, including the recursive field.
+func TestReleasedSectionDocument(t *testing.T) {
+	data, err := os.ReadFile("../multiturntest/testdata/storage/v6-section.json")
+	require.NoError(t, err)
+	codecs := NewCodecRegistry()
+	var sections []savedSection
+	require.NoError(t, codecs.Unmarshal(data, &sections))
+	assert.Equal(t, []savedSection{{
+		Name: "output", Content: "Accepted.",
+		Children: []savedSection{{Name: "source", Content: "Policy A."}},
+	}}, sections)
+	encoded, err := codecs.Marshal(sections)
+	require.NoError(t, err)
+	assert.Equal(t, data, encoded)
+}

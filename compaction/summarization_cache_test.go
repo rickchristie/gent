@@ -9,7 +9,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
@@ -40,6 +39,8 @@ func TestSummarizationIncludesCachedTextBeforeRetention(t *testing.T) {
 			fmt.Sprintf(compaction.DefaultSummarizationUserPrompt, `## Existing Summary
 
 None (first compaction).`, `### Message 1
+Source: Current Task
+Retention: Retained
 
 Role: human
 Before
@@ -62,7 +63,7 @@ After
 			recorder := &nativeSummaryRecorder{codecs: codecs}
 			summary := tt.NewMockModel().AddResponse("Keep ABCDEFG.", 0, 0)
 			model := tt.NewMockModel().AddResponse("Done", 0, 0)
-			strategy := compaction.NewSummarization("summary", format.NewXML()).
+			strategy := compaction.NewSummarization("summary").
 				WithUserMessageRetention(&gent.RetentionPolicy{
 					MaxBytes: 1, Marker: "!"})
 			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
@@ -83,7 +84,7 @@ After
 				Output: []gent.ContentPart{gent.TextPart("Done")}}, result)
 			assert.Equal(t, [][]*gent.ModelMessage{{
 				{Role: gent.ChatMessageTypeHuman, Parts: parts},
-				gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
+				human(summaryIntro + `<prior_work_summary>
 Keep ABCDEFG.
 </prior_work_summary>`),
 			}}, model.CapturedMessages)

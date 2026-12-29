@@ -137,7 +137,7 @@ func planTestLoop(chain gent.ToolChain, calls []*gent.ModelToolCallRequest,
 		}
 		*completed = plan
 		for plan.NextCall < len(plan.Calls) {
-			if _, err := chain.ExecuteNext(execCtx, plan, testFormat()); err != nil {
+			if _, err := chain.ExecuteNext(execCtx, plan); err != nil {
 				return nil, err
 			}
 		}

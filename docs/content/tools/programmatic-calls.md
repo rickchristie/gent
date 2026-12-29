@@ -22,6 +22,22 @@ the selected byte parts are forwarded to the model.
 
 {{example:tools-script}}
 
+## Change the final script output
+
+By default, `toolchain.DefaultCodeOutputWrapper` puts the final text inside `<output>`.
+To change it, configure the wrapper before giving the chain to the Runner.
+
+{{example:code-output-wrapper}}
+
+The example produces `Script result: Receipt ready.` after the tool identity and image.
+The function also receives script syntax and runtime feedback, or the success message when
+the script logs nothing. Return `output` unchanged to omit the tags. Prevalidation, native
+tool replies, inner results, forwarded files and recovery instructions stay separate.
+
+Keep the supplied information. Use a deterministic function safe for concurrent calls.
+A blank result stops the attempt. Recovery uses the saved parts of an accepted reply even
+when the new worker has a different wrapper.
+
 ## Set execution rules
 
 Set code guidance, direct-call guidance, or WithDirectCallDisabled before use. The wrapper has a

@@ -105,7 +105,7 @@ test('navigation, public declarations, and search use the same source', () => {
   assert.equal(keys.length, new Set(keys).size);
   assert.deepEqual([...new Set(api.map((item) => item.package))].sort(), [
     'gent', 'executor', 'agents', 'agents/react', 'models', 'toolchain', 'toolchain/jsruntime',
-    'output', 'schema', 'compaction', 'format', 'search', 'policy', 'trace', 'common', 'genttest',
+    'output', 'schema', 'compaction', 'search', 'policy', 'trace', 'common', 'genttest',
   ].sort());
   for (const name of ['Runtime', 'ModelRegistry', 'NewRuntime', 'ExecutionContext',
     'ExecutionContext.GenerateModelStream', 'RunState', 'RunView', 'Config', 'Recorder',
@@ -128,6 +128,9 @@ test('navigation, public declarations, and search use the same source', () => {
   assert.equal(keys.includes('gent/CompactionInput'), false);
   assert.equal(keys.includes('toolchain/ToolConfig'), false);
   for (const key of ['agents/react/NewLoop', 'agents/react/Codecs',
+    'agents/react/DefaultReminderWrapper', 'agents/react/Agent.WithReminderWrapper',
+    'compaction/DefaultSummaryWrapper', 'compaction/SummarizationStrategy.WithSummaryWrapper',
+    'toolchain/DefaultCodeOutputWrapper', 'toolchain/JsToolChainWrapper.WithCodeOutputWrapper',
     'agents/react/Agent.RegisterCodecs', 'executor/RecordedRunner', 'executor/Runner.Recorded',
     'output/NewDynamicOutput', 'toolchain/RegisterTool']) {
     assert.equal(keys.includes(key), true, key);

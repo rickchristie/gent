@@ -8,7 +8,6 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
@@ -168,7 +167,7 @@ func savedAssistantId(t *testing.T, recorder *testRecorder, call, part int) stri
 
 func TestAgent_Next_ModelError(t *testing.T) {
 	model := newMockModel().WithErrors(errors.New("model failed"))
-	loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithToolResultFormat(format.NewXML())
+	loop := NewLoop(gent.DefaultModelId, output.NewTextOutput())
 	runner, execCtx := newTestExecution(t, loop, &gent.Config{
 		Runtime: tt.Runtime(model),
 	})
@@ -279,9 +278,7 @@ func TestAgent_WithCallOptions(t *testing.T) {
 				},
 			)
 
-			format := format.NewXML()
-
-			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithToolResultFormat(format)
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput())
 
 			if tc.input.callOptions != nil {
 				agent.WithCallOptions(
@@ -383,9 +380,7 @@ func TestAgent_SamplingParams_ForbiddenModel(
 				name:      tc.input.modelName,
 			}
 
-			format := format.NewXML()
-
-			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithToolResultFormat(format)
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput())
 
 			if tc.input.callOptions != nil {
 				agent.WithCallOptions(
@@ -549,9 +544,7 @@ func TestAgent_SamplingWarnings(t *testing.T) {
 				)
 			}
 
-			format := format.NewXML()
-
-			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithToolResultFormat(format)
+			agent := NewLoop(gent.DefaultModelId, output.NewTextOutput())
 
 			if tc.input.callOptions != nil {
 				agent.WithCallOptions(

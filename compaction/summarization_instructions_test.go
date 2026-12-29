@@ -8,7 +8,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
@@ -64,6 +63,8 @@ Use the current business rules.
 Role: system
 
 ### Message 1
+Source: Current Task
+Retention: Retained
 
 Role: human
 Check the order.
@@ -81,7 +82,7 @@ Check the order.
 			recorder := &nativeSummaryRecorder{codecs: codecs}
 			summary := tt.NewMockModel().AddResponse("Keep the business rules.", 0, 0)
 			model := tt.NewMockModel().AddResponse("Done", 0, 0)
-			strategy := compaction.NewSummarization("summary", format.NewXML()).WithPrompt("%s%s")
+			strategy := compaction.NewSummarization("summary").WithPrompt("%s%s")
 			runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
 				&gent.Config{
 					Runtime: gent.NewRuntime(gent.ModelRegistry{

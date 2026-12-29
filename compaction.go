@@ -62,5 +62,8 @@ type ContextRefreshInput = core.ContextRefreshInput
 // ContextRefreshResult supplies the complete new text parts.
 type ContextRefreshResult = core.ContextRefreshResult
 
-// SummaryOptions selects the model, renderer and optional prompts for Summarize.
+// SummaryOptions selects the model and optional prompts for Summarize.
+// SummaryWrapper changes the default <prior_work_summary> section for the next agent.
+// Return the answer unchanged to omit the tags. Gent still adds its introduction.
+// Set Retained to the messages that will accompany the summary when that choice is known.
 type SummaryOptions = core.SummaryOptions

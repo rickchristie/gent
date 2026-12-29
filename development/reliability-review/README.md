@@ -191,8 +191,8 @@ during token counting, embedding, and repeated close in an isolated process.
 
 Sources: [agents/react/checkpoint.go](../../agents/react/checkpoint.go), lines 74–78;
 [agents/react/agent.go](../../agents/react/agent.go), lines 231–235;
-[format/xml.go](../../format/xml.go), lines 127–134;
-[format/markdown.go](../../format/markdown.go), lines 81–88.
+`format/xml.go` (removed), lines 127–134;
+`format/markdown.go` (removed), lines 81–88.
 
 Execution configuration and loop execution register sections on the shared format. Registration
 changes a map and slice without synchronization. Other runs can register or describe sections at
@@ -295,10 +295,10 @@ Test both operation orders with unread data, empty queues, and concurrent close/
 
 ### R8 P2 The XML parser panics when no sections are registered
 
-Source: [format/xml.go](../../format/xml.go), lines 228–232.
+Source: `format/xml.go` (removed), lines 228–232.
 
 The default parsing path calls `regexp.MustCompile` with a backreference, `\1`, which Go regular
-expressions do not support. `format.NewXML().Parse(nil, "<answer>done</answer>")` panics.
+expressions do not support. Parsing `<answer>done</answer>` without registered sections panicked.
 `TestReviewXMLWithoutRegisteredSections` reproduced it. This is a deterministic fault exposed by
 the test review, rather than a scheduling fault.
 

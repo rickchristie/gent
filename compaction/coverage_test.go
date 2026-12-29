@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +47,7 @@ func TestSummaryCoverageFollowsSelectedSources(t *testing.T) {
 					}
 				}
 				fresh, err := s.Summarize(ctx, s.InOrder(prior, work), &gent.SummaryOptions{
-					ModelId: "summary", TextFormat: format.NewXML(),
+					ModelId:      "summary",
 					SystemPrompt: "Summarize.", UserPrompt: "%s | %s",
 				})
 				if err != nil {
@@ -102,10 +101,10 @@ func coverageRequest(run string, prior, newWork []int) []string {
 	for i, n := range prior {
 		previous += fmt.Sprintf(`### Message %d
 
-Role: ai
+Role: human
 %s
 
-`, i+1, summaryText(n))
+`, i+1, summaryBody(n))
 	}
 	if previous == "" {
 		previous = "None (first compaction)."
@@ -113,13 +112,12 @@ Role: ai
 	for i, n := range newWork {
 		id := label(run, n)
 		work += fmt.Sprintf(`### Message %d
+Source: Agent execution
 
 Role: ai
 Tool call %q: remember
-Arguments: {}
-Role: tool
-Tool result %q: remember
-Saved.
+  Requested arguments: {}
+  Tool result for %q: Saved.
 
 `, i+1, id, id)
 	}

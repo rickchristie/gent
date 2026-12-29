@@ -15,6 +15,8 @@ rejects earlier storage versions before it reads the payload.
 - `v6.zip` contains three batches with a RunStateSnapshot and RunView at each savepoint.
   The model response keeps the exact native JSON. Tests check the receipts, duplicate
   handling, replay of each tail, Continue and NewTurn.
+- `v6-section.json` is a nested section list written by Gent v0.27.0. Its original type
+  and field declarations must survive decoding and encoding after removal of the renderer.
 - `v6-global-task.json` is the prepared task for `Read the PDF.` with the bytes `%PDF-fixture`.
   Its UUID identifies the upload independently of the run. Dispatch verifies the original bytes.
 - `v6-files.zip` records that task and a typed PNG answer. The native response contains a

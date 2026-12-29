@@ -12,7 +12,6 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/search"
 )
 
@@ -111,7 +110,7 @@ func (app *application) runner(recorder gent.Recorder,
 			{Subscriber: &eventSubscriber{app.hub, gent.SubscriberAccepted, app.store.codecs}},
 		},
 		CompactionTrigger:  compaction.NewStatThresholdTrigger().OnGauge(gent.SGScratchpadLength, 30),
-		CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId, format.NewXML()),
+		CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId),
 	})
 }
 

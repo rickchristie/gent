@@ -93,9 +93,7 @@ func (r *Agent[T]) nextNativeTools(
 			frame.Response, choice = &response, normalized
 		}
 	}
-	result, err := r.executeToolPlan(execCtx, frame, func() (*gent.ToolPlan, error) {
-		return chain.PrepareCalls(execCtx, choice.ToolCalls())
-	}, chain.ExecuteNext)
+	result, err := executeToolPlan(execCtx, frame, chain, choice.ToolCalls())
 	// Chain errors are execution failures, including before a plan exists. Preserve the cause
 	// before checking cancellation so Stop cannot turn a failed operation into an accepted pause.
 	if err != nil {

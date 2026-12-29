@@ -51,12 +51,12 @@ func (chain *failingOperationChain) PrepareCalls(execCtx *gent.ExecutionContext,
 }
 
 func (chain *failingOperationChain) ExecuteNext(execCtx *gent.ExecutionContext,
-	plan *gent.ToolPlan, format gent.TextFormat,
+	plan *gent.ToolPlan,
 ) (*gent.ToolCallRecord, error) {
 	chain.operations++
 	if chain.successfulCalls > 0 {
 		chain.successfulCalls--
-		return chain.ToolChain.ExecuteNext(execCtx, plan, format)
+		return chain.ToolChain.ExecuteNext(execCtx, plan)
 	}
 	if chain.stop {
 		execCtx.Stop()

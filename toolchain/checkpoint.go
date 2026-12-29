@@ -34,11 +34,9 @@ func (c *SearchChain) RegisterCodecs(registry *gent.CodecRegistry) error {
 	return registerToolCodecs(registry, c.tools)
 }
 
-type rawToolExecutor func(*gent.ExecutionContext, []*parsedCall, gent.TextFormat) (
-	[]*gent.ToolCallRecord, error,
-)
+type rawToolExecutor func(*gent.ExecutionContext, []*parsedCall) ([]*gent.ToolCallRecord, error)
 
-func executeNextTool(execCtx *gent.ExecutionContext, plan *gent.ToolPlan, format gent.TextFormat,
+func executeNextTool(execCtx *gent.ExecutionContext, plan *gent.ToolPlan,
 	chain gent.ToolChain, execute rawToolExecutor, recover gent.ToolRecoveryFunc[gent.EncodedValue],
 ) (*gent.ToolCallRecord, error) {
 	if err := checkToolPlan(execCtx, plan); err != nil {
@@ -65,7 +63,7 @@ func executeNextTool(execCtx *gent.ExecutionContext, plan *gent.ToolPlan, format
 	calls := []*parsedCall{{Id: call.Id, Name: call.Name, Args: args,
 		ModelCallID: call.ModelCallID, ModelName: call.ModelName, RawArguments: call.RawArguments,
 		parseError: parseErr}}
-	output, err := execute(execCtx, calls, format)
+	output, err := execute(execCtx, calls)
 	if recordErr := execCtx.RecordingError(); recordErr != nil {
 		return nil, recordErr
 	}
@@ -109,16 +107,16 @@ func completePlannedTool(execCtx *gent.ExecutionContext, plan *gent.ToolPlan,
 	return result, nil
 }
 
-func (c *Registry) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.ToolPlan,
-	format gent.TextFormat,
-) (*gent.ToolCallRecord, error) {
-	return executeNextTool(execCtx, plan, format, c, c.executeParsed, c.Recover)
+func (c *Registry) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.ToolPlan) (
+	*gent.ToolCallRecord, error,
+) {
+	return executeNextTool(execCtx, plan, c, c.executeParsed, c.Recover)
 }
 
-func (c *SearchChain) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.ToolPlan,
-	format gent.TextFormat,
-) (*gent.ToolCallRecord, error) {
-	return executeNextTool(execCtx, plan, format, c, c.executeParsed,
+func (c *SearchChain) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.ToolPlan) (
+	*gent.ToolCallRecord, error,
+) {
+	return executeNextTool(execCtx, plan, c, c.executeParsed,
 		func(recoveryCtx context.Context, request *gent.ToolRecoveryRequest[gent.EncodedValue]) (
 			*gent.ToolRecoveryResponse, error,
 		) {

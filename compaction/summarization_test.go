@@ -3,7 +3,7 @@ package compaction
 import (
 	"context"
 	"errors"
-	"reflect"
+	"fmt"
 	"testing"
 	"time"
 
@@ -11,6 +11,11 @@ import (
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
 )
+
+const summaryIntro = `This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+
+`
 
 type drainRequiredSummaryModel struct{}
 
@@ -92,7 +97,7 @@ func TestSummarization_CompactDrainsModelStream(t *testing.T) {
 
 	execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(&drainRequiredSummaryModel{})})
 	setTestRecords(t, execCtx, []*gent.HistoryEntry{makeIter("data")})
-	strategy := NewSummarization(gent.DefaultModelId, tt.NewMockFormat())
+	strategy := NewSummarization(gent.DefaultModelId)
 
 	done := make(chan error, 1)
 	go func() {
@@ -123,7 +128,7 @@ func TestSummarization_Compact(t *testing.T) {
 		syntheticCount   int
 		keptOriginals    int
 		pinnedCount      int
-		summaryContains  string
+		summaryBody      string
 		inputTokensStat  int
 		outputTokensStat int
 	}
@@ -131,28 +136,12 @@ func TestSummarization_Compact(t *testing.T) {
 	pinned1 := makePinnedIter("important finding")
 	pinned2 := makePinnedIter("critical data")
 
-	mockFmt := tt.NewMockFormat()
-
-	existingSynthetic := &gent.HistoryEntry{
-		Messages: []*gent.MessageContent{
-			{
-				Role: gent.ChatMessageTypeAI,
-				Parts: []gent.ContentPart{
-					gent.TextContent{
-						Text: mockFmt.FormatSections(
-							[]gent.FormattedSection{
-								{
-									Name:    "prior_work_summary",
-									Content: "Previous summary content",
-								},
-							},
-						),
-					},
-				},
-			},
-		},
-		Origin: gent.RecordCompactedSynthetic,
-	}
+	// Older saved summaries keep their original role and contents.
+	existingSynthetic := makeIter(`<prior_work_summary>
+Previous summary content
+</prior_work_summary>
+`)
+	existingSynthetic.Origin = gent.RecordCompactedSynthetic
 
 	imageIter := &gent.HistoryEntry{
 		Messages: []*gent.MessageContent{
@@ -224,12 +213,9 @@ func TestSummarization_Compact(t *testing.T) {
 				syntheticCount: 1,
 				keptOriginals:  0,
 				pinnedCount:    0,
-				summaryContains: "<prior_work_summary>" +
-					`
-Summary of steps 1-3` +
-					`
-</prior_work_summary>
-`,
+				summaryBody: `<prior_work_summary>
+Summary of steps 1-3
+</prior_work_summary>`,
 				inputTokensStat:  10,
 				outputTokensStat: 5,
 			},
@@ -252,12 +238,9 @@ Summary of steps 1-3` +
 				syntheticCount: 1,
 				keptOriginals:  2,
 				pinnedCount:    0,
-				summaryContains: "<prior_work_summary>" +
-					`
-Summary of old 1-2` +
-					`
-</prior_work_summary>
-`,
+				summaryBody: `<prior_work_summary>
+Summary of old 1-2
+</prior_work_summary>`,
 				inputTokensStat:  10,
 				outputTokensStat: 5,
 			},
@@ -279,12 +262,9 @@ Summary of old 1-2` +
 				syntheticCount: 1,
 				keptOriginals:  0,
 				pinnedCount:    0,
-				summaryContains: "<prior_work_summary>" +
-					`
-Updated summary` +
-					`
-</prior_work_summary>
-`,
+				summaryBody: `<prior_work_summary>
+Updated summary
+</prior_work_summary>`,
 				inputTokensStat:  10,
 				outputTokensStat: 5,
 			},
@@ -306,12 +286,9 @@ Updated summary` +
 				syntheticCount: 1,
 				keptOriginals:  1,
 				pinnedCount:    1,
-				summaryContains: "<prior_work_summary>" +
-					`
-Summary of old` +
-					`
-</prior_work_summary>
-`,
+				summaryBody: `<prior_work_summary>
+Summary of old
+</prior_work_summary>`,
 				inputTokensStat:  10,
 				outputTokensStat: 5,
 			},
@@ -334,12 +311,9 @@ Summary of old` +
 				syntheticCount: 1,
 				keptOriginals:  0,
 				pinnedCount:    2,
-				summaryContains: "<prior_work_summary>" +
-					`
-Summary of a and b` +
-					`
-</prior_work_summary>
-`,
+				summaryBody: `<prior_work_summary>
+Summary of a and b
+</prior_work_summary>`,
 				inputTokensStat:  10,
 				outputTokensStat: 5,
 			},
@@ -360,12 +334,9 @@ Summary of a and b` +
 				syntheticCount: 1,
 				keptOriginals:  0,
 				pinnedCount:    0,
-				summaryContains: "<prior_work_summary>" +
-					`
-Summary with text only` +
-					`
-</prior_work_summary>
-`,
+				summaryBody: `<prior_work_summary>
+Summary with text only
+</prior_work_summary>`,
 				inputTokensStat:  10,
 				outputTokensStat: 5,
 			},
@@ -405,12 +376,9 @@ Summary with text only` +
 				syntheticCount: 1,
 				keptOriginals:  0,
 				pinnedCount:    0,
-				summaryContains: "<prior_work_summary>" +
-					`
-Custom summarized` +
-					`
-</prior_work_summary>
-`,
+				summaryBody: `<prior_work_summary>
+Custom summarized
+</prior_work_summary>`,
 				inputTokensStat:  10,
 				outputTokensStat: 5,
 			},
@@ -457,9 +425,7 @@ Custom summarized` +
 				)
 			}
 
-			strategy := NewSummarization(
-				gent.DefaultModelId, mockFmt,
-			)
+			strategy := NewSummarization(gent.DefaultModelId)
 			if tc.input.keepRecent > 0 {
 				strategy.WithKeepRecent(
 					tc.input.keepRecent,
@@ -515,25 +481,17 @@ Custom summarized` +
 				"pinned iteration count",
 			)
 
-			// Verify summary text content
-			if tc.expected.summaryContains != "" {
-				found := false
-				for _, iter := range result {
-					if iter.Origin !=
-						gent.RecordCompactedSynthetic {
-						continue
-					}
-					text := gent.ContentText(iter.Messages[0].Parts)
-					if text == tc.expected.summaryContains {
-						found = true
-						break
+			if tc.expected.summaryBody != "" {
+				var summaries []*gent.MessageContent
+				for _, entry := range result {
+					if entry.Origin == gent.RecordCompactedSynthetic {
+						summaries = append(summaries, entry.Messages...)
 					}
 				}
-				assert.True(t, found,
-					"expected synthetic iteration with "+
-						"text %q",
-					tc.expected.summaryContains,
-				)
+				assert.Equal(t, []*gent.MessageContent{{
+					Role:  gent.ChatMessageTypeHuman,
+					Parts: []gent.ContentPart{gent.TextPart(summaryIntro + tc.expected.summaryBody)},
+				}}, summaries)
 			}
 
 			// Verify token stats from model call
@@ -557,331 +515,164 @@ Custom summarized` +
 	}
 }
 
-// TestSummarization_PromptContent verifies that the prompt
-// sent to the summarization model contains the correct
-// content — existing summaries included, pinned iteration
-// text excluded. The default prompt uses a two-message
-// structure (system + user) for prompt caching.
+// Verify both blocks in full. Pinned and recent activity must follow the summary in
+// the agent request. The summary model receives only the notice about that activity.
 func TestSummarization_PromptContent(t *testing.T) {
 	type input struct {
-		keepRecent    int
-		scratchpad    []*gent.HistoryEntry
-		modelResponse string
+		records []*gent.HistoryEntry
+		recent  int
 	}
-
 	type expected struct {
-		messageCount    int
-		systemContains  []string
-		userContains    []string
-		userNotContains []string
-		pinnedInResult  []*gent.HistoryEntry
+		previous string
+		selected string
+		tail     []*gent.HistoryEntry
+		err      error
+	}
+	type testCase struct {
+		name string
+		in   input
+		want expected
 	}
 
-	mockFmt := tt.NewMockFormat()
+	const first = `## Existing Summary
 
-	existingSynthetic := &gent.HistoryEntry{
-		Messages: []*gent.MessageContent{
-			{
-				Role: gent.ChatMessageTypeAI,
-				Parts: []gent.ContentPart{
-					gent.TextContent{
-						Text: mockFmt.FormatSections(
-							[]gent.FormattedSection{
-								{
-									Name:    "prior_work_summary",
-									Content: "old summary text",
-								},
-							},
-						),
-					},
-				},
-			},
-		},
-		Origin: gent.RecordCompactedSynthetic,
-	}
+None (first compaction).`
+	const activity = `### Message 1
+Source: Agent execution
+Retention: Omitted after compaction
 
+Role: ai
+step 1
+
+`
+	previous := makeIter(`<prior_work_summary>
+old summary text
+</prior_work_summary>`)
+	previous.Origin = gent.RecordCompactedSynthetic
+	markdown := makeIter(`# prior_work_summary
+Payment is pending.`)
+	markdown.Origin = gent.RecordCompactedSynthetic
 	pinned := makePinnedIter("secret pinned data")
+	recent := makeIter("recent result")
 
-	tests := []struct {
-		name     string
-		input    input
-		expected expected
-	}{
-		{
-			name: "existing summary included in " +
-				"user message",
-			input: input{
-				keepRecent: 0,
-				scratchpad: []*gent.HistoryEntry{
-					existingSynthetic,
-					makeIter("new data"),
-				},
-				modelResponse: "updated summary",
-			},
-			expected: expected{
-				messageCount: 2,
-				systemContains: []string{
-					"continuation checkpoint",
-					"Output Format",
-					"Task & Intent",
-					"Rules",
-				},
-				userContains: []string{
-					"old summary text",
-					"Existing Summary",
-					"new data",
-				},
-				userNotContains: nil,
-				pinnedInResult:  nil,
-			},
-		},
-		{
-			name: "first compaction shows none as " +
-				"existing summary",
-			input: input{
-				keepRecent: 0,
-				scratchpad: []*gent.HistoryEntry{
-					makeIter("step 1"),
-				},
-				modelResponse: "summary",
-			},
-			expected: expected{
-				messageCount: 2,
-				systemContains: []string{
-					"continuation checkpoint",
-				},
-				userContains: []string{
-					"None (first compaction)",
-					"step 1",
-				},
-				userNotContains: nil,
-				pinnedInResult:  nil,
-			},
-		},
-		{
-			name: "pinned iteration text excluded " +
-				"from user message",
-			input: input{
-				keepRecent: 0,
-				scratchpad: []*gent.HistoryEntry{
-					makeIter("normal step"),
-					pinned,
-					makeIter("another step"),
-				},
-				modelResponse: "summary without pinned",
-			},
-			expected: expected{
-				messageCount: 2,
-				systemContains: []string{
-					"continuation checkpoint",
-				},
-				userContains: []string{
-					"normal step",
-					"another step",
-				},
-				userNotContains: []string{
-					"secret pinned data",
-				},
-				pinnedInResult: []*gent.HistoryEntry{
-					pinned,
-				},
-			},
-		},
-	}
+	for _, tc := range []testCase{
+		{"first pass", input{[]*gent.HistoryEntry{makeIter("step 1")}, 0},
+			expected{first, activity, nil, nil}},
+		{"previous summary", input{[]*gent.HistoryEntry{previous, makeIter("step 1")}, 0},
+			expected{`## Existing Summary
 
-	for _, tc := range tests {
+### Message 1
+Retention: Omitted after compaction
+
+Role: ai
+<prior_work_summary>
+old summary text
+</prior_work_summary>
+
+`, activity, nil, nil}},
+		{"saved Markdown summary", input{[]*gent.HistoryEntry{markdown, makeIter("step 1")}, 0},
+			expected{`## Existing Summary
+
+### Message 1
+Retention: Omitted after compaction
+
+Role: ai
+# prior_work_summary
+Payment is pending.
+
+`, activity, nil, nil}},
+		{"pinned and recent", input{[]*gent.HistoryEntry{
+			makeIter("step 1"), pinned, makeIter("step 2"), recent,
+		}, 1}, expected{first, `Other records are retained separately. Their contents are not shown here.
+
+` + activity + `### Message 2
+Source: Agent execution
+Retention: Omitted after compaction
+
+Role: ai
+step 2
+
+`, []*gent.HistoryEntry{pinned, recent}, nil}},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model := tt.NewMockModel()
-			model.AddResponse(
-				tc.input.modelResponse, 10, 5,
-			)
-
-			strategy := NewSummarization(
-				gent.DefaultModelId, mockFmt,
-			)
-			if tc.input.keepRecent > 0 {
-				strategy.WithKeepRecent(
-					tc.input.keepRecent,
-				)
-			}
-
+			model := tt.NewMockModel().AddResponse("updated", 10, 5)
+			strategy := NewSummarization(gent.DefaultModelId).
+				WithKeepRecent(tc.in.recent)
 			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
-			setTestRecords(t, execCtx, tc.input.scratchpad)
-
-			err := applyTestCompaction(execCtx, strategy)
-			assert.NoError(t, err)
-
-			// Verify message structure
-			assert.Len(t,
-				model.CapturedMessages, 1,
-				"model should be called once",
-			)
-			msgs := model.CapturedMessages[0]
-			assert.Len(t,
-				msgs, tc.expected.messageCount,
-				"message count",
-			)
-
-			// System message at index 0
-			if tc.expected.messageCount == 2 {
-				assert.Equal(t,
-					gent.ChatMessageTypeSystem,
-					msgs[0].Role,
-					"first message should be system",
-				)
-				sysText := msgs[0].
-					Parts[0].(gent.TextContent)
-				for _, s := range tc.expected.systemContains {
-					assert.Contains(t,
-						sysText.Text, s,
-						"system prompt should "+
-							"contain %q", s,
-					)
-				}
-			}
-
-			// User message (index 1 with system,
-			// index 0 without)
-			userIdx := tc.expected.messageCount - 1
-			assert.Equal(t,
-				gent.ChatMessageTypeHuman,
-				msgs[userIdx].Role,
-				"last message should be user",
-			)
-			userText := msgs[userIdx].
-				Parts[0].(gent.TextContent)
-			for _, s := range tc.expected.userContains {
-				assert.Contains(t,
-					userText.Text, s,
-					"user prompt should "+
-						"contain %q", s,
-				)
-			}
-			for _, s := range tc.expected.userNotContains {
-				assert.NotContains(t,
-					userText.Text, s,
-					"user prompt should not "+
-						"contain %q", s,
-				)
-			}
-
-			// Verify pinned iterations in result
-			result := testScratchpad(t, execCtx)
-			for _, pin := range tc.expected.pinnedInResult {
-				found := false
-				for _, iter := range result {
-					if reflect.DeepEqual(iter, pin) {
-						found = true
-						break
-					}
-				}
-				assert.True(t, found,
-					"pinned iteration should be "+
-						"in result",
-				)
-			}
+			setTestRecords(t, execCtx, tc.in.records)
+			assert.Equal(t, tc.want.err, applyTestCompaction(execCtx, strategy))
+			user := fmt.Sprintf(DefaultSummarizationUserPrompt, tc.want.previous, tc.want.selected)
+			assert.Equal(t, [][]*gent.ModelMessage{{
+				gent.TextParts(gent.ChatMessageTypeSystem, DefaultSummarizationSystemPrompt),
+				gent.TextParts(gent.ChatMessageTypeHuman, user),
+			}}, model.CapturedMessages)
+			result := makeIter(summaryIntro + `<prior_work_summary>
+updated
+</prior_work_summary>`)
+			result.Messages[0].Role = gent.ChatMessageTypeHuman
+			result.Origin = gent.RecordCompactedSynthetic
+			assert.Equal(t, append([]*gent.HistoryEntry{result}, tc.want.tail...),
+				testScratchpad(t, execCtx))
 		})
 	}
 }
 
-// TestSummarization_WithPromptSingleMessage verifies that
-// WithPrompt sends everything in a single user message
-// with no separate system message.
-func TestSummarization_WithPromptSingleMessage(
-	t *testing.T,
-) {
-	model := tt.NewMockModel()
-	model.AddResponse("custom summary", 10, 5)
+// Check the single-message option without relying on a system role. Caller templates
+// must receive the same complete inputs as the built-in split prompt.
+func TestSummarization_WithPromptSingleMessage(t *testing.T) {
+	type input struct{ template string }
+	type expected struct {
+		text string
+		err  error
+	}
+	type testCase struct {
+		name string
+		in   input
+		want expected
+	}
+	const blocks = `## Existing Summary
 
-	mockFmt := tt.NewMockFormat()
-	strategy := NewSummarization(gent.DefaultModelId, mockFmt).
-		WithPrompt(`Custom: %s
-%s`)
+None (first compaction).
 
-	execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
-	setTestRecords(t, execCtx, []*gent.HistoryEntry{
-		makeIter("test data"),
-	})
+## Selected records
 
-	err := applyTestCompaction(execCtx, strategy)
-	assert.NoError(t, err)
+### Message 1
+Source: Agent execution
+Retention: Omitted after compaction
 
-	// Should be a single user message (no system)
-	assert.Len(t, model.CapturedMessages, 1)
-	msgs := model.CapturedMessages[0]
-	assert.Len(t, msgs, 1,
-		"WithPrompt should send single message",
-	)
-	assert.Equal(t,
-		gent.ChatMessageTypeHuman,
-		msgs[0].Role,
-	)
+Role: ai
+test data
 
-	userText := msgs[0].Parts[0].(gent.TextContent)
-	assert.Contains(t, userText.Text, "Custom:")
-	assert.Contains(t, userText.Text, "test data")
+`
+	for _, tc := range []testCase{
+		{"custom", input{`Custom: %s
+
+## Selected records
+
+%s`}, expected{"Custom: " + blocks, nil}},
+		{"combined", input{DefaultSummarizationPrompt}, expected{DefaultSummarizationSystemPrompt + `
+
+<source_records>
+` + blocks + `
+</source_records>
+
+Write the updated handoff using the instructions above the records. Keep prior decisions,
+current constraints and confirmed results distinct. Return only the completed handoff.`, nil}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := tt.NewMockModel().AddResponse("custom summary", 10, 5)
+			strategy := NewSummarization(gent.DefaultModelId).
+				WithPrompt(tc.in.template)
+			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
+			setTestRecords(t, execCtx, []*gent.HistoryEntry{makeIter("test data")})
+			assert.Equal(t, tc.want.err, applyTestCompaction(execCtx, strategy))
+			assert.Equal(t, [][]*gent.ModelMessage{{
+				gent.TextParts(gent.ChatMessageTypeHuman, tc.want.text),
+			}}, model.CapturedMessages)
+		})
+	}
 }
 
-// TestSummarization_DefaultTwoMessages verifies that the
-// default configuration sends two messages (system + user)
-// for prompt caching.
-func TestSummarization_DefaultTwoMessages(t *testing.T) {
-	model := tt.NewMockModel()
-	model.AddResponse("summary", 10, 5)
-
-	mockFmt := tt.NewMockFormat()
-	strategy := NewSummarization(gent.DefaultModelId, mockFmt)
-
-	execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
-	setTestRecords(t, execCtx, []*gent.HistoryEntry{
-		makeIter("step 1"),
-		makeIter("step 2"),
-	})
-
-	err := applyTestCompaction(execCtx, strategy)
-	assert.NoError(t, err)
-
-	assert.Len(t, model.CapturedMessages, 1)
-	msgs := model.CapturedMessages[0]
-	assert.Len(t, msgs, 2,
-		"default should send system + user messages",
-	)
-
-	// System message contains static instructions
-	assert.Equal(t,
-		gent.ChatMessageTypeSystem, msgs[0].Role,
-	)
-	sysText := msgs[0].Parts[0].(gent.TextContent)
-	assert.Equal(t,
-		DefaultSummarizationSystemPrompt,
-		sysText.Text,
-		"system message should be the full "+
-			"default system prompt",
-	)
-
-	// User message contains dynamic content only
-	assert.Equal(t,
-		gent.ChatMessageTypeHuman, msgs[1].Role,
-	)
-	userText := msgs[1].Parts[0].(gent.TextContent)
-	assert.Contains(t, userText.Text,
-		"None (first compaction)",
-	)
-	assert.Contains(t, userText.Text, "step 1")
-	assert.Contains(t, userText.Text, "step 2")
-
-	// User message should NOT contain static instructions
-	assert.NotContains(t, userText.Text,
-		"Output Format",
-		"user message should not contain "+
-			"static instructions",
-	)
-	assert.NotContains(t, userText.Text,
-		"continuation checkpoint",
-		"user message should not contain "+
-			"static instructions",
-	)
-}
 func (m *drainRequiredSummaryModel) PrepareRequest(execCtx *gent.ExecutionContext,
 	request *gent.ModelCallRequest, chain gent.ToolChain,
 ) (*gent.ModelCallRequest, error) {

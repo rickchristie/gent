@@ -15,7 +15,6 @@ and methods. Implementation-only packages are not application imports.
 - [toolchain/jsruntime](/reference/api/toolchain/jsruntime/) — low-level script runtime.
 - [output](/reference/api/output/) — built-in answer contracts.
 - [schema](/reference/api/schema/) — field and schema helpers.
-- [format](/reference/api/format/) — tool-result renderers.
 
 ## State, search, and display
 

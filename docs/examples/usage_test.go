@@ -609,3 +609,18 @@ func TestCustomCompactionSetupExamples(t *testing.T) {
 		})
 	}
 }
+
+func TestReActReminderExample(t *testing.T) {
+	model := tt.NewMockModel().AddResponse("A long example answer.", 3, 5).
+		AddResponse("Done.", 8, 2)
+	loop := reactOptions().WithMaxResponseChars(8)
+	runner := executor.NewRunner(loop, &gent.Config{Runtime: tt.Runtime(model)})
+	task := gent.NewTask(gent.TextPart("Check."))
+	answer, _, err := runner.Run(t.Context(), "reminder", task)
+	assert.NoError(t, err)
+	assert.Equal(t, "Done.", answer)
+	reminder := gent.TextParts(gent.ChatMessageTypeHuman,
+		"Please revise your response. Return a shorter answer.")
+	assert.Equal(t, [][]*gent.ModelMessage{task.Messages, {task.Messages[0], reminder}},
+		model.CapturedMessages)
+}

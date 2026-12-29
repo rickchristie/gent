@@ -11,7 +11,6 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
@@ -96,7 +95,7 @@ Do not add any other fields or text.`)
 	config := &gent.Config{Runtime: tt.Runtime(model),
 		ToolChain: toolchain.New().RegisterTool(tool), Limits: liveLimits(),
 		CompactionTrigger: compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1),
-		CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId, format.NewMarkdown()).
+		CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId).
 			WithKeepRecent(1),
 		Hooks: &gent.Hooks{BeforeModelCall: (compactionCallChoice{}).beforeModelCall}}
 	runner, execCtx := newModelExecution(t, base, agent, config)
@@ -116,7 +115,7 @@ Do not add any other fields or text.`)
 		assert.Equal(t, gent.RecordCompactedSynthetic, entry.Origin)
 		if assert.Len(t, entry.Messages, 1) {
 			message := entry.Messages[0]
-			assert.Equal(t, gent.ChatMessageTypeAI, message.Role)
+			assert.Equal(t, gent.ChatMessageTypeHuman, message.Role)
 			assert.Nil(t, message.Continuation)
 			summaries = append(summaries, message)
 		}
@@ -146,7 +145,7 @@ Do not add any other fields or text.`)
 		if !assert.GreaterOrEqual(t, len(messages), summaryIndex+2) {
 			return
 		}
-		assert.Equal(t, gent.ChatMessageTypeAI, messages[summaryIndex].Role)
+		assert.Equal(t, gent.ChatMessageTypeHuman, messages[summaryIndex].Role)
 		assert.Equal(t, summaries[actual.mainCalls-2].Parts, messages[summaryIndex].Parts)
 		assert.Nil(t, messages[summaryIndex].Continuation)
 		assert.NotNil(
@@ -170,7 +169,7 @@ Do not add any other fields or text.`)
 		restoredRunner, restoredCtx := restoreModelExecution(t, base, agent, &gent.Config{
 			ToolChain: config.ToolChain, Limits: liveLimits(),
 			CompactionTrigger: compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1),
-			CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId, format.NewMarkdown()).
+			CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId).
 				WithKeepRecent(1),
 		}, saved)
 		value, restored, err := restoredRunner.GetLastTurnResult(restoredCtx)

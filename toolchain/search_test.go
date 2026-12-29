@@ -70,7 +70,6 @@ func setupSearchChain(tools []indexableToolFunc, engines []gent.ToolSearcher) *S
 	}
 	return chain
 }
-func searchTestFormat() gent.TextFormat { return testFormat() }
 
 func TestSharedSearchAndTargetExecution(t *testing.T) {
 	calls := 0

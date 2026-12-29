@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
 )
@@ -182,7 +181,7 @@ func TestToolRecovery_ReusesEffectiveInput(t *testing.T) {
 				}
 			}
 			if plan.NextCall < len(plan.Calls) {
-				_, err = execCtx.Config().ToolChain.ExecuteNext(execCtx, plan, format.NewXML())
+				_, err = execCtx.Config().ToolChain.ExecuteNext(execCtx, plan)
 			}
 			if err != nil {
 				return nil, err

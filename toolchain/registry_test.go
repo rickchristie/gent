@@ -9,12 +9,10 @@ import (
 	"time"
 
 	"github.com/rickchristie/gent"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/schema"
 	"github.com/stretchr/testify/assert"
 )
 
-func testFormat() gent.TextFormat { return format.NewXML() }
 func nativeCall(name, args string) *gent.ModelToolCallRequest {
 	return &gent.ModelToolCallRequest{ID: "provider-id", Type: "function",
 		FunctionCall: &gent.FunctionCall{Name: name, Arguments: args}}
@@ -26,7 +24,7 @@ func executeNativeTestCall(t *testing.T, chain gent.ToolChain, execCtx *gent.Exe
 	call *gent.ModelToolCallRequest,
 ) *gent.ToolCallRecord {
 	t.Helper()
-	records, err := executeToolPlan(execCtx, chain, []*gent.ModelToolCallRequest{call}, testFormat())
+	records, err := executeToolPlan(execCtx, chain, []*gent.ModelToolCallRequest{call})
 	if !assert.NoError(t, err) {
 		t.FailNow()
 	}

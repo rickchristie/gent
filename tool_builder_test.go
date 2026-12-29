@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/schema"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
@@ -355,7 +354,7 @@ func TestDefineToolDispatch(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			record, err := chain.ExecuteNext(execCtx, plan, format.NewXML())
+			record, err := chain.ExecuteNext(execCtx, plan)
 			if err != nil {
 				return nil, err
 			}

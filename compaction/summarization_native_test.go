@@ -9,7 +9,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
@@ -33,25 +32,25 @@ func TestSummarization_NativeToolEvidence(t *testing.T) {
 
 None (first compaction).
 ### Message 1
+Source: Current Task
+Retention: Retained
 
 Role: human
 Read both records.
 
 ### Message 2
+Source: Agent execution
+Retention: Omitted after compaction
 
 Role: ai
 Assistant item: intermediary
 
 Tool call "call-a": lookup
-Arguments: {"id":7}
+  Requested arguments: {"id":7}
+  Tool result for "call-a": record 7
 Tool call "call-b": lookup
-Arguments: {"id":8}
-Role: tool
-Tool result "call-a": lookup
-record 7
-Role: tool
-Tool result "call-b": lookup
-record 8
+  Requested arguments: {"id":8}
+  Tool result for "call-b": record 8
 
 `, nil}},
 		{"calls with assistant text", input{"I will read both records."},
@@ -59,25 +58,25 @@ record 8
 
 None (first compaction).
 ### Message 1
+Source: Current Task
+Retention: Retained
 
 Role: human
 Read both records.
 
 ### Message 2
+Source: Agent execution
+Retention: Omitted after compaction
 
 Role: ai
 Assistant item: intermediary
 I will read both records.
 Tool call "call-a": lookup
-Arguments: {"id":7}
+  Requested arguments: {"id":7}
+  Tool result for "call-a": record 7
 Tool call "call-b": lookup
-Arguments: {"id":8}
-Role: tool
-Tool result "call-a": lookup
-record 7
-Role: tool
-Tool result "call-b": lookup
-record 8
+  Requested arguments: {"id":8}
+  Tool result for "call-b": record 8
 
 `, nil}},
 	}
@@ -147,7 +146,7 @@ record 8
 					if !assert.NoError(t, err) {
 						return
 					}
-					strategy := compaction.NewSummarization("summary", format.NewXML()).WithPrompt(`%s
+					strategy := compaction.NewSummarization("summary").WithPrompt(`%s
 %s`)
 					update, err := core.ProposeCompaction(execCtx, strategy)
 					if !assert.Equal(t, test.expected.err, err) {
@@ -162,10 +161,10 @@ record 8
 					}
 					assert.Equal(t, update.Active, execCtx.ContextDraft().Active)
 					assert.Equal(t, original[0].Messages, active[0].Messages)
-					assert.Equal(t, []*gent.MessageContent{{Role: gent.ChatMessageTypeAI,
-						Parts: []gent.ContentPart{gent.TextContent{Text: `<prior_work_summary>
+					assert.Equal(t, []*gent.MessageContent{{Role: gent.ChatMessageTypeHuman,
+						Parts: []gent.ContentPart{gent.TextPart(summaryIntro + `<prior_work_summary>
 Read records 7 and 8.
-</prior_work_summary>`}}}}, active[1].Messages)
+</prior_work_summary>`)}}}, active[1].Messages)
 					originals = original
 				}
 				runner := executor.NewRunner(loop, &gent.Config{
@@ -203,7 +202,7 @@ func TestSummarization_TextAndMedia(t *testing.T) {
 			gent.TextContent{Text: "The image has two records."},
 		}},
 	}}, true))
-	strategy := compaction.NewSummarization(gent.DefaultModelId, format.NewXML()).WithPrompt(`%s
+	strategy := compaction.NewSummarization(gent.DefaultModelId).WithPrompt(`%s
 %s`)
 	_, err := core.ProposeCompaction(execCtx, strategy)
 	assert.NoError(t, err)
@@ -212,6 +211,8 @@ func TestSummarization_TextAndMedia(t *testing.T) {
 
 None (first compaction).
 ### Message 1
+Source: Agent execution
+Retention: Omitted after compaction
 
 Role: human
 Read the image.
@@ -219,8 +220,8 @@ Role: ai
 The image has two records.
 
 `), &gent.ModelMessage{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
-		gent.TextPart(fmt.Sprintf("Attached context from entry %q, message 0, role human:",
-			execCtx.ContextDraft().Active[0])), gent.ImageURLPart("https://example.com/image.png"),
+		gent.TextPart("Attached context from selected record 1, message 0, role human:"),
+		gent.ImageURLPart("https://example.com/image.png"),
 	}}}}, model.CapturedMessages)
 }
 

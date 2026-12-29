@@ -49,13 +49,13 @@ func (s Script) toolChain() gent.ToolChain {
 	return chain
 }
 
-func (c *scriptTools) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.ToolPlan,
-	format gent.TextFormat,
-) (*gent.ToolCallRecord, error) {
+func (c *scriptTools) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.ToolPlan) (
+	*gent.ToolCallRecord, error,
+) {
 	if plan.NextCall >= 0 && plan.NextCall < len(plan.Calls) {
 		if handler := c.operations[plan.Calls[plan.NextCall].ModelCallID]; handler != nil {
-			return handler.ExecuteNext(execCtx, plan, format)
+			return handler.ExecuteNext(execCtx, plan)
 		}
 	}
-	return c.Registry.ExecuteNext(execCtx, plan, format)
+	return c.Registry.ExecuteNext(execCtx, plan)
 }

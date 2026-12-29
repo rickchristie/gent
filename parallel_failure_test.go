@@ -25,10 +25,10 @@ type parallelFailureChain struct {
 }
 
 func (chain *parallelFailureChain) ExecuteNext(execCtx *gent.ExecutionContext,
-	plan *gent.ToolPlan, format gent.TextFormat,
+	plan *gent.ToolPlan,
 ) (*gent.ToolCallRecord, error) {
 	if plan.Calls[plan.NextCall].Name != "fail" {
-		return chain.Registry.ExecuteNext(execCtx, plan, format)
+		return chain.Registry.ExecuteNext(execCtx, plan)
 	}
 	select {
 	case <-chain.waitStarted:
@@ -37,7 +37,7 @@ func (chain *parallelFailureChain) ExecuteNext(execCtx *gent.ExecutionContext,
 	}
 	defer close(chain.failed)
 	if chain.handled {
-		return chain.Registry.ExecuteNext(execCtx, plan, format)
+		return chain.Registry.ExecuteNext(execCtx, plan)
 	}
 	if chain.stop {
 		execCtx.Stop()

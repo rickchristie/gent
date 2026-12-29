@@ -43,9 +43,20 @@ opening it. A tool request and its replies also form one group. The default budg
 | --- | --- |
 | System prefix | The accepted instructions for this turn |
 | Prompts | Earlier prompts that fit, the current task and active keys in source order |
-| Summary | The active summary, earlier prompts, the refreshed task and older work |
+| Synthetic user message | Gent's introduction and the new summary of selected records |
 | Protected messages | Required corrections and pinned work |
 | Recent work | Complete groups from the recent window |
+
+For a nonempty selection, `session.Summarize` returns one synthetic user message. Gent adds
+an introduction and uses `compaction.DefaultSummaryWrapper` to put the model's text inside
+`<prior_work_summary>` by default. Use `WithSummaryWrapper` on the standard strategy or
+set `gent.SummaryOptions.SummaryWrapper` for a custom strategy. A nil option uses the default.
+See the [example without tags](/start/compaction/#omit-the-summary-tags).
+
+Each later pass reads the saved text with its original wrapper and without the introduction.
+A user who quotes the same text keeps it in full. The saved origin keeps summaries in
+`session.ActiveSummaries` and user prompts in `session.Users`. Replay preserves the role and
+text accepted at each save.
 
 The renderer for each active key runs in message order, before the summary call. Register
 each key once. A missing renderer, invalid text or an exceeded byte limit fails the attempt.
@@ -75,6 +86,35 @@ On each standard pass the summary model gets the earlier prompts, complete refre
 and eligible older work in source order. It sees application text marked as current data
 without the key or revision. The main request keeps the prompts before the summary.
 Use the application's current state to check write permissions and other preconditions.
+
+## Read the summary input
+
+The default prompt asks for the goal and constraints, decisions and approvals, actions
+and results, current state and remaining work. Each selected record identifies its source
+and whether the next agent will see it directly. A caller can supply assistant dialogue in
+a task. That dialogue alone does not prove that a tool ran.
+
+Suppose three calls to the same tool return in reverse order. Gent puts each matching
+result beside its request in the summary input.
+
+| Call ID | Tool | Requested arguments | Result |
+| --- | --- | --- | --- |
+| a | book | `{"property":"A"}` | Booked A |
+| b | book | `{"property":"B"}` | Rejected B |
+| c | book | `{"property":"C"}` | Booked C |
+
+A match needs a unique call ID, one reply and the same tool name in one history group.
+Gent marks an unmatched attempt as unknown and shows unpaired replies separately. The
+summary model sees the requested arguments and the reply prepared for the agent. Check
+the [accepted tool calls](#inspect-tool-calls) for the actual input and execution result.
+
+For an exact list of active calls in the next request, use `session.ToolCalls(session.Work)` in a
+[custom strategy](#inspect-tool-calls). The standard strategy lets the model
+summarize the selected calls and results.
+
+The summary can describe only part of the work. When the next agent will receive other
+records separately, Gent tells the summarizer that they exist. Read recent results after
+the summary and verify uncertain writes before repeating them.
 
 ## Use a sliding window
 
@@ -136,9 +176,15 @@ Select it on the same `config` before creating the Runner.
 
 This example uses the [file review task](/start/compaction/). It updates application text,
 adds a reminder and keeps a window of complete work groups. Set `Recent` to a nonnegative
-count. Supply `Summary` with the model role and text format from the standard example.
+count. Set `Summary` to `&gent.SummaryOptions{ModelId: "summary"}` to use the standard prompts.
 
 {{example:custom-summary}}
+
+Set `SummaryOptions.Retained` on a local copy of the options. Supply the complete groups
+you intend to keep, including the exact refreshed versions. A nil slice leaves retention
+unspecified. An empty, non-nil slice says that no source records will remain. This setting
+only labels the summary input. Custom prompt templates still receive the previous summary
+and selected records through two `%s` placeholders.
 
 `Compose` fixes the exact conversation order after the reserved system prefix. Gent does
 not append the original task again. A Hook or a custom Loop can still change the effective

@@ -5,7 +5,8 @@
 // Tool calls take priority over text in the same response: their results must be observed before
 // the agent can finish. Incomplete calls and answers produce retry feedback without tool effects.
 //
-// TextFormat renders tool results. Task.Instructions supplies the caller's system messages.
+// Task.Instructions supplies the caller's system messages. WithReminderWrapper changes only
+// the reminders after an excessive response or detected repetition.
 // Set gent.Config.IncludeOutputInstructions to follow them with the output's guidance.
 // Hooks.BeforeModelCall changes effective requests; Hooks.BeforeToolCall changes effective typed
 // input. Gent freezes those values and saves tool input before the external action starts.

@@ -9,7 +9,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
@@ -18,18 +17,25 @@ import (
 )
 
 func TestProgressRefresh(t *testing.T) {
-	type input struct{ custom bool }
-	type expected struct{ extra []*gent.ModelMessage }
+	type input struct{ custom, plain bool }
+	type expected struct {
+		extra   []*gent.ModelMessage
+		summary string
+	}
 	type row struct {
 		name string
 		in   input
 		want expected
 	}
+	const tagged = `<prior_work_summary>
+Checked.
+</prior_work_summary>`
 	for _, tc := range []row{
-		{"standard", input{}, expected{}},
-		{"custom", input{true}, expected{[]*gent.ModelMessage{
+		{"standard", input{}, expected{summary: tagged}},
+		{"plain summary", input{plain: true}, expected{summary: "Checked."}},
+		{"custom", input{custom: true}, expected{[]*gent.ModelMessage{
 			gent.TextParts(gent.ChatMessageTypeHuman, "Check the file count."),
-		}}},
+		}, tagged}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// docs:start refresh-setup
@@ -47,9 +53,18 @@ func TestProgressRefresh(t *testing.T) {
 			cfg := &gent.Config{Codecs: codecs, Runtime: h.Runtime(), ToolChain: chain}
 			compactReview(cfg)
 			// docs:end refresh-setup
+			if tc.in.plain {
+				// docs:start summary-wrapper
+				cfg.CompactionStrategy = compaction.NewSummarization("summary").
+					WithContextRefresh(progressKey, refreshProgress).
+					WithSummaryWrapper(func(summary string) string {
+						return summary
+					})
+				// docs:end summary-wrapper
+			}
 			if tc.in.custom {
 				cfg.CompactionStrategy = &ReviewStrategy{Summary: &gent.SummaryOptions{
-					ModelId: "summary", TextFormat: format.NewXML(),
+					ModelId: "summary",
 				}}
 			}
 			// docs:start refresh-run
@@ -68,9 +83,11 @@ Earlier revisions only explain past actions.
 			want := []*gent.ModelMessage{task.Instructions[0],
 				gent.TextParts(gent.ChatMessageTypeHuman, body), task.Messages[1]}
 			want = append(want, tc.want.extra...)
-			want = append(want, gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
-Checked.
-</prior_work_summary>`))
+			want = append(want, gent.TextParts(gent.ChatMessageTypeHuman,
+				`This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+
+`+tc.want.summary))
 			assert.Equal(t, want, reqs[1].Messages)
 		})
 	}

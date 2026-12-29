@@ -8,7 +8,6 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents"
 	"github.com/rickchristie/gent/agents/react"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/models"
 	"github.com/rickchristie/gent/output"
 )
@@ -121,10 +120,12 @@ func reactOptions() *react.Agent[string] {
 	)
 	// Configure the loop before a Runner uses it. Reasoning support depends on the model.
 	// docs:end react-options
-	// docs:start react-format
-	loop.WithToolResultFormat(format.NewMarkdown())
-	// Formatting changes tool-result sections. It does not parse the final answer.
-	// docs:end react-format
+	// docs:start react-reminder
+	loop.WithReminderWrapper(func(message string) string {
+		return "Please revise your response. " + message
+	})
+	// This changes only the reminders for an excessive response or repetition.
+	// docs:end react-reminder
 	// docs:start react-guards
 	loop.WithMaxResponseChars(20000).
 		WithResponseTooLongMessage("Return a shorter answer.").

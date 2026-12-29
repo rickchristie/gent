@@ -178,13 +178,13 @@ func (chain *checkpointAdmissionChain) fail(execCtx *gent.ExecutionContext) erro
 }
 
 func (chain *checkpointAdmissionChain) ExecuteNext(execCtx *gent.ExecutionContext,
-	plan *gent.ToolPlan, format gent.TextFormat,
+	plan *gent.ToolPlan,
 ) (*gent.ToolCallRecord, error) {
 	if plan.Calls[plan.NextCall].Name == "fail" {
 		return nil, chain.fail(execCtx)
 	}
 	chain.prepareCapture(execCtx)
-	return chain.Registry.ExecuteNext(execCtx, plan, format)
+	return chain.Registry.ExecuteNext(execCtx, plan)
 }
 
 // Failure must win before admission, including failure during capture or batch encoding. Once

@@ -115,32 +115,50 @@ import (
 //
 // # Example
 //
-//	strategy := compaction.NewSummarization("summary", textFormat).
-//	    WithKeepRecent(5)
+//	strategy := compaction.NewSummarization("summary").WithKeepRecent(5)
 type SummarizationStrategy struct {
-	userRetention *gent.RetentionPolicy
-	refresh       map[string]refreshBinding
-	modelId       string
-	textFormat    gent.TextFormat
-	keepRecent    int
-	systemPrompt  string
-	userPrompt    string
+	userRetention  *gent.RetentionPolicy
+	refresh        map[string]refreshBinding
+	modelId        string
+	summaryWrapper func(string) string
+	keepRecent     int
+	systemPrompt   string
+	userPrompt     string
 }
 
 // NewSummarization creates a SummarizationStrategy with the given model role.
-// The text format is used to wrap the summary output in a "prior_work_summary" section so the
-// agent LLM can distinguish compacted content from regular messages.
+// The next agent receives a synthetic user message with a short introduction followed by
+// a <prior_work_summary> section by default. It stays separate from user input so later
+// compactions can replace the summary without spending the user retention allowance.
 //
 // By default, the strategy uses a two-message structure (system + user) to enable prompt
 // caching. See [WithPrompt] to override with a single-message format.
-func NewSummarization(modelId string, textFormat gent.TextFormat) *SummarizationStrategy {
+func NewSummarization(modelId string) *SummarizationStrategy {
 	return &SummarizationStrategy{
 		modelId:      modelId,
-		textFormat:   textFormat,
 		keepRecent:   0,
 		systemPrompt: DefaultSummarizationSystemPrompt,
 		userPrompt:   DefaultSummarizationUserPrompt,
 	}
+}
+
+// DefaultSummaryWrapper puts the summary inside a <prior_work_summary> section.
+func DefaultSummaryWrapper(summary string) string {
+	return core.DefaultSummaryWrapper(summary)
+}
+
+// WithSummaryWrapper wraps the complete summary before Gent adds the historical context
+// introduction. Return summary unchanged to omit the tags. Preserve the information in
+// the summary. A blank result stops compaction. Configure the strategy before use and supply
+// a deterministic function safe for concurrent calls. Recovery reuses the accepted text.
+func (s *SummarizationStrategy) WithSummaryWrapper(
+	wrap func(summary string) string,
+) *SummarizationStrategy {
+	if wrap == nil {
+		panic("gent: nil summary wrapper")
+	}
+	s.summaryWrapper = wrap
+	return s
 }
 
 // WithKeepRecent sets the number of recent entries to
@@ -200,7 +218,7 @@ func (s *SummarizationStrategy) WithUserPrompt(
 // The prompt takes two fmt.Sprintf placeholders:
 //
 //	%s — existing summary block (or "None" on first run)
-//	%s — formatted new messages to incorporate
+//	%s — selected records with source and retention information
 //
 // By default, [NewSummarization] uses
 // [DefaultSummarizationSystemPrompt] and
@@ -222,16 +240,9 @@ func (s *SummarizationStrategy) WithUserPrompt(
 //
 // # Handoff Framing
 //
-// The prompt opens by telling the model that another
-// instance of the agent will continue this work using
-// only the summary. This "handoff" framing, used by
-// Codex CLI, produces better summaries than asking for
-// a generic conversation summary. The model writes for
-// an audience (the next agent instance) instead of
-// summarizing abstractly, which causes it to preserve
-// more operational detail — what was tried, what worked,
-// what's next — because it understands the reader needs
-// to pick up where it left off.
+// Write for the next agent. It needs the facts that explain the next decision. Standard
+// compaction supplies the current task directly and can keep recent exchanges separately.
+// The summary must preserve earlier constraints that can leave the active conversation.
 //
 // Compare the two framings:
 //
@@ -239,20 +250,11 @@ func (s *SummarizationStrategy) WithUserPrompt(
 //	Handoff: "Create a summary so another instance can
 //	          resume this work."
 //
-// The handoff version consistently produces summaries
-// that include more concrete state (file paths, error
-// messages, partial results) and fewer vague narrative
-// statements.
-//
 // # Structured Sections
 //
-// The prompt requests output in named sections (Task &
-// Intent, Progress, Key Decisions, etc.) rather than
-// free-form prose. Claude Code uses a 7-section format
-// and it is the most detailed production summarization
-// prompt publicly available. The evidence strongly
-// favors explicit, section-based output over free-form
-// prose summaries:
+// The default asks for Goal and constraints, Decisions and approvals, Actions and results,
+// Current state, and Remaining work. Only Current state is required. A short conversation
+// can produce a short handoff. These headings guide generation. Gent does not parse them.
 //
 //   - Sections act as a checklist — the model is less
 //     likely to forget a category of information.
@@ -274,34 +276,17 @@ func (s *SummarizationStrategy) WithUserPrompt(
 //
 // # Recency Bias
 //
-// The prompt instructs the model to include more detail
-// for recent activity and less for older completed work.
-// Both Claude Code and Aider use this technique. Claude
-// Code says "pay special attention to the most recent
-// messages." Aider says "include less detail about older
-// parts and more detail about the most recent messages."
-//
-// This works because: (1) recent context is what the
-// agent needs most to decide its next action, (2) older
-// work is more likely to be completed and only needs
-// the conclusion rather than the full trace, and (3)
-// LLMs attend more strongly to the end of their context,
-// so placing the densest information there aligns with
-// the model's natural attention pattern.
-//
-// The "Current State" section in the default prompt is
-// the strongest expression of this — it asks for maximum
-// detail about what was happening immediately before the
-// checkpoint. Without this, summaries tend to distribute
-// detail evenly, which wastes tokens on completed work
-// at the expense of in-progress work.
+// Earlier designs favored recent activity. WithKeepRecent already supplies complete recent
+// messages after the summary. They can include the result of a write. The model sees a notice
+// about separately retained records and must avoid inferring a missing action from that gap.
+// Spend space on active constraints and consequences. Reduce older completed detail first.
 //
 // # Preserving Exact Identifiers
 //
-// The prompt explicitly tells the model to preserve
-// exact names, paths, values, function signatures, error
-// messages, schemas, URLs, and configuration details.
-// This is consensus across every major framework.
+// Keep identifiers with the evidence they identify. Each tool call has its own block.
+// Only a unique result with the same ID and tool name in the same history entry can join it.
+// Requested arguments precede any tool Hook. The prepared response contains model-facing
+// information. The application controls permissions and recovery of external effects.
 //
 // Identifiers compress poorly under free-form
 // summarization. A model might write "the API endpoint"
@@ -321,26 +306,10 @@ func (s *SummarizationStrategy) WithUserPrompt(
 //
 // # Anti-Drift
 //
-// The prompt contains two anti-drift guardrails:
-//
-//  1. "Do not invent new tasks or plan beyond what was
-//     asked" (Remaining Work section) — prevents the
-//     summarizer from speculating about future work
-//     that wasn't part of the user's request.
-//
-//  2. "Do NOT treat this as a conclusion — the agent's
-//     work continues" (Rules section) — prevents the
-//     summarizer from writing closing language ("In
-//     summary, we accomplished...") which signals
-//     completion to the next agent instance and can
-//     cause it to think the work is done.
-//
-// Claude Code adds a third guardrail: verbatim quotes
-// from the most recent conversation to prevent task
-// interpretation drift across compactions. The default
-// prompt uses a lighter version of this ("use verbatim
-// quotes" for recent user requests in the Task & Intent
-// section).
+// A repeated instruction is not a new approval. A supplied assistant message is dialogue.
+// The prompt separates user decisions from proposals and observations from hypotheses.
+// Exact wording matters when a paraphrase changes consent or scope. Copying every recent
+// instruction would repeat the task and could introduce a second, inconsistent version.
 //
 // Aider explicitly warns: "DO NOT conclude the summary
 // with language like 'Finally, ...'. Because the
@@ -357,18 +326,9 @@ func (s *SummarizationStrategy) WithUserPrompt(
 //
 // # Progressive Summarization
 //
-// When an existing summary is present (from a previous
-// compaction), the prompt tells the model to extend and
-// update it rather than starting fresh. This is the
-// progressive summarization pattern used by LangChain
-// and langmem.
-//
-// Without this instruction, the model often repeats the
-// existing summary verbatim then appends new content,
-// wasting tokens. With it, the model integrates new
-// information into the existing structure — updating
-// the Progress section, moving items from Remaining
-// Work to Progress, etc.
+// Reconcile the previous summary with new evidence. Replace a stale conclusion while keeping
+// facts about past actions. A refreshed search budget, for example, cannot change which
+// properties an earlier query covered. Describe the earlier query with its actual conditions.
 //
 // This also means the summary quality is cumulative.
 // Each compaction refines the summary rather than
@@ -380,17 +340,8 @@ func (s *SummarizationStrategy) WithUserPrompt(
 //
 // # No Chain-of-Thought in Output
 //
-// Claude Code asks for an <analysis> block (chain-of-
-// thought reasoning) before the summary. This improves
-// summary quality because the model "thinks through"
-// the conversation before writing the summary. However,
-// the default prompt does NOT include this because the
-// output becomes the summary entry's content
-// directly — analysis text would pollute the scratchpad
-// that the agent reads on subsequent iterations. If your
-// use case can tolerate the extra tokens (or you strip
-// the analysis block before storing), adding a "think
-// before you write" step improves quality.
+// The next agent receives the generated text directly. Keep brief decision reasons and the
+// evidence needed to continue. Keep private reasoning out of the working conversation.
 //
 // # Finish the Summary Task
 //
@@ -404,16 +355,9 @@ func (s *SummarizationStrategy) WithUserPrompt(
 //
 // # No Large Code Blocks
 //
-// Aider's prompt forbids fenced code blocks in
-// summaries. The default prompt says "summarize and
-// reference instead." Code blocks consume many tokens
-// but rarely need to be in the summary verbatim — the
-// agent can re-read the file. The exception is when code
-// represents critical in-progress state (a half-written
-// function, a failing test case). The default prompt
-// handles this by asking for "specific outputs, results,
-// and in-progress work" in the Current State section
-// without explicitly requesting code blocks.
+// Long copies of source code can consume the space recovered by compaction. Prefer exact
+// references when the next agent can reopen the source. Preserve essential details that
+// cannot be retrieved, such as a partial edit that has not been saved yet.
 //
 // If your agent does not work with files (and therefore
 // cannot re-read source material), you may want to relax
@@ -508,7 +452,7 @@ const DefaultSummarizationSystemPrompt = core.DefaultSummarizationSystemPrompt
 // The prompt takes two fmt.Sprintf placeholders:
 //
 //	%s — existing summary block (or "None" on first run)
-//	%s — formatted new messages to incorporate
+//	%s — selected records with source and retention information
 //
 // Override with [SummarizationStrategy.WithUserPrompt].
 const DefaultSummarizationUserPrompt = core.DefaultSummarizationUserPrompt
@@ -577,19 +521,26 @@ func (s *SummarizationStrategy) Compact(
 		return nil, err
 	}
 	older, recent := session.Split(work, s.keepRecent)
-	source := session.InOrder(session.ActiveSummaries, earlier, task, older)
-	summary, err := session.Summarize(ctx, source, &gent.SummaryOptions{
-		ModelId: s.modelId, TextFormat: s.textFormat, SystemPrompt: s.systemPrompt,
-		UserPrompt: s.userPrompt, SingleMessage: s.systemPrompt == "",
-	})
-	if err != nil {
-		return nil, err
-	}
 	protected, err := session.Remove(session.Protected, session.Task...)
 	if err != nil {
 		return nil, err
 	}
-	return session.Compose(session.InOrder(retained, task), summary, protected, recent)
+	// Report the same selections that Compose will use. The summary model needs to know
+	// which prompts will disappear, without receiving the separately retained work.
+	prompts := session.InOrder(retained, task)
+	kept := make(gent.Messages, 0, len(prompts)+len(protected)+len(recent))
+	kept = append(kept, prompts...)
+	kept = append(kept, protected...)
+	kept = append(kept, recent...)
+	source := session.InOrder(session.ActiveSummaries, earlier, task, older)
+	summary, err := session.Summarize(ctx, source, &gent.SummaryOptions{
+		ModelId: s.modelId, SummaryWrapper: s.summaryWrapper, SystemPrompt: s.systemPrompt,
+		UserPrompt: s.userPrompt, SingleMessage: s.systemPrompt == "", Retained: kept,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return session.Compose(prompts, summary, protected, recent)
 }
 
 func (s *SummarizationStrategy) refreshTask(

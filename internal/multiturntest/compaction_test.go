@@ -11,7 +11,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
@@ -41,7 +40,7 @@ func TestDiscardedTextCanBeSubmittedAfterSnapshotOnlyRestore(t *testing.T) {
 		summary.AddResponse("Summary.", 10, 2)
 	}
 	retain := &gent.RetentionPolicy{MaxBytes: 6, Marker: "!"}
-	strategy := compaction.NewSummarization("summary", format.NewXML()).
+	strategy := compaction.NewSummarization("summary").
 		WithUserMessageRetention(retain)
 	config := &gent.Config{
 		Runtime: gent.NewRuntime(gent.ModelRegistry{
@@ -97,7 +96,7 @@ func TestRetainedUsersSurviveCompactionAndRestoration(t *testing.T) {
 	model := tt.NewMockModel().AddResponse("First answer", 10, 2).AddResponse("Second answer", 20, 2)
 	summary := tt.NewMockModel().WithName("summary").AddResponse("Summary one", 10, 2).
 		AddResponse("Summary two", 10, 2)
-	strategy := compaction.NewSummarization("summary", format.NewXML()).
+	strategy := compaction.NewSummarization("summary").
 		WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 6, Marker: "!"})
 	codecs := gent.NewCodecRegistry()
 	recorder := &memoryRecorder{codecs: codecs}
@@ -139,12 +138,20 @@ func TestRetainedUsersSurviveCompactionAndRestoration(t *testing.T) {
 	}
 	assert.Equal(t, [][]*gent.ModelMessage{
 		{prefix, gent.TextParts(gent.ChatMessageTypeHuman, "ABCDEFGHIJ"),
-			gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
+			gent.TextParts(gent.ChatMessageTypeHuman,
+				`This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+
+<prior_work_summary>
 Summary one
 </prior_work_summary>`)},
 		{gent.TextParts(gent.ChatMessageTypeHuman, "!"),
 			gent.TextParts(gent.ChatMessageTypeHuman, "klmno"),
-			gent.TextParts(gent.ChatMessageTypeAI, `<prior_work_summary>
+			gent.TextParts(gent.ChatMessageTypeHuman,
+				`This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+
+<prior_work_summary>
 Summary two
 </prior_work_summary>`)},
 	}, model.CapturedMessages)
@@ -157,6 +164,8 @@ Role: system
 Use the saved task.
 
 ### Message 1
+Source: Current Task
+Retention: Retained
 
 Role: human
 ABCDEFGHIJ

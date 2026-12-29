@@ -9,7 +9,19 @@ import (
 	"strings"
 )
 
-// Summarize sends the selected context through the managed model path. The summary
+// This guidance is for the next agent. Keep it outside the model output and its formatting.
+const summaryIntroduction = `This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+
+`
+
+// DefaultSummaryWrapper marks the summary body for both standard and custom strategies.
+func DefaultSummaryWrapper(summary string) string {
+	return "<prior_work_summary>\n" + summary + "\n</prior_work_summary>"
+}
+
+// Summarize sends the selected context through the managed model path. The result is
+// a synthetic user message with an introduction and the rendered summary. The summary
 // covers work delivered in this call and work represented by its selected predecessors.
 // Keep user prompts and required context explicit on each pass.
 func (s *CompactionSession) Summarize(
@@ -25,8 +37,8 @@ func (s *CompactionSession) Summarize(
 	if len(groups) == 0 {
 		return nil, nil
 	}
-	if options == nil || options.TextFormat == nil || options.ModelId == "" {
-		return nil, errors.New("gent: summary requires a model role and text format")
+	if options == nil || options.ModelId == "" {
+		return nil, errors.New("gent: summary requires a model role")
 	}
 	opts := *options
 	if opts.SystemPrompt == "" && !opts.SingleMessage {
@@ -36,11 +48,11 @@ func (s *CompactionSession) Summarize(
 		opts.UserPrompt = DefaultSummarizationUserPrompt
 	}
 
-	var existingSummaries, toSummarize []*HistoryEntry
+	var existingSummaries, toSummarize []*messageGroup
 	covered := map[EntryId]bool{}
 	for _, g := range groups {
 		if g.summary {
-			existingSummaries = append(existingSummaries, g.entry)
+			existingSummaries = append(existingSummaries, g)
 			for _, id := range g.coverage {
 				covered[id] = true
 			}
@@ -52,25 +64,33 @@ func (s *CompactionSession) Summarize(
 			continue
 		}
 		if !g.summary {
-			toSummarize = append(toSummarize, g.entry)
+			toSummarize = append(toSummarize, g)
 		}
 		if g.work {
 			covered[g.entry.Id] = true
 		}
 		sources = append(sources, g.entry.Id)
 	}
+	retained, err := s.summaryRetention(opts.Retained)
+	if err != nil {
+		return nil, err
+	}
 	execCtx := s.execCtx
 	// Keep previous summaries separate from the new source material.
 	existingText := ""
 	if len(existingSummaries) > 0 {
 		existingText = "## Existing Summary\n\n" +
-			extractTextFromEntries(existingSummaries)
+			summaryText(existingSummaries, retained)
 	} else {
 		existingText = "## Existing Summary\n\n" +
 			"None (first compaction)."
 	}
 
-	newMessages := extractTextFromEntries(toSummarize)
+	newMessages := summaryText(toSummarize, retained)
+	if hasSeparateRecords(retained) {
+		newMessages = "Other records are retained separately. Their contents are not shown here.\n\n" +
+			newMessages
+	}
 	var instructionAttachments []*ModelMessage
 	if prefix := execCtx.Instructions(); len(prefix) != 0 {
 		instructions := &HistoryEntry{}
@@ -143,42 +163,33 @@ func (s *CompactionSession) Summarize(
 	if state := choice.Completion.Status; state != ModelStatusAnswer {
 		return nil, fmt.Errorf("summarization model returned %s instead of a completed summary", state)
 	}
-	if strings.TrimSpace(ContentText(choice.CandidateContent())) == "" {
+	// Validate the answer before adding any fixed text that could hide an empty reply.
+	body := ContentText(choice.CandidateContent())
+	if strings.TrimSpace(body) == "" {
 		return nil, fmt.Errorf("summarization model returned no summary text")
 	}
-
-	summaryText := opts.TextFormat.FormatSections(
-		[]FormattedSection{
-			{
-				Name:    "prior_work_summary",
-				Content: ContentText(choice.CandidateContent()),
-			},
-		},
-	)
-
-	// Create a summary entry whose content can be selected and inspected independently.
-	synthetic := &HistoryEntry{
-		Kind: HistorySummary,
-		Messages: []*MessageContent{
-			{
-				Role: ChatMessageTypeAI,
-				Parts: []ContentPart{
-					TextContent{
-						Text: summaryText,
-					},
-				},
-			},
-		},
-		Origin: RecordCompactedSynthetic,
+	wrap := opts.SummaryWrapper
+	if wrap == nil {
+		wrap = DefaultSummaryWrapper
 	}
-
+	rendered := wrap(body)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(summaryText) == "" {
-		return nil, errors.New("gent: empty formatted summary")
+	if strings.TrimSpace(rendered) == "" {
+		return nil, errors.New("gent: summary wrapper returned blank text")
 	}
-	synthetic.Replaces = sources
+
+	// Save the exact message the agent receives. Its origin keeps it out of user retention.
+	synthetic := &HistoryEntry{
+		Kind:     HistorySummary,
+		Origin:   RecordCompactedSynthetic,
+		Replaces: sources,
+		Messages: []*MessageContent{{
+			Role:  ChatMessageTypeHuman,
+			Parts: []ContentPart{TextPart(summaryIntroduction + rendered)},
+		}},
+	}
 	summary, err := s.draft(synthetic, groups[0].position)
 	if err != nil {
 		return nil, err

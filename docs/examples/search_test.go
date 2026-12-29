@@ -14,7 +14,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/common"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/policy"
 	"github.com/rickchristie/gent/search"
@@ -304,7 +303,7 @@ Refunds are available within 14 days.`,
 		if err != nil {
 			return err
 		}
-		record, err := chain.ExecuteNext(execCtx, plan, format.NewXML())
+		record, err := chain.ExecuteNext(execCtx, plan)
 		if err != nil {
 			return err
 		}

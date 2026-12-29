@@ -18,6 +18,7 @@ type JsToolChainWrapper struct {
 	wrapped            gent.ToolChain
 	codeTimeout        time.Duration
 	codeGuidance       string
+	codeOutputWrapper  func(string) string
 	directCallGuidance string
 	directCallDisabled bool
 }
@@ -27,11 +28,29 @@ type JsToolChainWrapper struct {
 func NewJsToolChainWrapper(
 	wrapped gent.ToolChain,
 ) *JsToolChainWrapper {
-	w := &JsToolChainWrapper{
-		wrapped:     wrapped,
-		codeTimeout: 30 * time.Second,
+	return &JsToolChainWrapper{
+		wrapped:           wrapped,
+		codeTimeout:       30 * time.Second,
+		codeOutputWrapper: DefaultCodeOutputWrapper,
 	}
+}
 
+// DefaultCodeOutputWrapper marks the final script output in a run_code reply.
+func DefaultCodeOutputWrapper(output string) string {
+	return "<output>\n" + output + "\n</output>"
+}
+
+// WithCodeOutputWrapper wraps only the final console text, script error or success message.
+// Return output unchanged to omit the tags. Preserve its information. A blank result stops
+// the attempt. Configure the chain before use and supply a deterministic function safe for
+// concurrent calls. Recovery reuses accepted replies without calling it again.
+func (w *JsToolChainWrapper) WithCodeOutputWrapper(
+	wrap func(output string) string,
+) *JsToolChainWrapper {
+	if wrap == nil {
+		panic("gent: nil code output wrapper")
+	}
+	w.codeOutputWrapper = wrap
 	return w
 }
 
@@ -89,8 +108,8 @@ func (w *JsToolChainWrapper) RegisterTool(tool any) gent.ToolChain {
 
 // executeCode runs one script. Tool responses are collected automatically; console output
 // contains only values the script explicitly computed or selected.
-func (w *JsToolChainWrapper) executeCode(execCtx *gent.ExecutionContext, code string,
-	textFormat gent.TextFormat, outer *parsedCall,
+func (w *JsToolChainWrapper) executeCode(
+	execCtx *gent.ExecutionContext, code string, outer *parsedCall,
 ) (*gent.ToolExecutionResponse, error) {
 	if w.integerMode != gent.PTCIntegerNumber && w.integerMode != gent.PTCIntegerBigInt {
 		return nil, fmt.Errorf("invalid PTC integer mode %q", w.integerMode)
@@ -116,7 +135,7 @@ func (w *JsToolChainWrapper) executeCode(execCtx *gent.ExecutionContext, code st
 				panic(rt.VM().NewTypeError("tool.parallelCall requires a ParallelToolChain"))
 			}
 		}
-		records, err := w.executeProgramCalls(execCtx, calls, textFormat)
+		records, err := w.executeProgramCalls(execCtx, calls)
 		if err != nil {
 			callErr = err
 		}
@@ -152,9 +171,11 @@ func (w *JsToolChainWrapper) executeCode(execCtx *gent.ExecutionContext, code st
 			message = strings.Join(result.ConsoleLog, "\n")
 		}
 	}
-	parts = append(parts, gent.TextPart(textFormat.FormatSections([]gent.FormattedSection{
-		{Name: "output", Content: message},
-	})))
+	output := w.codeOutputWrapper(message)
+	if strings.TrimSpace(output) == "" {
+		return nil, fmt.Errorf("gent: run_code output wrapper returned blank text")
+	}
+	parts = append(parts, gent.TextPart(output))
 	return &gent.ToolExecutionResponse{Status: gent.ToolExecuted, Parts: parts}, nil
 }
 

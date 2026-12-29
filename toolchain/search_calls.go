@@ -158,7 +158,6 @@ func (c *SearchChain) Search(execCtx *gent.ExecutionContext,
 }
 
 func (c *SearchChain) executeParsed(execCtx *gent.ExecutionContext, calls []*parsedCall,
-	format gent.TextFormat,
 ) ([]*gent.ToolCallRecord, error) {
 	registry := &Registry{tools: c.tools, toolMap: c.toolMap, schemaMap: c.schemaMap}
 	var records []*gent.ToolCallRecord

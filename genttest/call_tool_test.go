@@ -24,13 +24,13 @@ type observedChain struct {
 	record   *gent.ToolCallRecord
 }
 
-func (c *observedChain) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.ToolPlan,
-	format gent.TextFormat,
-) (*gent.ToolCallRecord, error) {
+func (c *observedChain) ExecuteNext(execCtx *gent.ExecutionContext, plan *gent.ToolPlan) (
+	*gent.ToolCallRecord, error,
+) {
 	c.call = plan.Calls[plan.NextCall]
 	c.identity = gent.ToolIdentity{RunId: execCtx.RunId(), ContextId: execCtx.ContextId(),
 		AttemptId: execCtx.AttemptId(), ToolCallId: c.call.Id}
-	record, err := c.ToolChain.ExecuteNext(execCtx, plan, format)
+	record, err := c.ToolChain.ExecuteNext(execCtx, plan)
 	c.record = record
 	return record, err
 }

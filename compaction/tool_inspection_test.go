@@ -13,7 +13,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
@@ -87,7 +86,7 @@ func (p *testStrategy) Compact(
 		}
 	}
 	result, err := s.Summarize(ctx, s.InOrder(s.ActiveSummaries, s.Users, source),
-		&gent.SummaryOptions{ModelId: "summary", TextFormat: format.NewXML()})
+		&gent.SummaryOptions{ModelId: "summary"})
 	if err != nil {
 		return nil, err
 	}

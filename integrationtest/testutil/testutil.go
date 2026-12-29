@@ -17,7 +17,6 @@ import (
 	"github.com/rickchristie/gent/common"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/rickchristie/gent/internal/livepins"
 	"github.com/rickchristie/gent/models"
@@ -284,10 +283,7 @@ func WrapToolChain(
 
 // ConfigureCompaction sets up compaction on the shared configuration
 // based on the config. Summarization uses the default model role.
-func ConfigureCompaction(
-	target *gent.Config, config CompactionConfig,
-	textFormat gent.TextFormat,
-) {
+func ConfigureCompaction(target *gent.Config, config CompactionConfig) {
 	if config.Type == CompactionNone || config.Type == "" {
 		return
 	}
@@ -300,7 +296,7 @@ func ConfigureCompaction(
 	case CompactionSlidingWindow:
 		strategy = compaction.NewSlidingWindow(config.WindowSize)
 	case CompactionSummarization:
-		strategy = compaction.NewSummarization(gent.DefaultModelId, textFormat).
+		strategy = compaction.NewSummarization(gent.DefaultModelId).
 			WithKeepRecent(config.KeepRecent)
 	default:
 		return
@@ -367,9 +363,7 @@ func (h *PolicySuggestionHook) BeforeModelCall(
 	if h.suggestion == "" {
 		return nil
 	}
-	content := format.NewXML().FormatSections([]gent.FormattedSection{
-		{Name: "policy_suggestion", Content: h.suggestion},
-	})
+	content := "<policy_suggestion>\n" + h.suggestion + "\n</policy_suggestion>"
 	event.Request.Messages = append(event.Request.Messages,
 		gent.TextParts(gent.ChatMessageTypeHuman, content))
 	return nil
@@ -466,7 +460,7 @@ func RunScenario(
 		Limits: []gent.Limit{{Type: gent.LimitExactKey, Key: gent.SCIterations,
 			MaxValue: scenario.MaxIterations}},
 	}
-	ConfigureCompaction(config, testCfg.Compaction, format.NewXML())
+	ConfigureCompaction(config, testCfg.Compaction)
 	if scenario.PolicySuggester != nil {
 		hook := &PolicySuggestionHook{
 			suggester: scenario.PolicySuggester, text: scenario.CustomerRequest,

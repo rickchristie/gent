@@ -10,7 +10,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
@@ -277,7 +276,7 @@ func TestOutputInstructionsSurviveCompactionAndCorrection(t *testing.T) {
 		Runtime:  gent.NewRuntime(gent.ModelRegistry{gent.DefaultModelId: model, "summary": summary}),
 		Recorder: store, Codecs: store.codecs, IncludeOutputInstructions: true,
 		CompactionTrigger:  eachIterationCompaction{},
-		CompactionStrategy: compaction.NewSummarization("summary", format.NewXML()),
+		CompactionStrategy: compaction.NewSummarization("summary"),
 		Limits:             gent.DefaultLimits(),
 	})
 	execCtx, err := runner.NewExecutionContext(t.Context(), "correction")

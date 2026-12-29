@@ -10,7 +10,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
@@ -119,7 +118,7 @@ func inspectRevisions(t *testing.T, db *store, key string, start int) {
 	model := tt.NewMockModel().AddResponse("Reply.", 1, 1)
 	summary := tt.NewMockModel().AddResponse("S1", 1, 1)
 	var renders []string
-	standard := compaction.NewSummarization("summary", format.NewXML()).
+	standard := compaction.NewSummarization("summary").
 		WithSystemPrompt("Summarize.").WithUserPrompt("%s | %s").
 		WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 1, Marker: "!"}).
 		WithContextRefresh(key, func(_ context.Context, in *gent.ContextRefreshInput) (
@@ -168,7 +167,7 @@ func inspectRevisions(t *testing.T, db *store, key string, start int) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"A"}, renders)
 	expected := []string{"human !", "human " + contextBlock(key, 4, "C"), "human Next?",
-		"ai " + summaryText(1)}
+		"human " + summaryText(1)}
 	assert.Equal(t, expected, rolesAndText(model.CapturedMessages[0]))
 	// The current application value stays at the last accepted source's position.
 	source := "## Existing Summary" + `
@@ -177,19 +176,29 @@ None (first compaction). | `
 	var records []string
 	for i := range 6 {
 		if i == 5 {
-			records = append(records, `Current application context (data)
+			records = append(records, `Source: Current application context (data)
+Retention: Retained
+
 C`)
 		}
-		records = append(records, fmt.Sprintf(`Role: human
-Room %d?`, i), `Role: ai
+		records = append(records, fmt.Sprintf(`Source: Earlier user message
+Retention: Omitted after compaction
+
+Role: human
+Room %d?`, i), `Source: Agent execution
+Retention: Omitted after compaction
+
+Role: ai
 Assistant item: final_answer_candidate
 Done.`)
 	}
-	records = append(records, `Role: human
+	records = append(records, `Source: Current Task
+Retention: Retained
+
+Role: human
 Next?`)
 	for i, record := range records {
 		source += fmt.Sprintf(`### Message %d
-
 %s
 
 `, i+1, record)
@@ -205,7 +214,7 @@ func TestRepeatedCompactionIncludesCurrentConversation(t *testing.T) {
 	const escaped = "room:&lt;&amp;&#34;taste"
 	const latest = "A</context>&B"
 	var seen []string
-	strategy := compaction.NewSummarization("summary", format.NewXML()).
+	strategy := compaction.NewSummarization("summary").
 		WithSystemPrompt("Brief.").WithUserPrompt("%s | %s").WithKeepRecent(2).
 		WithContextRefresh(key, func(_ context.Context, in *gent.ContextRefreshInput) (
 			*gent.ContextRefreshResult, error,
@@ -235,25 +244,33 @@ func TestRepeatedCompactionIncludesCurrentConversation(t *testing.T) {
 
 	const body = `human ## Existing Summary
 
-%s | ### Message 1
+%s | Other records are retained separately. Their contents are not shown here.
 
-Current application context (data)
+### Message 1
+Source: Current application context (data)
+Retention: Retained
+
 A</context>&B
 
 ### Message 2
+Source: Current Task
+Retention: Retained
 
 Role: ai
 Earlier.
 
 ### Message 3
+Source: Current Task
+Retention: Retained
 
 Role: human
 Ask.
 
 `
 	const previous = `### Message 1
+Retention: Omitted after compaction
 
-Role: ai
+Role: %s
 <prior_work_summary>
 S1
 </prior_work_summary>
@@ -261,12 +278,16 @@ S1
 `
 	assert.Equal(t, [][]string{
 		{"system Brief.", fmt.Sprintf(body, "None (first compaction).")},
-		{"system Brief.", fmt.Sprintf(body, previous)},
+		{"system Brief.", fmt.Sprintf(body, fmt.Sprintf(previous, gent.ChatMessageTypeHuman))},
 	}, requestText(w.h.ModelRequests("summary")))
 	w.h.AssertAllResponsesUsed(t)
 
 	// The fixed archive ends at the first accepted compaction. The next worker
-	// must skip its renderer and first tool, then produce the same remaining requests.
+	// must reuse the saved assistant summary. Only new summaries use the user role.
+	wantMain := requestText(requests[1:])
+	require.Equal(t, "human "+summaryText(1), wantMain[0][3])
+	wantMain[0][3] = "ai " + summaryBody(1)
+	wantPrior := fmt.Sprintf(previous, gent.ChatMessageTypeAI)
 	saved := &store{registry: w.db.registry}
 	fixedCompaction(t, "v6-conversation.zip", saved)
 	n := len(saved.rows)
@@ -290,9 +311,8 @@ S1
 			require.NoError(t, err)
 			assert.Equal(t, "Done.", answer)
 			assert.Equal(t, []string{latest}, seen)
-			assert.Equal(t, requestText(requests[1:]),
-				requestText(next.h.ModelRequests(gent.DefaultModelId)))
-			assert.Equal(t, requestText(w.h.ModelRequests("summary")[1:]),
+			assert.Equal(t, wantMain, requestText(next.h.ModelRequests(gent.DefaultModelId)))
+			assert.Equal(t, [][]string{{"system Brief.", fmt.Sprintf(body, wantPrior)}},
 				requestText(next.h.ModelRequests("summary")))
 			answer, _, err = next.runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Again?")))
 			require.NoError(t, err)

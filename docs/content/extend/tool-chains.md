@@ -21,8 +21,9 @@ embedded registry for managed calls, validation, and recovery.
 
 ## Implement the managed chain contract
 
-NativeTools selects definitions. PrepareCalls validates requests and proposes a plan. ExecuteNext
-runs one managed step, with effective input saved before execution and result accepted afterward.
+`NativeTools` selects definitions. `PrepareCalls` validates requests and proposes a plan.
+Call `chain.ExecuteNext(execCtx, plan)` for one managed step. Gent saves the effective input
+before execution and accepts the result afterward.
 RegisterCodecs supplies types needed to restore saved work. Recover binds the saved original input
 to the current recovery handler.
 

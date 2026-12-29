@@ -9,7 +9,6 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/compaction"
-	"github.com/rickchristie/gent/format"
 	core "github.com/rickchristie/gent/internal/core"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/stretchr/testify/assert"
@@ -55,6 +54,11 @@ func TestIndependentSelectionsAndAcceptedEdits(t *testing.T) {
 			assert.Len(t, s.Work, 2)
 			_, err := s.Compose(gent.Messages{old})
 			assert.EqualError(t, err, "gent: foreign compaction message at position 0")
+			_, err = s.Summarize(ctx, s.Work, &gent.SummaryOptions{
+				ModelId: "summary", Retained: gent.Messages{old},
+			})
+			assert.EqualError(t, err,
+				"gent: summary retention: gent: foreign compaction message at position 0")
 			_, err = s.Intersect(s.Work, old)
 			assert.EqualError(t, err, "gent: foreign compaction target at position 0")
 			_, err = s.Exchange(call)
@@ -158,6 +162,11 @@ func TestIndependentSelectionsAndAcceptedEdits(t *testing.T) {
 		exchange, err := s.Exchange(call)
 		require.NoError(t, err)
 		assert.Equal(t, s.Work, exchange)
+		_, err = s.Summarize(ctx, s.Task, &gent.SummaryOptions{
+			ModelId: "summary", Retained: exchange[:1],
+		})
+		assert.EqualError(t, err,
+			"gent: summary retention: gent: incomplete or reordered message group at position 0")
 		for _, part := range exchange {
 			_, err := s.Intersect(exchange, part)
 			assert.EqualError(t, err, "gent: incomplete or reordered message group at position 0")
@@ -188,7 +197,7 @@ func TestIndependentSelectionsAndAcceptedEdits(t *testing.T) {
 		assert.Same(t, call.Record, s.ToolCalls(s.Work).Last().Record)
 		// Omit the task. It must stay absent even after a second compaction and Restore.
 		summary, err := s.Summarize(ctx, s.Work, &gent.SummaryOptions{
-			ModelId: "summary", TextFormat: format.NewXML(),
+			ModelId: "summary",
 		})
 		require.NoError(t, err)
 		selection, err := s.InsertAfter(summary, summary[0], gent.TextPart("Reminder"))
@@ -204,8 +213,8 @@ func TestIndependentSelectionsAndAcceptedEdits(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Done.", answer)
 	assert.Equal(t, 2, steps)
-	want := [][]string{{"system Rules.", "ai " + summaryText(1), "human Reminder"},
-		{"system Rules.", "ai " + summaryText(1)}}
+	want := [][]string{{"system Rules.", "human " + summaryText(1), "human Reminder"},
+		{"system Rules.", "human " + summaryText(1)}}
 	assert.Equal(t, want, requestText(w.h.ModelRequests(gent.DefaultModelId))[1:])
 	for _, start := range []int{0, w.db.compacted[0]} {
 		steps = 1
@@ -324,7 +333,7 @@ func TestInvalidRefreshNeverCallsSummary(t *testing.T) {
 			expected{`context "policy:memory" needs 3 bytes, limit 2`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			strategy := compaction.NewSummarization("summary", format.NewXML())
+			strategy := compaction.NewSummarization("summary")
 			if !tc.in.missing {
 				strategy.WithContextRefresh(memoryKey, func(
 					ctx context.Context, in *gent.ContextRefreshInput,

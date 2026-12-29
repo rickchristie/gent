@@ -13,7 +13,7 @@ type ToolChain interface {
 	RegisterTool(any) ToolChain
 	NativeTools(*ExecutionContext) ([]*ToolDefinition, error)
 	PrepareCalls(*ExecutionContext, []*ModelToolCallRequest) (*ToolPlan, error)
-	ExecuteNext(*ExecutionContext, *ToolPlan, TextFormat) (*ToolCallRecord, error)
+	ExecuteNext(execCtx *ExecutionContext, plan *ToolPlan) (*ToolCallRecord, error)
 	GetToolSchema(string) *schema.Schema
 	Recover(context.Context, *ToolRecoveryRequest[EncodedValue]) (*ToolRecoveryResponse, error)
 	RegisterCodecs(*CodecRegistry) error

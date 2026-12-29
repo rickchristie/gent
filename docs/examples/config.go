@@ -6,7 +6,6 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/compaction"
-	"github.com/rickchristie/gent/format"
 )
 
 func configuration() []*gent.Config {
@@ -75,7 +74,7 @@ func requestHooks() *gent.Hooks {
 func compactConfig(model, summary gent.Model) *gent.Config {
 	// docs:start compaction-summary
 	trigger := compaction.NewStatThresholdTrigger().OnCounter(gent.SCIterations, 20)
-	strategy := compaction.NewSummarization("summary", format.NewXML()).WithKeepRecent(4)
+	strategy := compaction.NewSummarization("summary").WithKeepRecent(4)
 	config := &gent.Config{
 		Runtime: gent.NewRuntime(gent.ModelRegistry{
 			gent.DefaultModelId: model, "summary": summary,

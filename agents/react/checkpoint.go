@@ -67,7 +67,7 @@ func (r *Agent[T]) prepareRecovery(execCtx *gent.ExecutionContext) (bool, error)
 		return false, errors.New("gent: saved ReAct tool frame has no plan or model choice")
 	}
 	for plan.NextCall < len(plan.Calls) {
-		if _, err := r.tools(execCtx).ExecuteNext(execCtx, plan, r.format); err != nil {
+		if _, err := r.tools(execCtx).ExecuteNext(execCtx, plan); err != nil {
 			return false, err
 		}
 	}
@@ -115,12 +115,9 @@ func saveFrame(execCtx *gent.ExecutionContext, frame *iterationFrame) error {
 }
 
 // executeToolPlan keeps the saved execution path for native calls.
-func (r *Agent[T]) executeToolPlan(
+func executeToolPlan(
 	execCtx *gent.ExecutionContext, frame *iterationFrame,
-	prepare func() (*gent.ToolPlan, error),
-	execute func(
-		*gent.ExecutionContext, *gent.ToolPlan, gent.TextFormat,
-	) (*gent.ToolCallRecord, error),
+	chain gent.ToolChain, calls []*gent.ModelToolCallRequest,
 ) ([]*gent.ToolCallRecord, error) {
 	var plan *gent.ToolPlan
 	var err error
@@ -134,7 +131,7 @@ func (r *Agent[T]) executeToolPlan(
 			return nil, errors.New("gent: ReAct frame has no tool plan")
 		}
 	} else {
-		plan, err = prepare()
+		plan, err = chain.PrepareCalls(execCtx, calls)
 		if err != nil {
 			return nil, fmt.Errorf("gent: ToolChain.PrepareCalls: %w", err)
 		}
@@ -148,7 +145,7 @@ func (r *Agent[T]) executeToolPlan(
 	}
 	for plan.NextCall < len(plan.Calls) {
 		call := plan.Calls[plan.NextCall]
-		if _, err := execute(execCtx, plan, r.format); err != nil {
+		if _, err := chain.ExecuteNext(execCtx, plan); err != nil {
 			return nil, fmt.Errorf("gent: ToolChain.ExecuteNext for tool %q call %q: %w",
 				call.Name, call.Id, err)
 		}

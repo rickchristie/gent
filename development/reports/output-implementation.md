@@ -44,8 +44,8 @@ same semantics as the portable codec. Current saved runs use `RunSchemaVersion =
 use codec version 3. There is no compatibility alias, old-checkpoint migration, public buffer type,
 or new blob store.
 
-The remaining `TextFormat` interface only renders named tool-result sections. It cannot register,
-locate, or parse an answer. `Termination`, `AnswerValidator`, `TextSection`, old prompt setters and
+The remaining section renderer at this stage did not parse answers. Component wrappers have
+since replaced it. `Termination`, `AnswerValidator`, `TextSection`, old prompt setters and
 hooks, their parser statistics, LangChainGo adapters, and GitHub Models support are removed.
 The unused `AgentLoopResult.NextPrompt` field is also removed. Structured history is the source
 for later requests, including binary feedback. `AgentLoopResult` is a non-generic iteration result;

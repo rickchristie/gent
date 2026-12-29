@@ -11,7 +11,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
@@ -126,8 +125,11 @@ func TestFixedCompactionReceipts(t *testing.T) {
 		answer, _, err := runner.Continue(execCtx)
 		require.NoError(t, err)
 		assert.Equal(t, "Done.", answer)
-		assert.Equal(t, [][]string{wantSummary(id, 3, []int{3}, "carry"),
-			wantSummary(id, 4, []int{4}, "carry")}, requestText(h.ModelRequests("summary")))
+		// The first new call reads the saved assistant summary. The second reads a new user summary.
+		assert.Equal(t, [][]string{
+			wantSummary(id, 3, []int{3}, "carry", true, gent.ChatMessageTypeAI),
+			wantSummary(id, 4, []int{4}, "carry", true, gent.ChatMessageTypeHuman),
+		}, requestText(h.ModelRequests("summary")))
 		followup := gent.NewTask(gent.TextPart("Next?"))
 		answer, _, err = runner.NewTurn(execCtx, followup)
 		execCtx.Release()
@@ -158,7 +160,7 @@ func TestActiveContextAcrossTurns(t *testing.T) {
 			gent.TextPart(in.CurrentText + "!"),
 		}}, nil
 	}
-	strategy := compaction.NewSummarization("summary", format.NewXML()).
+	strategy := compaction.NewSummarization("summary").
 		WithContextRefresh(memoryKey, refresh)
 	db := &store{registry: gent.NewCodecRegistry()}
 	cfg := &gent.Config{Runtime: h.Runtime(), Codecs: db.registry, Recorder: db,
@@ -180,11 +182,11 @@ func TestActiveContextAcrossTurns(t *testing.T) {
 	assert.Equal(t, []string{"M", "M!", "N"}, seen)
 	assert.Equal(t, [][]string{
 		{"system Rules.", "human " + contextBlock(memoryKey, 2, "M!"), "human First",
-			"ai " + summaryText(1)},
+			"human " + summaryText(1)},
 		{"human " + contextBlock(memoryKey, 3, "M!!"), "human First", "human Next",
-			"ai " + summaryText(2)},
+			"human " + summaryText(2)},
 		{"human First", "human Next", "human Last", "human " + contextBlock(memoryKey, 5, "N!"),
-			"ai " + summaryText(3)},
+			"human " + summaryText(3)},
 	}, requestText(h.ModelRequests(gent.DefaultModelId)))
 	p := genttest.FromStoredBatches(t, db.registry, execCtx.RunId(), db.rows)
 	assert.Equal(t, 3, p.RunView(t).Runtime.Stats().GetCounter(gent.SCCompactions))

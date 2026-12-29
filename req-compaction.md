@@ -2,9 +2,9 @@
 
 **Implemented on 2026-12-27.** C12 through C26 define the public API. The owner's request to
 implement the refactor supersedes the design-only restriction in C01.
-The refactor kept the original summary prompt. C32 revises the guidance on application
-context and what the next agent receives. The earlier research on prompts and budgets
-is separate. See [the multi-turn contract][current-compaction].
+The refactor kept the original summary prompt. C32 defines what the summary model receives.
+C34 revises the prompt and C35 defines how Gent presents the result to the next agent.
+For the full contract, see [multi-turn execution][current-compaction].
 Source review date: 2026-11-09. Prompt review updated: 2026-11-11.
 Context refresh and strategy authoring review: 2026-12-27.
 
@@ -15,6 +15,11 @@ input API.
 **Implemented on 2026-12-28.** C29 through C33 cover identity filters, conversational
 input, the full summary source and [appending changed context](#appending-changed-context).
 The owner approved a [clean storage reset](req-multi-turn.md#storage-reset-to-v6) for this work.
+
+**2026-12-28, after v0.27.0.** C34 adopts the revised five-section handoff and source
+labels. See [standard summary input](#standard-summary-input) and the
+[default templates](internal/core/summary_prompts.go). The November draft remains below
+for comparison. A summary length budget and a model quality comparison remain open.
 
 ## Status rules
 
@@ -132,6 +137,19 @@ approval to adjacent proposals.
   revision to the main model. Preserve unchanged blocks and append changed values. At
   standard compaction keep the latest value for each key. The owner approved model-visible
   keys. C32 governs the separate summary request.
+- **C34 — Attribute the summary records, 2026-12-28.** Adopt the revised handoff prompt
+  together with source and retention labels. Keep the summary before recent activity.
+  Source: the owner's annotations on the revised prompt and proposed summary input.
+  The prompt distinguishes proposals from approval, attempts from effects and reported
+  claims from evidence. Preserve prior conditions when refreshed values differ.
+- **C35 — Introduce the summary to the next agent, 2026-12-29.** Send each new summary
+  as one synthetic user message with the introduction below. Keep the summary in its
+  current position. Custom strategies can supply an exact tool history. The owner
+  approved the introduction and user role in the review of the next model request.
+- **C36 — Wrap the summary body, 2026-12-29.** `NewSummarization` takes only the model role.
+  The standard strategy accepts `WithSummaryWrapper(func(string) string)`. Custom strategies
+  can set `SummaryOptions.SummaryWrapper`. Both use `<prior_work_summary>` by default. An
+  identity function omits the tags. Keep the introduction and the message role unchanged.
 
 ## Keyed context and custom strategies
 
@@ -241,7 +259,7 @@ func configureVisits(cfg *gent.Config, tokenThreshold float64) error {
     cfg.CompactionTrigger = compaction.NewStatThresholdTrigger().
         OnGauge(gent.SGInputTokensLastIteration, tokenThreshold)
 
-    cfg.CompactionStrategy = compaction.NewSummarization("summary", format.NewXML()).
+    cfg.CompactionStrategy = compaction.NewSummarization("summary").
         WithKeepRecent(5).
         WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 32 * 1024}).
         WithContextRefresh(memoryKey, refreshMemory)
@@ -528,7 +546,9 @@ func (s *BTRStrategy) Compact(
 
     older, recent := session.Split(session.Work, s.KeepRecent)
     source := session.InOrder(session.ActiveSummaries, session.Users, older)
-    summary, err := session.Summarize(ctx, source, s.Summary)
+    options := *s.Summary
+    options.Retained = slices.Concat(task, session.Protected, recent)
+    summary, err := session.Summarize(ctx, source, &options)
     if err != nil {
         return nil, err
     }
@@ -542,7 +562,7 @@ Use this strategy in place of the standard one. Both use the same trigger and ru
 func useCustomStrategy(cfg *gent.Config) {
     cfg.CompactionStrategy = &BTRStrategy{
         KeepRecent: 5,
-        Summary:    &gent.SummaryOptions{ModelId: "summary", TextFormat: format.NewXML()},
+        Summary:    &gent.SummaryOptions{ModelId: "summary"},
     }
 }
 ```
@@ -557,7 +577,7 @@ this in the two examples.
 | Human, application | Preferred day is Saturday. | Preferred day is Saturday. |
 | Human, user | Can I visit this week? | Can I visit this week? |
 | Human, application | — | Confirm the date before booking. |
-| Assistant | Summary of earlier work | Summary of earlier work |
+| Human, synthetic | Introduction and summary | Introduction and summary |
 
 Use `session.Compose(summary, task, session.Protected, recent)` for a summary before the task.
 Omit `task` when the strategy has accounted for the necessary messages elsewhere. Gent never
@@ -733,15 +753,17 @@ if err != nil {
     return nil, err
 }
 older, recent := session.Split(work, s.keepRecent)
+prompts := session.InOrder(retained, task)
+options.Retained = slices.Concat(prompts, protected, recent)
 source := session.InOrder(session.ActiveSummaries, earlier, task, older)
 summary, err := session.Summarize(ctx, source, options)
 if err != nil {
     return nil, err
 }
-return session.Compose(session.InOrder(retained, task), summary, protected, recent)
+return session.Compose(prompts, summary, protected, recent)
 ```
 
-Here `options` holds the configured summary role, format and prompts. Validate all
+Here `options` is local to the attempt and holds the summary role and prompts. Validate all
 selections before the model call. Give the summary model all available earlier prompts
 before this pass applies its cutoff. The main model gets the retained subset. Supply the
 effective system prefix separately as read-only context. Preserve source order and all
@@ -754,9 +776,40 @@ Omit the key from the summary request. Preserve user and assistant attribution.
 The summary model receives the rendered data, even if it uses a different provider from
 the main model. Only render data suitable for both. Never send private LoopData itself.
 
-Update the default guidance wherever it describes what the next agent receives. The
-next agent also receives the current task. Apply the following guidance to the default
-summary prompts. Preserve caller-supplied prompt templates.
+**C34.** The default summary has five headings. Keep Current state and omit other empty
+sections. Use Goal and constraints, Decisions and approvals, Actions and results, Current
+state, and Remaining work in that order. Keep exact references with the facts they support.
+The default asks for a separate entry per relevant attempt. The generated answer is text.
+Use the accepted tool records to verify operations and the application to check permission.
+
+Gent labels the origin of each selected record before the model call. A supplied assistant
+message belongs to the task. It cannot establish that Gent executed a tool. An earlier user
+message can have exactly the same content as a current one and a different retention decision.
+Match each requested call with its prepared model reply by unique ID and matching tool name
+inside one history group. Keep the requested arguments and result together. Keep ambiguous
+replies separate and keep the call ID with result attachments. A Hook can change actual input.
+Never add private tool diagnostics to the request.
+
+**C35 and C36.** Reject an empty or whitespace-only answer before adding any fixed text.
+By default, put the original answer between `<prior_work_summary>` and `</prior_work_summary>`
+on separate lines. A custom wrapper receives the complete answer. It must preserve the
+information, be deterministic and support concurrent use. Reject blank output before
+accepting the plan. Precede the result with the following introduction and one blank line.
+Reuse accepted text on replay and recovery, even after a wrapper change.
+
+```text
+This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+```
+
+Store the full message with `ChatMessageTypeHuman`, `HistorySummary` and
+`RecordCompactedSynthetic`. On the next pass, supply the saved section without
+the introduction to the summary model. Exclude the summary from user retention and
+preserve identical user text. Restore earlier accepted summaries with their saved roles
+and content. Only newly generated summaries use this rule.
+
+The next agent receives the current task directly. Preserve caller-supplied prompt templates.
+The revised prompt keeps the intent of this earlier guidance.
 
 > Current application context represents the latest known application state. Use it to
 > understand the user's goals, constraints and the relevance of prior work. Preserve
@@ -1032,10 +1085,16 @@ its prior summary each time. On pass four it reads S3 and the selected input. Ru
 has S1, S2 and S3. A custom policy can deliberately maintain several active summaries.
 One active summary can still grow in bytes. Measure size separately from the number of summaries.
 
-`SummaryOptions` selects the model role, format and optional system and user prompts. Reuse
+`SummaryOptions` selects the model role and optional system and user prompts. Reuse
 the standard prompts by default. `Summarize` handles labels, read-only system context, media,
 the managed call, stream, usage and completion checks. With no material to summarize, return
 an empty selection without a model call. A pending memory edit must still take effect.
+
+`SummaryOptions.Retained` identifies the exact versions planned to accompany the summary.
+A nil selection means the strategy has not supplied a decision. An explicit empty selection
+means it will keep none. Check session ownership and complete groups before the call.
+Label which selected records will remain. Mention separate retained records without copying
+their contents. `Compose` fixes the final order. Retention by itself never establishes coverage.
 
 **C14 and C22.** Gent automatically excludes unchanged work covered by the summaries selected
 as input. The author does not have to call a separate filter.
@@ -1474,7 +1533,7 @@ other products and research. This review does not treat those comments as indepe
 
 ## Draft changes to the default design
 
-The entries in this register can be approved separately. No entry below is locked.
+This register records the November proposals. C34 adopts revised parts of C05 and C06.
 The proposed default means the built-in policy when compaction is configured. Whether each runner
 should install compaction automatically is a separate open choice.
 
@@ -1482,8 +1541,8 @@ should install compaction automatically is a separate open choice.
 | --- | --- | --- |
 | C03 | Also retain a recent assistant/tool range beside the summary and user text | Draft |
 | C04 | Trigger from request size with space reserved for output and growth | Draft |
-| C05 | Give the summarizer attributed records and relevant read-only context | Draft |
-| C06 | Adopt the prompt rules and section structure below | Draft |
+| C05 | Give the summarizer attributed records and relevant read-only context | Revised by C34 |
+| C06 | Adopt the prompt rules and section structure below | Superseded by C34 |
 | C07 | Make summary length and retained context explicit budgets | Draft |
 | C08 | Preserve active context on invalid or failed summary generation | Draft; keep current rule |
 | C09 | Add usable history references only when retrieval is available | Draft |

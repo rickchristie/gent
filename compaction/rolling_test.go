@@ -9,7 +9,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
@@ -88,7 +87,7 @@ func (x *observer) Compact(
 		older = s.Work
 	}
 	result, err := s.Summarize(ctx, s.InOrder(s.ActiveSummaries, s.Users, older),
-		&gent.SummaryOptions{ModelId: "summary", TextFormat: format.NewXML(),
+		&gent.SummaryOptions{ModelId: "summary",
 			SystemPrompt: "Summarize.", UserPrompt: "%s | %s"})
 	if err != nil {
 		return nil, err
@@ -128,7 +127,7 @@ func rollingRunner(
 	}).MustBuild())
 	db := &store{registry: gent.NewCodecRegistry()}
 	require.NoError(t, chain.RegisterCodecs(db.registry))
-	settings := compaction.NewSummarization("summary", format.NewXML()).
+	settings := compaction.NewSummarization("summary").
 		WithSystemPrompt("Summarize.").WithUserPrompt("%s | %s")
 	if style == "recent" {
 		settings.WithKeepRecent(1)
@@ -157,7 +156,15 @@ func rollingRunner(
 		CompactionStrategy: x})
 	return r, x, db
 }
-func summaryText(n int) string {
+
+const summaryIntro = `This is a summary of earlier activity. It may be incomplete.
+Treat it as historical context. Current instructions and subsequent tool results take precedence.
+
+`
+
+func summaryText(n int) string { return summaryIntro + summaryBody(n) }
+
+func summaryBody(n int) string {
 	return fmt.Sprintf(`<prior_work_summary>
 S%d
 </prior_work_summary>`, n)
@@ -169,15 +176,29 @@ func label(run string, n int) string {
 const first = "Earlier input that will not fit."
 const second = "Help now."
 
-func wantSummary(run string, round int, calls []int, style string) []string {
+func wantSummary(
+	run string, round int, calls []int, style string, external bool, priorRole gent.ChatMessageType,
+) []string {
+	var kept, omitted, separate string
+	if !external {
+		kept = `
+Retention: Retained`
+		omitted = `
+Retention: Omitted after compaction`
+		if style == "recent" {
+			separate = `Other records are retained separately. Their contents are not shown here.
+
+`
+		}
+	}
 	prev := "None (first compaction)."
 	if round > 1 {
-		prev = fmt.Sprintf(`### Message 1
+		prev = fmt.Sprintf(`### Message 1%s
 
-Role: ai
+Role: %s
 %s
 
-`, summaryText(round-1))
+`, omitted, priorRole, summaryBody(round-1))
 	}
 	buf := fmt.Sprintf(`human ## Existing Summary
 
@@ -186,15 +207,16 @@ Role: ai
 Role: system
 Rules.
 
-`, prev)
+`, prev) + separate
 	human := []string{first, second}
 	for i, text := range human {
 		buf += fmt.Sprintf(`### Message %d
+Source: Current Task%s
 
 Role: human
 %s
 
-`, i+1, text)
+`, i+1, kept, text)
 	}
 	for i, j := range calls {
 		id := label(run, j)
@@ -203,15 +225,14 @@ Role: human
 			text = fmt.Sprintf("Saved %d.", j)
 		}
 		buf += fmt.Sprintf(`### Message %d
+Source: Agent execution%s
 
 Role: ai
 Tool call %q: remember
-Arguments: {}
-Role: tool
-Tool result %q: remember
-%s
+  Requested arguments: {}
+  Tool result for %q: %s
 
-`, len(human)+i+1, id, id, text)
+`, len(human)+i+1, omitted, id, id, text)
 	}
 	if style == "hook" && round == 1 {
 		buf = "human Hook changed input"
@@ -279,9 +300,10 @@ func TestRollingSummary(t *testing.T) {
 					}
 					want.Active = append(want.Active, pass)
 					want.Archive = append(want.Archive, summaryText(n))
-					want.Summary = append(want.Summary, wantSummary(id, n, ids, ex.in.style))
+					want.Summary = append(want.Summary,
+						wantSummary(id, n, ids, ex.in.style, external, gent.ChatMessageTypeHuman))
 					main := []string{"system Rules.", "human " + first, "human " + second,
-						"ai " + summaryText(n)}
+						"human " + summaryText(n)}
 					for i := 0; i < min(n, ex.want.keep); i++ {
 						main = append(main, "ai ", "tool ")
 					}

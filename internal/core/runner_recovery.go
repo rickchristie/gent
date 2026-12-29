@@ -1,9 +1,6 @@
 package gent
 
-import (
-	"fmt"
-	"strings"
-)
+import "fmt"
 
 // BindManagedRecovery is internal to Gent. The reference loop supplies its native message and
 // frame preparation without adding a public continuation method to the custom Loop interface.
@@ -70,26 +67,9 @@ func prepareManagedPlan(execCtx *ExecutionContext) (bool, error) {
 	}
 	for plan.NextCall < len(plan.Calls) {
 		// A previous attempt's plan takes the recovery path, never the business-call path.
-		if _, err := chain.ExecuteNext(execCtx, plan, recoveryTextFormat{}); err != nil {
+		if _, err := chain.ExecuteNext(execCtx, plan); err != nil {
 			return false, err
 		}
 	}
 	return changed, nil
-}
-
-// Recovery itself does not render a new business action. Custom chains that render report
-// sections receive a plain format; the reference loop binds its configured format instead.
-type recoveryTextFormat struct{}
-
-func (recoveryTextFormat) FormatSections(sections []FormattedSection) string {
-	var text strings.Builder
-	for _, section := range sections {
-		if section.Name != "" {
-			text.WriteString(section.Name + ":\n")
-		}
-		text.WriteString(section.Content)
-		text.WriteByte('\n')
-		text.WriteString((recoveryTextFormat{}).FormatSections(section.Children))
-	}
-	return text.String()
 }

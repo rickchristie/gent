@@ -114,7 +114,10 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
   Value, Content, and Steering. Unexpected errors follow the Propagate, Fix, Restore, Continue rule.
 - Keep a rejected candidate and correction selected through the next main model call. Corrections
   use normal limits. Terminal restoration reads accepted output without processing it again.
-- TextFormat renders tool-result sections; it does not parse answers or create agent prompts.
+- The ReAct loop wraps its length and repetition reminders. The JavaScript chain wraps the final
+  script text. Summarization wraps the summary body before adding the historical introduction.
+  Keep each callback local to its component. Save its rendered result once. Replay and recovery
+  must reuse the exact accepted text and parts, even when a replacement worker changes its settings.
 
 ## Statistics, limits, subscribers, and hooks
 

@@ -56,7 +56,7 @@ func run() error {
 		return err
 	}
 	packages := []string{".", "agents", "agents/react", "executor", "models", "toolchain",
-		"toolchain/jsruntime", "output", "schema", "compaction", "format", "search", "policy",
+		"toolchain/jsruntime", "output", "schema", "compaction", "search", "policy",
 		"trace", "common", "genttest", "internal/core"}
 	var symbols []symbol
 	for _, path := range packages {

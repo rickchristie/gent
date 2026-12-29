@@ -68,7 +68,6 @@ func (c *Registry) RegisterDeprecatedTool(tool any) *Registry {
 func (c *Registry) GetToolSchema(name string) *schema.Schema { return c.schemaMap[name] }
 
 func (c *Registry) executeParsed(execCtx *gent.ExecutionContext, calls []*parsedCall,
-	format gent.TextFormat,
 ) ([]*gent.ToolCallRecord, error) {
 	results := make([]*gent.ToolCallRecord, 0, len(calls))
 	for _, call := range calls {

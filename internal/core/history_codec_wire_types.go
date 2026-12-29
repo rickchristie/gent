@@ -8,6 +8,14 @@ import (
 
 const gentWirePrefix = "github.com/rickchristie/gent/"
 
+// A v6 application could save the old section as a standalone value or inside a record.
+// Keep its original field declarations and wire name for decoding and receipt checks.
+type savedSection struct {
+	Name     string
+	Content  string
+	Children []savedSection
+}
+
 // These names belong to the saved format. Moving a Go implementation or changing a standard
 // library alias must leave its wire identity intact. Add a binding here for each new Gent type.
 // Types with private state receive their specific codecs after the base registry is built.
@@ -65,7 +73,7 @@ var builtinWireNames = map[reflect.Type]string{
 	reflect.TypeFor[ExecutionPhase]():            gentWirePrefix + "ExecutionPhase",
 	reflect.TypeFor[ExecutionResult]():           gentWirePrefix + "ExecutionResult",
 	reflect.TypeFor[ExecutionStatus]():           gentWirePrefix + "ExecutionStatus",
-	reflect.TypeFor[FormattedSection]():          gentWirePrefix + "FormattedSection",
+	reflect.TypeFor[savedSection]():              gentWirePrefix + "FormattedSection",
 	reflect.TypeFor[FunctionCall]():              gentWirePrefix + "FunctionCall",
 	reflect.TypeFor[FunctionDefinition]():        gentWirePrefix + "FunctionDefinition",
 	reflect.TypeFor[FunctionReference]():         gentWirePrefix + "FunctionReference",

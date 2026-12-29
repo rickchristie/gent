@@ -13,7 +13,6 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/internal/buffer"
 	genttest "github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
@@ -39,7 +38,7 @@ func (m reviewModel) GenerateContentStream(
 
 func TestReliabilitySharedAgent(t *testing.T) {
 	type input struct {
-		format   gent.TextFormat
+		wrap     func(string) string
 		response string
 	}
 	type expected struct {
@@ -59,13 +58,13 @@ func TestReliabilitySharedAgent(t *testing.T) {
 		},
 	}
 	tests := []testCase{
-		{"XML", input{format.NewXML(), `done`}, want},
-		{"Markdown", input{format.NewMarkdown(), `done`}, want},
+		{"default reminder", input{react.DefaultReminderWrapper, `done`}, want},
+		{"unused reminder", input{func(string) string { return "" }, `done`}, want},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			agent := react.NewLoop(gent.DefaultModelId, output.NewTextOutput()).
-				WithToolResultFormat(tc.input.format)
+				WithReminderWrapper(tc.input.wrap)
 			runner := executor.NewRunner(agent, &gent.Config{
 				Runtime: genttest.Runtime(reviewModel{
 					text: tc.input.response,

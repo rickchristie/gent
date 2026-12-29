@@ -12,7 +12,6 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
@@ -172,7 +171,7 @@ func runRefreshScript(
 		return &progress{codecs: codecs}
 	}).RegisterCodecs(codecs))
 	db := &store{registry: codecs}
-	strategy := compaction.NewSummarization("summary", format.NewXML()).
+	strategy := compaction.NewSummarization("summary").
 		WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 1, Marker: "!"}).
 		WithContextRefresh("absent", r.refresh).
 		WithContextRefresh("static", r.refresh).
@@ -226,7 +225,7 @@ func verifyRefresh(t *testing.T) {
 			human("Ask."), human(contextBlock(memoryKey, i+1, fmt.Sprint("A", i))), human("Also."),
 			human(contextBlock("static", 1, "Same"))}
 		if i > 0 {
-			wantMessages = append(wantMessages, gent.TextParts(gent.ChatMessageTypeAI, summaryText(i)))
+			wantMessages = append(wantMessages, human(summaryText(i)))
 		}
 		assert.Equal(t, wantMessages, request.Messages)
 	}
@@ -311,7 +310,7 @@ func TestConcurrentStrategies(t *testing.T) {
 	) (*gent.ContextRefreshResult, error) {
 		return &gent.ContextRefreshResult{Parts: []gent.ContentPart{gent.TextPart(in.CurrentText)}}, nil
 	}
-	strategy := compaction.NewSummarization("summary", format.NewXML()).
+	strategy := compaction.NewSummarization("summary").
 		WithContextRefresh(memoryKey, refresh).WithContextRefresh("static", refresh)
 	assert.PanicsWithValue(t, `gent: duplicate context key "static"`, func() {
 		strategy.WithContextRefresh("static", refresh)

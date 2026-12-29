@@ -11,7 +11,6 @@ import (
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/compaction"
-	"github.com/rickchristie/gent/format"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -97,9 +96,7 @@ func providerResumeBoundary(name string) func(*gent.SaveBatch) bool {
 func configureProviderResume(config *gent.Config, compact bool) {
 	if compact {
 		config.CompactionTrigger = compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1)
-		config.CompactionStrategy = compaction.NewSummarization(
-			gent.DefaultModelId, format.NewMarkdown(),
-		).WithKeepRecent(1)
+		config.CompactionStrategy = compaction.NewSummarization(gent.DefaultModelId).WithKeepRecent(1)
 	}
 }
 

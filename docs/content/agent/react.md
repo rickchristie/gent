@@ -10,16 +10,28 @@ Token and sampling controls must be supported by the selected provider and model
 top-p only when appropriate for that model. `DefaultSamplingParams` supplies Gent's model-aware
 sampling defaults; it does not prove remote support.
 
-## Change result formatting
+## Change the reminder text
 
-{{example:react-format}}
+ReAct puts a length or repetition reminder inside `<system_error>` by default. Change the
+presentation for both cases with one function.
 
-The XML formatter is also available. Formatting renders tool-result sections. It does not create
-system instructions, parse final-answer tags, or change native tool identities.
+{{example:react-reminder}}
+
+The function receives the selected message after filtering and template substitution.
+It also receives the fallback when the filter removes the repeated block. Return `message`
+unchanged to omit the tags. Use `react.DefaultReminderWrapper` for the default behavior.
+Other retries and tool replies keep their own messages.
+
+Keep all information in the message. Configure the loop before use. Supply a deterministic
+function safe for concurrent calls. A blank result stops the attempt. A replacement worker
+uses the saved reminder even if it has a different wrapper.
 
 ## Bound oversized or repeated output
 
 {{example:react-guards}}
+
+Use `WithResponseTooLongMessage` to set the length reminder. Set `RecoverMessage` and
+`RecoverPoisonedMessage` in `agents.RepetitionConfig` to change the two repetition messages.
 
 ## Give the configured loop to the Runner
 

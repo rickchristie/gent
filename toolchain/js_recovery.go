@@ -37,7 +37,7 @@ func loadProgram(execCtx *gent.ExecutionContext) (*programState, bool, error) {
 }
 
 func (w *JsToolChainWrapper) executeProgramCalls(execCtx *gent.ExecutionContext,
-	calls []*gent.ModelToolCallRequest, format gent.TextFormat,
+	calls []*gent.ModelToolCallRequest,
 ) ([]*gent.ToolCallRecord, error) {
 	if err := execCtx.RecordingError(); err != nil {
 		return nil, err
@@ -56,7 +56,7 @@ func (w *JsToolChainWrapper) executeProgramCalls(execCtx *gent.ExecutionContext,
 		return nil, errors.New("JavaScript attempt changed")
 	}
 	if len(calls) > 1 {
-		return w.executeParallelProgramCalls(execCtx, program, calls, format)
+		return w.executeParallelProgramCalls(execCtx, program, calls)
 	}
 	plan, err := w.wrapped.PrepareCalls(execCtx, calls)
 	if err != nil {
@@ -72,7 +72,7 @@ func (w *JsToolChainWrapper) executeProgramCalls(execCtx *gent.ExecutionContext,
 	}
 	for plan.NextCall < len(plan.Calls) {
 		call := plan.Calls[plan.NextCall]
-		if _, err := w.wrapped.ExecuteNext(execCtx, plan, format); err != nil {
+		if _, err := w.wrapped.ExecuteNext(execCtx, plan); err != nil {
 			return nil, fmt.Errorf("gent: run_code ToolChain.ExecuteNext for tool %q call %q: %w",
 				call.Name, call.Id, err)
 		}
@@ -89,7 +89,7 @@ func (w *JsToolChainWrapper) executeProgramCalls(execCtx *gent.ExecutionContext,
 }
 
 func (w *JsToolChainWrapper) executeParallelProgramCalls(execCtx *gent.ExecutionContext,
-	program *programState, calls []*gent.ModelToolCallRequest, format gent.TextFormat,
+	program *programState, calls []*gent.ModelToolCallRequest,
 ) ([]*gent.ToolCallRecord, error) {
 	chain, ok := w.wrapped.(gent.ParallelToolChain)
 	if !ok || !chain.SupportsParallelCalls() {
@@ -123,7 +123,7 @@ func (w *JsToolChainWrapper) executeParallelProgramCalls(execCtx *gent.Execution
 	}
 	// Keep the supplied chain as the receiver. A promoted base method must not bypass an
 	// ExecuteNext override that checks whether a tool call is allowed.
-	result, err := executeParallelToolPlans(execCtx, chain, plans, format)
+	result, err := executeParallelToolPlans(execCtx, chain, plans)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func clearProgram(execCtx *gent.ExecutionContext) error {
 }
 
 func (w *JsToolChainWrapper) recoverProgram(execCtx *gent.ExecutionContext,
-	outer *gent.ToolPlan, program *programState, format gent.TextFormat,
+	outer *gent.ToolPlan, program *programState,
 ) (*gent.ToolCallRecord, error) {
 	call := outer.Calls[outer.NextCall]
 	if program.CallId != call.Id {
@@ -194,7 +194,7 @@ func (w *JsToolChainWrapper) recoverProgram(execCtx *gent.ExecutionContext,
 			return nil, errors.New("invalid JavaScript call plan")
 		}
 		for _, inner := range plans {
-			partial, err := w.recoverProgramCalls(execCtx, inner, format)
+			partial, err := w.recoverProgramCalls(execCtx, inner)
 			if err != nil {
 				return nil, err
 			}
@@ -233,10 +233,10 @@ Review the results and make a new plan.`, program.Script)}
 
 // Recovery observes each unfinished inner call. No script or business call is replayed.
 func (w *JsToolChainWrapper) recoverProgramCalls(execCtx *gent.ExecutionContext,
-	plan *gent.ToolPlan, format gent.TextFormat,
+	plan *gent.ToolPlan,
 ) ([]*gent.ToolCallRecord, error) {
 	for plan.NextCall < len(plan.Calls) {
-		if _, err := w.wrapped.ExecuteNext(execCtx, plan, format); err != nil {
+		if _, err := w.wrapped.ExecuteNext(execCtx, plan); err != nil {
 			return nil, err
 		}
 	}

@@ -8,7 +8,6 @@ import (
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/executor"
-	"github.com/rickchristie/gent/format"
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/rickchristie/gent/trace"
@@ -63,7 +62,7 @@ func TestHooksAndStatistics(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		record, err := chain.ExecuteNext(execCtx, plan, format.NewXML())
+		record, err := chain.ExecuteNext(execCtx, plan)
 		if err != nil {
 			return err
 		}
@@ -198,7 +197,7 @@ func TestDiscoveryAndScripts(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		record, err := wrapper.ExecuteNext(execCtx, plan, format.NewXML())
+		record, err := wrapper.ExecuteNext(execCtx, plan)
 		if err != nil {
 			return err
 		}

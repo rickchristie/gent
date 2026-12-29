@@ -16,7 +16,7 @@ func (c *Registry) SupportsParallelCalls() bool { return true }
 func (c *SearchChain) SupportsParallelCalls() bool { return true }
 
 func executeParallelToolPlans(execCtx *gent.ExecutionContext, chain gent.ToolChain,
-	plans []*gent.ToolPlan, format gent.TextFormat,
+	plans []*gent.ToolPlan,
 ) ([]*gent.ToolCallRecord, error) {
 	// Each worker owns its plan. The VM and result collector remain on the caller goroutine.
 	// Wait on every exit path so tools cannot change the run after the program has returned.
@@ -40,7 +40,7 @@ func executeParallelToolPlans(execCtx *gent.ExecutionContext, chain gent.ToolCha
 			}()
 			for plan.NextCall < len(plan.Calls) {
 				call := plan.Calls[plan.NextCall]
-				if _, err := chain.ExecuteNext(execCtx, plan, format); err != nil {
+				if _, err := chain.ExecuteNext(execCtx, plan); err != nil {
 					// A returned operation error ends the attempt. Ordinary Tool.Call failures
 					// are handled records and do not take this path. Cancel before joining so
 					// a cooperative peer cannot keep the failed operation alive.
