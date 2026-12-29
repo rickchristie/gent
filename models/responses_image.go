@@ -11,7 +11,8 @@ import (
 // image bytes. Classify the whole message so a caption beside a tag still reaches validation.
 func xaiImageMarkupOnly(text string) bool {
 	text = strings.TrimSpace(text)
-	if !strings.HasPrefix(text, "<grok") && !strings.HasPrefix(text, "<image") {
+	if !strings.HasPrefix(text, "<grok") && !strings.HasPrefix(text, "<image") &&
+		!strings.HasPrefix(text, "<tool_call") {
 		return false
 	}
 	decoder := xml.NewDecoder(strings.NewReader(text))
@@ -42,7 +43,8 @@ func xaiImageMarkupOnly(text string) bool {
 			if !xaiImageFunction(decoder, &tag) {
 				return false
 			}
-		case xml.Name{Space: "grok", Local: "tool_call"}:
+		case xml.Name{Space: "grok", Local: "tool_call"}, xml.Name{Local: "tool_call"}:
+			// Grok also omits the prefix. Both forms must contain a complete image call.
 			if !xaiImageToolCall(decoder, &tag) {
 				return false
 			}

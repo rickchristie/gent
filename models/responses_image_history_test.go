@@ -62,7 +62,10 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 
 	// These are the complete assistant texts from a live image-only response. The native image
 	// items below have small fixture bytes. Keep the original markup in the continuation.
-	var live struct{ Generate, GenerateAndEdit, CallOnly string }
+	var live struct {
+		Generate, GenerateAndEdit, CallOnly string
+		PlainCall, PlainCallAndDisplay      string
+	}
 	sample, err := os.ReadFile("testdata/xai-image-tool-calls.json")
 	if !assert.NoError(t, err) || !assert.NoError(t, json.Unmarshal(sample, &live)) {
 		return
@@ -91,6 +94,23 @@ imagine_image_to_image(prompt=Paint it blue (sky blue), then green, image_id=one
 		{"xAI live tool call without a display tag", input{"xai", imageOnly,
 			[]any{message(live.CallOnly), imageItem}},
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI live unprefixed tool call", input{"xai", imageOnly,
+			[]any{message(live.PlainCall), imageItem}},
+			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI live unprefixed tool call and display", input{"xai", imageOnly,
+			[]any{message(live.PlainCallAndDisplay), imageItem}},
+			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI unprefixed edit after image", input{"xai", imageOnly, []any{imageItem,
+			message(strings.ReplaceAll(editCall, "grok:", ""))}},
+			expected{[]gent.ContentPart{img}, source("output:0"), nil}},
+		{"unprefixed call without image", input{"xai", imageOnly, []any{message(live.PlainCall)}},
+			expected{[]gent.ContentPart{gent.TextPart(live.PlainCall)}, source("output:0"), nil}},
+		{"mixed output keeps unprefixed call", input{"xai", []string{"image", "text"},
+			[]any{message(live.PlainCall), imageItem}}, expected{[]gent.ContentPart{
+			gent.TextPart(live.PlainCall), img}, source("output:0", "output:1"), nil}},
+		{"OpenAI keeps unprefixed call", input{"openai", imageOnly,
+			[]any{imageItem, message(live.PlainCall)}}, expected{[]gent.ContentPart{img,
+			gent.TextPart(live.PlainCall)}, source("output:0", "output:1"), nil}},
 		{"xAI display tag", input{"xai", imageOnly, []any{imageItem, message(display)}},
 			expected{[]gent.ContentPart{img}, source("output:0"), nil}},
 		{"xAI edit with commas and parentheses", input{"xai", imageOnly,
@@ -175,6 +195,11 @@ imagine_image_to_image(prompt=Paint it blue (sky blue), then green, image_id=one
 	}
 	type literalCase struct{ name, text string }
 	for _, literal := range []literalCase{
+		{"caption after unprefixed call", live.PlainCallAndDisplay + caption},
+		{"unrelated unprefixed call", `<tool_call>lookup(prompt=blue)</tool_call>`},
+		{"unprefixed edit without a source", `<tool_call>imagine_image_to_image(prompt=x)</tool_call>`},
+		{"incomplete unprefixed call", strings.TrimSuffix(live.PlainCall, "</tool_call>")},
+		{"different tool namespace", strings.ReplaceAll(editCall, "grok:", "other:")},
 		{"caption after tool call", live.Generate + caption},
 		{"caption inside tool call", strings.Replace(live.CallOnly, ")\n", ") Caption.\n", 1)},
 		{"unrelated tool call", `<grok:tool_call>lookup(prompt=blue)</grok:tool_call>`},
