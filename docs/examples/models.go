@@ -127,9 +127,11 @@ func reactOptions() *react.Agent[string] {
 	// This changes only the reminders for an excessive response or repetition.
 	// docs:end react-reminder
 	// docs:start react-guards
+	repetition := agents.DefaultRepetitionConfig()
+	repetition.RecoverMessage = "Try a different approach. Check the results already available."
 	loop.WithMaxResponseChars(20000).
 		WithResponseTooLongMessage("Return a shorter answer.").
-		WithRepetitionConfig(agents.DefaultRepetitionConfig())
+		WithRepetitionConfig(repetition)
 	// These guards provide correction guidance. Execution limits still apply.
 	// docs:end react-guards
 	return loop

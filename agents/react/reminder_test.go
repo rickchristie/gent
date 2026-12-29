@@ -18,8 +18,9 @@ import (
 
 func TestReminderWrapper(t *testing.T) {
 	type input struct {
-		wrap               func(string) string
-		repeated, poisoned bool
+		wrap     func(string) string
+		repeated bool
+		message  string
 	}
 	type expected struct{ message, failure string }
 	type testCase struct {
@@ -41,11 +42,13 @@ Shorten the answer.
 		{"default", input{}, expected{message: tagged}},
 		{"length", input{wrap: mark}, expected{message: "Reminder: " + length}},
 		{"identity", input{wrap: plain}, expected{message: length}},
-		{"filtered", input{mark, true, false}, expected{message: "Reminder: Repeat 1: safe words"}},
-		{"suppressed", input{mark, true, true}, expected{message: "Reminder: Change approach."}},
+		{"neutral reminder", input{mark, true, ""},
+			expected{message: "Reminder: " + agentutil.DefaultRecoverMessage}},
+		{"literal reminder", input{mark, true, "Change approach. Keep {block} and {count}."},
+			expected{message: "Reminder: Change approach. Keep {block} and {count}."}},
 		{"empty", input{wrap: func(string) string { return "" }},
 			expected{failure: "Response exceeded max length"}},
-		{"blank", input{func(string) string { return " " }, true, true},
+		{"blank", input{func(string) string { return " " }, true, ""},
 			expected{failure: "Repetition loop detected"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -57,17 +60,11 @@ Shorten the answer.
 			reply := "Too long for the requested limit."
 			if tc.in.repeated {
 				cfg := agentutil.DefaultRepetitionConfig()
-				cfg.BlockSize = 50
-				cfg.Filter = func(string, []string) string {
-					if tc.in.poisoned {
-						return ""
-					}
-					return "safe words"
-				}
-				cfg.RecoverMessage = "Repeat {count}: {block}"
-				cfg.RecoverPoisonedMessage = "Change approach."
+				const block = "The observation deck is open. Rent < 500 and area > 40."
+				cfg.BlockSize = len(block)
+				cfg.RecoverMessage = tc.in.message
 				loop.WithRepetitionConfig(cfg)
-				reply = strings.Repeat(strings.Repeat("Stuck in a loop. ", 4)[:cfg.BlockSize], 5)
+				reply = strings.Repeat(block, 5)
 			} else {
 				loop.WithMaxResponseChars(8)
 			}
@@ -126,17 +123,43 @@ func (s *reminderStore) Save(ctx context.Context, batch *gent.SaveBatch,
 }
 
 func TestAcceptedReminderKeepsWrapper(t *testing.T) {
+	type input struct {
+		reply string
+		max   int
+	}
+	type expected struct{ reminder string }
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	for _, tc := range []testCase{
+		{"length", input{"Response too long.", 8}, expected{`Please revise.
+  Shorter, please.`}},
+		{"repetition", input{strings.Repeat("abcdefghi", 5), 0}, expected{`Please revise.
+  Change course.`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkAcceptedReminder(t, tc.input.reply, tc.input.max, tc.expected.reminder)
+		})
+	}
+}
+
+func checkAcceptedReminder(t *testing.T, reply string, maxBytes int, reminder string) {
+	t.Helper()
 	store := &reminderStore{lost: errors.New("lost iteration acknowledgement")}
 	store.codecs = gent.NewCodecRegistry()
-	const reminder = `Please revise.
-  Shorter, please.`
-	loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithMaxResponseChars(8).
+	cfg := agentutil.DefaultRepetitionConfig()
+	cfg.BlockSize = 9
+	cfg.RecoverMessage = "Change course."
+	loop := NewLoop(gent.DefaultModelId, output.NewTextOutput()).WithMaxResponseChars(maxBytes).
+		WithRepetitionConfig(cfg).
 		WithResponseTooLongMessage("Shorter, please.").
 		WithReminderWrapper(func(message string) string {
 			return `Please revise.
   ` + message
 		})
-	model := newMockModel(nativeTestResponse(answerChoice("Response too long.")))
+	model := newMockModel(nativeTestResponse(answerChoice(reply)))
 	runner, execCtx := newTestExecution(t, loop, &gent.Config{
 		Recorder: store, Codecs: store.codecs, Runtime: tt.Runtime(model),
 	})

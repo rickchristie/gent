@@ -86,6 +86,8 @@ func (r *Agent[T]) nextNativeTools(
 				gent.ContentText(choice.CandidateContent()), err)
 			return r.nativeRetry(execCtx, choice, err.Error())
 		}
+		// ID validation belongs to the group. Argument errors count separately per call.
+		execCtx.Stats().ResetGauge(gent.SGToolchainParseErrorConsecutive)
 		if normalized != choice {
 			response := *frame.Response
 			response.Choices = append([]*gent.ContentChoice(nil), response.Choices...)

@@ -157,39 +157,25 @@ func (c *SearchChain) Search(execCtx *gent.ExecutionContext,
 	}, nil
 }
 
-func (c *SearchChain) executeParsed(execCtx *gent.ExecutionContext, calls []*parsedCall,
-) ([]*gent.ToolCallRecord, error) {
-	registry := &Registry{tools: c.tools, toolMap: c.toolMap, schemaMap: c.schemaMap}
-	var records []*gent.ToolCallRecord
-	for _, call := range calls {
-		selected := registry
-		if call.Name == searchToolName || call.Name == executeToolName {
-			selected = New()
-			selected.RegisterTool(
-				c.localSearchTool(
-					execCtx,
-					func(
-						names []string,
-					) {
-						call.discovered = names
-					},
-				),
-			)
-			selected.RegisterTool(gent.DefineTool(executeToolName,
-				func(
-					context.Context, gent.LoopData, gent.ToolExecuteRequest,
-				) (*gent.ToolExecutionResponse, error) {
-					return &gent.ToolExecutionResponse{Status: gent.ToolInvalidArguments,
-						Instructions: "args must be an object and tool must select an available target."}, nil
-				}).ParameterSchema(sharedExecutionSchema).MustBuild())
-		}
-		result, err := selected.executeCall(execCtx, call)
-		if err != nil {
-			return records, err
-		}
-		records = append(records, result)
+func (c *SearchChain) executeCall(execCtx *gent.ExecutionContext, call *parsedCall) (
+	*gent.ToolCallRecord, error,
+) {
+	if call.Name != searchToolName && call.Name != executeToolName {
+		registry := &Registry{tools: c.tools, toolMap: c.toolMap, schemaMap: c.schemaMap}
+		return registry.executeCall(execCtx, call)
 	}
-	return records, nil
+	registry := New()
+	registry.RegisterTool(c.localSearchTool(execCtx, func(names []string) {
+		call.discovered = names
+	}))
+	// PrepareCalls resolves a valid execute_tool request to its target before dispatch.
+	registry.RegisterTool(gent.DefineTool(executeToolName, func(
+		context.Context, gent.LoopData, gent.ToolExecuteRequest,
+	) (*gent.ToolExecutionResponse, error) {
+		return &gent.ToolExecutionResponse{Status: gent.ToolInvalidArguments,
+			Instructions: "args must be an object and tool must select an available target."}, nil
+	}).ParameterSchema(sharedExecutionSchema).MustBuild())
+	return registry.executeCall(execCtx, call)
 }
 
 func (c *SearchChain) localSearchTool(execCtx *gent.ExecutionContext,

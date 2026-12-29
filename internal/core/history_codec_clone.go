@@ -130,8 +130,15 @@ func (r *CodecRegistry) cloneStruct(
 	result := reflect.New(v.Type()).Elem()
 	for i, field := range shape.fields {
 		if field.runtime {
-			// The private dictionary is immutable for the complete batch's lifetime.
-			result.Addr().Interface().(*SaveBatch).texts = v.Interface().(SaveBatch).texts
+			// Both forms of private receipt evidence are immutable.
+			if !v.Field(i).IsNil() {
+				switch src := v.Interface().(type) {
+				case CallOptions:
+					result.Addr().Interface().(*CallOptions).original = src.original
+				case SaveBatch:
+					result.Addr().Interface().(*SaveBatch).texts = src.texts
+				}
+			}
 			continue
 		}
 		if field.private {

@@ -54,9 +54,7 @@ func (m *Anthropic) requestBody(request *gent.ModelCallRequest) (
 	if err := textOutputOnly(o, m.Provider()); err != nil {
 		return nil, decision, err
 	}
-	if o.Seed != 0 || o.MinLength != 0 || o.MaxLength != 0 || o.N > 1 ||
-		o.CandidateCount > 1 || o.RepetitionPenalty != 0 || o.FrequencyPenalty != 0 ||
-		o.PresencePenalty != 0 {
+	if o.Seed != 0 || o.RepetitionPenalty != 0 || o.FrequencyPenalty != 0 || o.PresencePenalty != 0 {
 		return nil, decision, errors.New("unsupported Anthropic sampling option")
 	}
 	messages, system, err := anthropicMessages(request.Messages)

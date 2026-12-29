@@ -110,12 +110,12 @@ const SGToolCallsErrorConsecutive StatKey = core.SGToolCallsErrorConsecutive
 // SGToolCallsErrorConsecutiveFor prefixes the consecutive-failure gauge with its tool name.
 const SGToolCallsErrorConsecutiveFor StatKey = core.SGToolCallsErrorConsecutiveFor
 
-// SCToolchainParseErrorTotal counts native call and argument parsing failures.
+// SCToolchainParseErrorTotal counts rejected native call groups such as duplicate IDs.
 // Counters
 const SCToolchainParseErrorTotal StatKey = core.SCToolchainParseErrorTotal
 
-// SGToolchainParseErrorConsecutive measures parsing failures since the last valid call.
-// Gauges
+// SGToolchainParseErrorConsecutive counts consecutive call groups with invalid IDs.
+// ReAct resets the gauge when IDs pass validation, even if an argument is invalid.
 const SGToolchainParseErrorConsecutive StatKey = core.SGToolchainParseErrorConsecutive
 
 // SGScratchpadLength measures the current selected history entry count.

@@ -67,17 +67,4 @@ func (c *Registry) RegisterDeprecatedTool(tool any) *Registry {
 // All handlers bound from the same specification share this validator.
 func (c *Registry) GetToolSchema(name string) *schema.Schema { return c.schemaMap[name] }
 
-func (c *Registry) executeParsed(execCtx *gent.ExecutionContext, calls []*parsedCall,
-) ([]*gent.ToolCallRecord, error) {
-	results := make([]*gent.ToolCallRecord, 0, len(calls))
-	for _, call := range calls {
-		result, err := c.executeCall(execCtx, call)
-		if err != nil {
-			return results, err
-		}
-		results = append(results, result)
-	}
-	return results, nil
-}
-
 var _ gent.ToolChain = (*Registry)(nil)

@@ -34,7 +34,7 @@ func (checkpointCodecs) RegisterCodecs(registry *gent.CodecRegistry) error {
 func (r *Agent[T]) Next(execCtx *gent.ExecutionContext) (*gent.AgentLoopResult, error) {
 	result, err := r.next(execCtx)
 	if err == nil {
-		execCtx.ClearCheckpointState("gent:react_frame", "gent:tool_plan", "gent:search_seen")
+		execCtx.ClearCheckpointState("gent:react_frame", "gent:tool_plan")
 	}
 	return result, err
 }

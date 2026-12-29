@@ -53,7 +53,7 @@ func DefaultReminderWrapper(message string) string {
 	return "<system_error>\n" + message + "\n</system_error>"
 }
 
-// WithReminderWrapper wraps the selected reminder after filtering and substitution.
+// WithReminderWrapper wraps the configured repetition or length reminder.
 // Return message unchanged to omit the tags. Preserve its information. A blank result
 // stops the attempt. Configure the loop before use and supply a deterministic function
 // safe for concurrent calls. Recovery reuses accepted messages without calling it again.
@@ -76,7 +76,7 @@ func (r *Agent[T]) WithRepetitionConfig(
 	return r
 }
 
-// WithMaxResponseChars sets the maximum characters allowed in a single model response.
+// WithMaxResponseChars sets a combined byte limit for assistant text and native arguments.
 // When exceeded, the stream is cancelled and the accumulated content is inspected for
 // repetition. If repetition is detected, the loop recovery path runs. If not, a "too long"
 // reminder is injected instead. Default: [agentutil.DefaultMaxResponseChars] (16000).
@@ -97,10 +97,7 @@ func (r *Agent[T]) WithResponseTooLongMessage(msg string) *Agent[T] {
 // WithCallOptions resolves the supplied functions once into reusable configuration. The saved
 // effective request therefore uses the same option values.
 func (r *Agent[T]) WithCallOptions(options ...gent.CallOption) *Agent[T] {
-	resolved := gent.NewModelCallRequest(nil).Options
-	for _, option := range options {
-		option(&resolved)
-	}
+	resolved := gent.NewModelCallRequest(nil, options...).Options
 	r.options = &resolved
 	return r
 }
@@ -140,9 +137,7 @@ func (r *Agent[T]) handleResponseTooLong(
 		r.responseTooLongMessage)
 }
 
-// handleRepetition processes a detected repetition loop. For RepetitionRecover, it
-// increments stats, expires the poisoned response, and injects a recovery reminder.
-// For RepetitionTerminate, it returns a fatal error.
+// handleRepetition records one rejected response. No tool in that response has run.
 func (r *Agent[T]) handleRepetition(
 	execCtx *gent.ExecutionContext,
 	response *gent.ModelCallResponse, rep *agentutil.RepetitionResult,
@@ -155,26 +150,11 @@ func (r *Agent[T]) handleRepetition(
 		return nil, fmt.Errorf("model call failed: %w", rep.Err)
 	}
 
-	// Recover: build the reminder message.
-	cfg := r.repetitionConfig
-	filtered := ""
-	if cfg.Filter != nil && rep.RepeatedBlock != "" {
-		filtered = cfg.Filter(rep.RepeatedBlock, cfg.PoisonKeywords)
+	message := r.repetitionConfig.RecoverMessage
+	if message == "" {
+		message = agentutil.DefaultRecoverMessage
 	}
-
-	count := execCtx.Stats().GetGauge(gent.SGRepetitionLoopConsecutive)
-	var reminderText string
-	if filtered != "" {
-		reminderText = cfg.RecoverMessage
-		reminderText = strings.Replace(reminderText, "{block}", filtered, 1)
-		reminderText = strings.Replace(
-			reminderText, "{count}",
-			fmt.Sprintf("%d", int(count)), 1,
-		)
-	} else {
-		reminderText = cfg.RecoverPoisonedMessage
-	}
-	return r.appendReminder(execCtx, response, "Repetition loop detected", reminderText)
+	return r.appendReminder(execCtx, response, "Repetition loop detected", message)
 }
 
 func (r *Agent[T]) appendReminder(execCtx *gent.ExecutionContext, response *gent.ModelCallResponse,
@@ -323,28 +303,11 @@ func (r *Agent[T]) callModel(
 	}
 
 	acc := gent.NewStreamAccumulator()
-	detector := agentutil.NewRepetitionDetector(r.repetitionConfig)
-	totalChars := 0
-
+	guard := r.newResponseGuard()
 	for chunk := range stream.Chunks() {
 		acc.Add(chunk)
-		text := gent.ContentText(gent.AssistantParts(chunk.Content, gent.AssistantContentIntermediary)) +
-			gent.ContentText(gent.AssistantParts(chunk.Content, gent.AssistantContentFinalAnswerCandidate))
-		totalChars += len(text)
-
-		// Real-time repetition detection.
-		if result := detector.Feed(text); result != nil {
+		if result := guard.check(chunk.Content); result != nil {
 			return finishGuardedStream(execCtx, stream, acc, result)
-		}
-
-		// Max response size: truncate and inspect for repetition.
-		if r.maxResponseChars > 0 && totalChars > r.maxResponseChars {
-			// Two-step check: is the truncated content a loop or just too long?
-			if repResult := detector.CheckAccumulated(); repResult != nil {
-				return finishGuardedStream(execCtx, stream, acc, repResult)
-			}
-			return finishGuardedStream(execCtx, stream, acc,
-				&agentutil.RepetitionResult{Err: agentutil.ErrMaxResponseSize})
 		}
 	}
 
@@ -352,35 +315,18 @@ func (r *Agent[T]) callModel(
 	if err != nil {
 		return nil, nil, err
 	}
-	// The final response can include content or choice data that is absent from chunks.
-	// Use the accumulator only when repetition or size limits stop the stream early.
-	// Check final-only content too. Some adapters stream no text when they return tool calls.
-	if len(streamResponse.Choices) > 0 && streamResponse.Choices[0] != nil {
-		choice := streamResponse.Choices[0]
-		// Terminal provider state needs no text guard. nextNative validates the saved choice
-		// before it records refusal or reports failure.
-		if choice.Completion.Status == gent.ModelStatusRefused ||
-			choice.Completion.Status == gent.ModelStatusFailed {
-			return streamResponse, nil, nil
-		}
-		content := gent.ContentText(choice.CandidateContent())
-		for _, call := range choice.ToolCalls() {
-			if call.FunctionCall != nil {
-				content += call.FunctionCall.Arguments
-			}
-		}
-		finalDetector := agentutil.NewRepetitionDetector(r.repetitionConfig)
-		if repetition := finalDetector.Feed(content); repetition != nil {
-			return streamResponse, repetition, nil
-		}
-		if r.maxResponseChars > 0 && len(content) > r.maxResponseChars {
-			if repetition := finalDetector.CheckAccumulated(); repetition != nil {
-				return streamResponse, repetition, nil
-			}
-			return streamResponse, &agentutil.RepetitionResult{Err: agentutil.ErrMaxResponseSize}, nil
-		}
+	if len(streamResponse.Choices) == 0 || streamResponse.Choices[0] == nil {
+		return streamResponse, nil, nil
 	}
-	return streamResponse, nil, nil
+	choice := streamResponse.Choices[0]
+	// Terminal provider state takes precedence over local recovery.
+	if choice.Completion.Status == gent.ModelStatusRefused ||
+		choice.Completion.Status == gent.ModelStatusFailed {
+		return streamResponse, nil, nil
+	}
+	// A provider can omit tool arguments or text from its progress events. Check the
+	// complete choice from scratch so an item reported in both paths counts only once.
+	return streamResponse, r.newResponseGuard().check(choice.Parts), nil
 }
 
 // Compile-time check that Agent implements gent.Loop.

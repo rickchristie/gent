@@ -92,6 +92,11 @@ func (d *displayEncoder) value(v reflect.Value) int {
 		return d.record(reflect.ValueOf(data.data))
 	case ToolCallRecord:
 		return d.record(reflect.ValueOf(data.data))
+	case CallOptions:
+		if data.original != nil {
+			return d.record(reflect.ValueOf(savedCallOptionsV1{data, *data.original}))
+		}
+		return d.record(v)
 	case json.RawMessage:
 		return d.raw(data, v)
 	}

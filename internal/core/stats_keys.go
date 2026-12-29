@@ -136,18 +136,17 @@ const (
 
 // Toolchain parse error tracking keys.
 //
-// Auto-updated when ParseErrorEvent with ErrorType="toolchain" is
-// published. These track errors when the ToolChain fails to parse
-// native tool calls and their JSON arguments.
+// A ParseErrorEvent with ParseErrorTypeToolchain updates both keys. ReAct reports errors
+// in native call IDs here. Invalid tool input updates SCToolCallsInvalidArgumentsTotal.
 //
 // DefaultLimits supplies an optional preset of three consecutive errors; Config has no limits.
 const (
-	// SCToolchainParseErrorTotal counts native call and argument parsing failures.
+	// SCToolchainParseErrorTotal counts rejected native call groups such as duplicate IDs.
 	// Counters
 	SCToolchainParseErrorTotal StatKey = "gent:toolchain_parse_error_total"
 
-	// SGToolchainParseErrorConsecutive measures parsing failures since the last valid call.
-	// Gauges
+	// SGToolchainParseErrorConsecutive counts consecutive call groups with invalid IDs.
+	// ReAct resets the gauge when IDs pass validation, even if an argument is invalid.
 	SGToolchainParseErrorConsecutive StatKey = "gent:toolchain_parse_error_consecutive"
 )
 
@@ -246,9 +245,8 @@ const SCCompactions StatKey = "gent:compactions"
 
 // Repetition loop detection tracking keys.
 //
-// Updated by the Loop when streaming repetition detection triggers.
-// These are separate from format parse errors — a loop is a distinct failure
-// mode where the model repeats the same reasoning/action.
+// ReAct counts one failure for a response with repeated assistant text or repeated
+// content inside a tool argument string. These keys do not count repeated tool executions.
 //
 // Configure a limit on repetition statistics when this protection is required.
 const (

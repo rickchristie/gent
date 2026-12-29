@@ -920,7 +920,7 @@ func (execCtx *ExecutionContext) PublishAfterToolCall(
 }
 
 // PublishParseError publishes a ParseErrorEvent.
-// Stats updated: Based on errorType - format, toolchain, termination, or section errors.
+// ParseErrorTypeToolchain increments the total and the consecutive error gauge.
 func (execCtx *ExecutionContext) PublishParseError(
 	errorType ParseErrorType,
 	rawContent string,

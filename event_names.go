@@ -41,5 +41,5 @@ const EventNameCompaction = core.EventNameCompaction
 // ParseErrorType categorizes the source of a parse error.
 type ParseErrorType = core.ParseErrorType
 
-// ParseErrorTypeToolchain identifies invalid native calls or JSON tool arguments.
+// ParseErrorTypeToolchain identifies a native call group that ReAct could not normalize.
 const ParseErrorTypeToolchain ParseErrorType = core.ParseErrorTypeToolchain

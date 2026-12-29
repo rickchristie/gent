@@ -110,9 +110,9 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 	wantVersion := 1
 	if registered {
 		wantVersion = registration.version
-
 	}
-	if value.Version != wantVersion {
+	originalOptions := registration.typ == reflect.TypeFor[CallOptions]() && value.Version == 1
+	if value.Version != wantVersion && !originalOptions {
 		r.status = valueDecodeIncompatible
 		return reflect.Value{}, fmt.Errorf(
 			"gent: unsupported %s version %d",
@@ -238,8 +238,18 @@ func (r *valueDecoder) decodeExpected(value decodingValue, depth int,
 			return reflect.Value{}, err
 		}
 	}
+	// Old and new requests can occur in the same RunView. Select the layout per value.
+	var original reflect.Value
+	if originalOptions {
+		options := result.Addr().Interface().(*CallOptions)
+		options.original = &retiredCallOptions{}
+		original = reflect.ValueOf(options.original).Elem()
+	}
 	decodeField := func(name string, field decodingValue) error {
 		target := result.FieldByName(name)
+		if !target.IsValid() && original.IsValid() {
+			target = original.FieldByName(name)
+		}
 		if !target.IsValid() || !target.CanSet() {
 			return nil
 		}

@@ -138,7 +138,7 @@ func (execCtx *ExecutionContext) admitTurn(
 	execCtx.mu.Unlock()
 	// Clear only task continuation. Counter baselines and other run state must survive because
 	// NewTurn keeps cumulative usage. A namespace prefix does not establish state lifetime.
-	for _, name := range []string{"gent:react_frame", "gent:tool_plan", "gent:search_seen",
+	for _, name := range []string{"gent:react_frame", "gent:tool_plan",
 		"gent:program", "gent:program_calls", requiredHistoryState} {
 		delete(execCtx.state, name)
 	}

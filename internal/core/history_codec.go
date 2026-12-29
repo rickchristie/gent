@@ -85,7 +85,11 @@ func newBuiltinCodecRegistry() *CodecRegistry {
 		byId:   map[string]registeredValue{},
 	}
 	for typ, id := range builtinWireNames {
-		r.add(registeredValue{id: id, version: 1, typ: typ})
+		version := 1
+		if typ == reflect.TypeFor[CallOptions]() {
+			version = 2
+		}
+		r.add(registeredValue{id: id, version: version, typ: typ})
 	}
 	chunkCodec := streamChunkCodec{registry: r}
 	r.add(registeredValue{id: chunkCodec.Type(), version: chunkCodec.Version(),
@@ -475,7 +479,16 @@ func (r *valueEncoder) encodeExpected(
 		fields := make(map[string]encodingValue, registration.shape.valueCount)
 		for i, field := range registration.shape.fields {
 			if field.runtime {
-				if err := r.saveCloneBasis(fields, v); err != nil {
+				if v.Field(i).IsNil() {
+					continue
+				}
+				if v.Type() == reflect.TypeFor[CallOptions]() {
+					registration.version = 1
+					original := v.Interface().(CallOptions).original
+					if err := r.addOriginalOptions(fields, original, depth); err != nil {
+						return encodingValue{}, err
+					}
+				} else if err := r.saveCloneBasis(fields, v); err != nil {
 					return encodingValue{}, err
 				}
 				continue

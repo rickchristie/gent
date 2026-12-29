@@ -8,6 +8,37 @@ import (
 
 const gentWirePrefix = "github.com/rickchristie/gent/"
 
+// Version 1 of CallOptions included these integers in every receipt, even at zero.
+// Keep the original values for replay and inspection. A new call uses version 2.
+type retiredCallOptions struct {
+	CandidateCount int
+	MinLength      int
+	MaxLength      int
+	N              int
+}
+
+// The original fields were peers of the controls that are still available.
+type savedCallOptionsV1 struct {
+	CallOptions
+	retiredCallOptions
+}
+
+func (r *valueEncoder) addOriginalOptions(
+	fields map[string]encodingValue, original *retiredCallOptions, depth int,
+) error {
+	options := reflect.ValueOf(*original)
+	for i := range options.NumField() {
+		field := options.Type().Field(i)
+		value, err := r.encodeExpected(options.Field(i), depth+1, field.Type)
+		if err != nil {
+			return err
+		}
+		value.DeclaredType = r.declaredFieldType(field.Type)
+		fields[field.Name] = value
+	}
+	return nil
+}
+
 // A v6 application could save the old section as a standalone value or inside a record.
 // Keep its original field declarations and wire name for decoding and receipt checks.
 type savedSection struct {

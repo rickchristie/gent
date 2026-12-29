@@ -127,8 +127,8 @@ type BeforeToolCallEvent = core.BeforeToolCallEvent
 // Stats updated: ToolCallsErrorTotal, ToolCallsErrorConsecutive (on error).
 type AfterToolCallEvent = core.AfterToolCallEvent
 
-// ParseErrorEvent is published when parsing fails.
-// Stats updated: Based on ErrorType - format, toolchain, termination, or section errors.
+// ParseErrorEvent reports a failure such as duplicate native tool call IDs.
+// Invalid argument JSON produces a ToolInvalidArguments reply with separate statistics.
 type ParseErrorEvent = core.ParseErrorEvent
 
 // ErrorEvent is published when an error occurs during execution.

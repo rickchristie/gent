@@ -36,6 +36,9 @@ func TestFixedWireDeclarations(t *testing.T) {
 			require.Equal(t, "@/SavedError", name)
 			binding.typ = reflect.TypeFor[SavedError]()
 		}
+		if binding.typ == reflect.TypeFor[CallOptions]() {
+			binding.typ = reflect.TypeFor[savedCallOptionsV1]()
+		}
 		for name, typ := range fields {
 			field, ok := binding.typ.FieldByName(name)
 			require.True(t, ok, "%s.%s", binding.typ, name)

@@ -69,6 +69,7 @@ func BinaryPart(mime string, data []byte) BinaryContent {
 // CallOptions describes provider controls independently of an SDK. Unsupported settings must
 // produce an adapter error; silently dropping a setting can change execution behavior.
 // Temperature and TopP are optional. A pointer preserves an explicit zero.
+// Use MaxTokens to limit generation. A single response can request several tools.
 type CallOptions = core.CallOptions
 
 type CallOption = core.CallOption

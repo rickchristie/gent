@@ -41,6 +41,8 @@ func NewModelCallRequest(
 			option(&resolved)
 		}
 	}
+	// Reusing saved controls for a new call does not copy the old receipt fields.
+	resolved.original = nil
 	return &ModelCallRequest{Messages: messages, Options: resolved, OptionCaptureComplete: true}
 }
 

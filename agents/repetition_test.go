@@ -94,6 +94,31 @@ func TestRepetitionDetector_ExactMatch(t *testing.T) {
 	}
 }
 
+func TestRepetitionDetectorBlockBoundaries(t *testing.T) {
+	type input struct{ block string }
+	type expected struct{ result RepetitionResult }
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	for _, tc := range []testCase{
+		{"one byte", input{"a"}, expected{RepetitionResult{ErrRepetitionDetected, "a"}}},
+		{"odd", input{"abcde"}, expected{RepetitionResult{ErrRepetitionDetected, "abcde"}}},
+		{"even", input{"abcdef"}, expected{RepetitionResult{ErrRepetitionDetected, "abcdef"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultRepetitionConfig()
+			cfg.BlockSize = len(tc.input.block)
+			detector := NewRepetitionDetector(cfg)
+			require.Nil(t, detector.Feed(tc.input.block))
+			require.Nil(t, detector.Feed(tc.input.block))
+			assert.Equal(t, &tc.expected.result, detector.CheckAccumulated())
+			assert.Equal(t, &tc.expected.result, detector.Feed(tc.input.block))
+		})
+	}
+}
+
 func TestRepetitionDetector_NearDuplicate(t *testing.T) {
 	// Near-duplicate detection uses SimHash with overlapping blocks. We test by
 	// constructing paragraphs that differ by one word — the SimHash fingerprints
@@ -455,88 +480,4 @@ func TestRepetitionDetector_FalsePositive_CodeBlocks(t *testing.T) {
 			i, i, i, i, i)
 	}
 	require.Nil(t, d.Feed(sb.String()))
-}
-
-// ============================================================================
-// FilterPoisonedText tests
-// ============================================================================
-
-func TestDefaultFilterPoisonedText(t *testing.T) {
-	type input struct {
-		text     string
-		keywords []string
-	}
-
-	type expected struct {
-		result string
-	}
-
-	tests := []struct {
-		name     string
-		input    input
-		expected expected
-	}{
-		{
-			name: "strips XML tags and returns clean text",
-			input: input{
-				text:     `<thought>I need to find something</thought>`,
-				keywords: []string{"observation"},
-			},
-			expected: expected{result: "I need to find something"},
-		},
-		{
-			name: "returns empty when poison keyword found in content",
-			input: input{
-				text:     `The observation shows that the tool returned data`,
-				keywords: []string{"observation"},
-			},
-			expected: expected{result: ""},
-		},
-		{
-			name: "keyword match is case-insensitive",
-			input: input{
-				text:     "This contains OBSERVATION data",
-				keywords: []string{"observation"},
-			},
-			expected: expected{result: ""},
-		},
-		{
-			name: "truncates long text to preview length",
-			input: input{
-				text:     strings.Repeat("abcde", 100), // 500 chars
-				keywords: nil,
-			},
-			// TrimSpace is no-op, then truncate at 200 + "..."
-			expected: expected{result: strings.Repeat("abcde", 40) + "..."},
-		},
-		{
-			name:     "empty text returns empty",
-			input:    input{text: "", keywords: nil},
-			expected: expected{result: ""},
-		},
-		{
-			name: "whitespace-only after stripping returns empty",
-			input: input{
-				text: "<tag>  </tag>", keywords: nil,
-			},
-			expected: expected{result: ""},
-		},
-		{
-			name: "no keywords means no poison check",
-			input: input{
-				text:     "observation is a normal word here",
-				keywords: nil,
-			},
-			expected: expected{
-				result: "observation is a normal word here",
-			},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			result := DefaultFilterPoisonedText(tc.input.text, tc.input.keywords)
-			assert.Equal(t, tc.expected.result, result)
-		})
-	}
 }

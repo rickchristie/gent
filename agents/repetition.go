@@ -1,8 +1,9 @@
 package agents
 
 import (
-	"github.com/rickchristie/gent"
 	"hash/fnv"
+
+	"github.com/rickchristie/gent"
 )
 
 // ErrRepetitionDetected is returned when the repetition detector
@@ -10,18 +11,17 @@ import (
 var ErrRepetitionDetected = gent.ErrRepetitionDetected
 
 // ErrMaxResponseSize is returned when the accumulated response
-// exceeds the configured maximum character limit.
+// exceeds the configured byte limit.
 var ErrMaxResponseSize = gent.ErrMaxResponseSize
 
 // RepetitionAction controls what happens when repetition is detected.
 type RepetitionAction string
 
 const (
-	// RepetitionRecover truncates the response, increments the loop gauge, and injects
-	// a reminder to try a different approach. The empty value is the default; the loop continues.
-	// If the consecutive loop gauge reaches the executor's limit, execution terminates.
+	// RepetitionRecover discards the affected response and asks for a different approach.
+	// This is the default. Configure execution limits to bound the number of attempts.
 	RepetitionRecover RepetitionAction = ""
-	// RepetitionTerminate returns an error immediately, terminating execution.
+	// RepetitionTerminate ends the attempt with ErrRepetitionDetected.
 	RepetitionTerminate RepetitionAction = "terminate"
 )
 
@@ -33,7 +33,7 @@ type RepetitionConfig struct {
 	// Action controls recovery behavior. Default: RepetitionRecover.
 	Action RepetitionAction
 
-	// BlockSize is the number of characters per detection block. Smaller blocks detect
+	// BlockSize is the number of bytes per detection block. Smaller blocks detect
 	// shorter loops faster but increase false positive risk. Default: 400 (~100 tokens).
 	BlockSize int
 
@@ -50,41 +50,16 @@ type RepetitionConfig struct {
 	// Start loose and tighten if you get false positives.
 	MaxHammingDist int
 
-	// Filter processes raw repeated text before including it in the recovery reminder.
-	// Return empty string to suppress the block (shows hallucination warning instead).
-	// Default: [DefaultFilterPoisonedText].
-	Filter FilterPoisonedText
-
-	// PoisonKeywords are passed to Filter. If any keyword appears in the filtered text,
-	// the text is suppressed. For ReAct agents, this defaults to ["observation"].
-	PoisonKeywords []string
-
-	// RecoverMessage is the template shown when filtered text is available.
-	// {block} is replaced with the filtered text, {count} with the loop count.
-	// Default: see [DefaultRecoverMessage].
+	// RecoverMessage is the complete reminder before the loop applies its wrapper.
+	// An empty value selects DefaultRecoverMessage.
 	RecoverMessage string
-
-	// RecoverPoisonedMessage is shown when Filter returns empty (text is poisoned).
-	// Default: see [DefaultRecoverPoisonedMessage].
-	RecoverPoisonedMessage string
 }
 
-// DefaultRecoverMessage is the reminder injected when a loop is detected
-// and the repeated text passes the poison filter.
-const DefaultRecoverMessage = `You have repeated the same reasoning/action multiple times in a loop:
-"{block}"
+// DefaultRecoverMessage avoids quoting an incomplete response or claiming a tool ran.
+const DefaultRecoverMessage = "Your response repeated itself. Try a different approach. " +
+	"Check confirmed tool results before repeating an action."
 
-This approach is not working. The exact same action has produced the exact same result {count} ` +
-	`times — repeating it will not produce a different outcome.
-
-You MUST choose a DIFFERENT strategy.
-Try a completely different tool or approach to solve this sub-problem.
-
-DO NOT repeat the same action or reasoning again.`
-
-// DefaultMaxResponseChars is the maximum characters allowed in a single model response.
-// Based on Anthropic's default max_tokens of 4096 (~16K chars). Responses exceeding this
-// are truncated and inspected for repetition.
+// DefaultMaxResponseChars is the combined byte limit for assistant text and tool arguments.
 const DefaultMaxResponseChars = 16000
 
 // DefaultResponseTooLongMessage is injected when a response exceeds MaxResponseChars
@@ -93,26 +68,16 @@ const DefaultResponseTooLongMessage = `Your response was too long and was trunca
 	`Please be more concise. Break your reasoning into smaller steps — output one action ` +
 	`at a time rather than planning everything in a single response.`
 
-// DefaultRecoverPoisonedMessage is the reminder injected when Filter returns
-// empty, indicating the repeated text contains hallucinated content.
-const DefaultRecoverPoisonedMessage = `You have repeated the same reasoning/action ` +
-	`multiple times in a loop.
-We cannot show your previous reasoning because it contains hallucinated text.
-DO NOT HALLUCINATE. FOLLOW SYSTEM PROMPT CLOSELY.`
-
 // DefaultRepetitionConfig returns sensible defaults for repetition detection.
 func DefaultRepetitionConfig() RepetitionConfig {
 	return RepetitionConfig{
-		Enabled:                true,
-		Action:                 RepetitionRecover,
-		BlockSize:              400,
-		ExactThreshold:         3,
-		SimilarThreshold:       3,
-		MaxHammingDist:         5,
-		Filter:                 DefaultFilterPoisonedText,
-		PoisonKeywords:         []string{"observation"},
-		RecoverMessage:         DefaultRecoverMessage,
-		RecoverPoisonedMessage: DefaultRecoverPoisonedMessage,
+		Enabled:          true,
+		Action:           RepetitionRecover,
+		BlockSize:        400,
+		ExactThreshold:   3,
+		SimilarThreshold: 3,
+		MaxHammingDist:   5,
+		RecoverMessage:   DefaultRecoverMessage,
 	}
 }
 
@@ -132,15 +97,15 @@ type RepetitionResult struct {
 //  2. Near-duplicate detection via SimHash: detects blocks with minor word-level variations.
 //
 // Blocks are extracted with 50% overlap (stride = BlockSize/2) to catch repeating units that
-// don't align with fixed block boundaries. A third check enforces a hard max on total response
-// length.
+// do not align with fixed block boundaries. Use a separate detector per independent input.
+// The ReAct loop enforces the combined size limit.
 type RepetitionDetector struct {
 	cfg RepetitionConfig
 
 	// Accumulated text buffer.
 	buf []byte
 
-	// Position of the next block start (advances by stride, not block size).
+	// Offset of the next full or half-block boundary.
 	nextBlockStart int
 
 	// Exact match: FNV hash -> repetition count.
@@ -159,6 +124,19 @@ func NewRepetitionDetector(cfg RepetitionConfig) *RepetitionDetector {
 	}
 }
 
+// nextStart visits each block boundary and its midpoint. For odd sizes the two steps
+// differ by one byte. Rounding both down would skip the start of the next exact repeat.
+func (d *RepetitionDetector) nextStart(start int) int {
+	size := d.cfg.BlockSize
+	if size < 2 {
+		return start + 1
+	}
+	if start%size == 0 {
+		return start + size/2
+	}
+	return start + (size - size/2)
+}
+
 // Feed adds new text to the detector and checks for repetition.
 // Returns a non-nil RepetitionResult if a kill condition is met, nil otherwise.
 func (d *RepetitionDetector) Feed(text string) *RepetitionResult {
@@ -168,16 +146,10 @@ func (d *RepetitionDetector) Feed(text string) *RepetitionResult {
 
 	d.buf = append(d.buf, text...)
 
-	// Process blocks with 50% overlap (stride = BlockSize/2). This catches repeating units
-	// that don't align with fixed block boundaries — a 600-char paragraph repeated 3 times
-	// will be caught regardless of where the first block boundary falls.
-	stride := d.cfg.BlockSize / 2
-	if stride < 1 {
-		stride = 1
-	}
-	for d.nextBlockStart+d.cfg.BlockSize <= len(d.buf) {
+	// Overlapping windows also catch repetitions between whole block boundaries.
+	for d.nextBlockStart <= len(d.buf)-d.cfg.BlockSize {
 		block := d.buf[d.nextBlockStart : d.nextBlockStart+d.cfg.BlockSize]
-		d.nextBlockStart += stride
+		d.nextBlockStart = d.nextStart(d.nextBlockStart)
 
 		// Exact match detection.
 		h := fnvHash(block)
@@ -231,11 +203,7 @@ func (d *RepetitionDetector) CheckAccumulated() *RepetitionResult {
 // findBlockByHash scans the buffer for a block whose FNV hash matches. Returns empty
 // string if not found (should not happen since the hash came from our own blocks).
 func (d *RepetitionDetector) findBlockByHash(target uint64) string {
-	stride := d.cfg.BlockSize / 2
-	if stride < 1 {
-		stride = 1
-	}
-	for start := 0; start+d.cfg.BlockSize <= len(d.buf); start += stride {
+	for start := 0; start <= len(d.buf)-d.cfg.BlockSize; start = d.nextStart(start) {
 		block := d.buf[start : start+d.cfg.BlockSize]
 		if fnvHash(block) == target {
 			return string(block)

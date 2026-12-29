@@ -76,8 +76,7 @@ func (m *Responses) GenerateContentStream(base context.Context,
 
 func (m *Responses) requestBody(request *gent.ModelCallRequest) (map[string]any, error) {
 	o := &request.Options
-	if o.TopK != 0 || o.Seed != 0 || o.MinLength != 0 || o.MaxLength != 0 ||
-		o.N > 1 || o.CandidateCount > 1 || len(o.StopWords) > 0 || o.RepetitionPenalty != 0 ||
+	if o.TopK != 0 || o.Seed != 0 || len(o.StopWords) > 0 || o.RepetitionPenalty != 0 ||
 		o.FrequencyPenalty != 0 || o.PresencePenalty != 0 {
 		return nil, errors.New("unsupported Responses sampling option")
 	}

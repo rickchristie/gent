@@ -140,19 +140,16 @@ func BinaryPart(mime string, data []byte) BinaryContent {
 // CallOptions describes provider controls independently of an SDK. Unsupported settings must
 // produce an adapter error; silently dropping a setting can change execution behavior.
 // Temperature and TopP are optional. A pointer preserves an explicit zero.
+// Use MaxTokens to limit generation. A single response can request several tools.
 type CallOptions struct {
 	SteeringMessages       SteeringMessages
 	Model                  string
-	CandidateCount         int
 	MaxTokens              int
 	Temperature            *float64
 	StopWords              []string
 	TopK                   int
 	TopP                   *float64
 	Seed                   int
-	MinLength              int
-	MaxLength              int
-	N                      int
 	RepetitionPenalty      float64
 	FrequencyPenalty       float64
 	PresencePenalty        float64
@@ -169,6 +166,8 @@ type CallOptions struct {
 	ImageMIMETypes         []string
 	StreamingFunc          func(context.Context, []byte) error         `json:"-"`
 	StreamingReasoningFunc func(context.Context, []byte, []byte) error `json:"-"`
+	// Only historical evidence carries these immutable fields for receipt verification.
+	original *retiredCallOptions `gent:"runtime"`
 }
 
 type CallOption func(*CallOptions)

@@ -323,8 +323,8 @@ type AfterToolCallEvent struct {
 // Parse Error Event
 // -----------------------------------------------------------------------------
 
-// ParseErrorEvent is published when parsing fails.
-// Stats updated: Based on ErrorType - format, toolchain, termination, or section errors.
+// ParseErrorEvent reports a failure such as duplicate native tool call IDs.
+// Invalid argument JSON produces a ToolInvalidArguments reply with separate statistics.
 type ParseErrorEvent struct {
 	BaseEvent
 
@@ -332,7 +332,7 @@ type ParseErrorEvent struct {
 	// See ParseErrorType constants for possible values.
 	ErrorType ParseErrorType
 
-	// RawContent is the content that failed to parse.
+	// RawContent is the text supplied by the loop. A tool-only response can have no text.
 	RawContent string
 
 	// Error is the parse error that occurred.

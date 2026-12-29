@@ -76,8 +76,7 @@ func (m *generateContentModel) requestBody(request *gent.ModelCallRequest) (
 ) {
 	o := &request.Options
 	decision := nativeSchema("gemini", o.ResponseSchema)
-	if o.MinLength != 0 || o.MaxLength != 0 || o.N > 1 || o.CandidateCount > 1 ||
-		o.RepetitionPenalty != 0 {
+	if o.RepetitionPenalty != 0 {
 		return nil, nil, decision, errors.New("unsupported Gemini sampling option")
 	}
 	nativeMedia := geminiNativeToolMedia(o.Model, m.config.Model)

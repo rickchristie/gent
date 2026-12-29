@@ -41,7 +41,8 @@ func newCodecShape(typ reflect.Type) *codecShape {
 	for i := range typ.NumField() {
 		field := typ.Field(i)
 		callback := field.Type.Kind() == reflect.Func && field.Tag.Get("json") == "-"
-		runtime := typ == reflect.TypeFor[SaveBatch]() && field.Tag.Get("gent") == "runtime"
+		runtime := (typ == reflect.TypeFor[SaveBatch]() || typ == reflect.TypeFor[CallOptions]()) &&
+			field.Tag.Get("gent") == "runtime"
 		if typ.PkgPath() == reflect.TypeFor[RunView]().PkgPath() &&
 			field.Tag.Get("gent") == "position" {
 			shape.positions = append(shape.positions, i)

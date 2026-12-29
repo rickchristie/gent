@@ -17,6 +17,10 @@ rejects earlier storage versions before it reads the payload.
   handling, replay of each tail, Continue and NewTurn.
 - `v6-section.json` is a nested section list written by Gent v0.27.0. Its original type
   and field declarations must survive decoding and encoding after removal of the renderer.
+- `v6-call-options.json` is a standalone value written by Gent v0.27.0. The four retired
+  fields have distinct, nonzero values. New requests use CallOptions version 2. A mixed
+  archive must preserve the version 1 fields when it verifies a receipt or displays a request.
+- `v6-call-options-v2.json` keeps the same model and token limit without the retired fields.
 - `v6-global-task.json` is the prepared task for `Read the PDF.` with the bytes `%PDF-fixture`.
   Its UUID identifies the upload independently of the run. Dispatch verifies the original bytes.
 - `v6-files.zip` records that task and a typed PNG answer. The native response contains a

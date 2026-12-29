@@ -22,8 +22,7 @@ type ToolMeta struct {
 	strict       bool
 	schema       map[string]any
 	outputSchema map[string]any
-	tool         any          // The actual tool (Tool[I])
-	inputType    reflect.Type // The input type I
+	tool         any // The actual tool (Tool[I])
 }
 
 // Name returns the tool's name.
@@ -133,17 +132,6 @@ func CallToolWithTypedInputReflect(ctx context.Context, data gent.LoopData, tool
 	return response, err
 }
 
-// CallToolReflect converts arguments and invokes Call. Chains validate the schema before use.
-func CallToolReflect(ctx context.Context, data gent.LoopData, tool any, args map[string]any) (
-	*gent.ToolExecutionResponse, error,
-) {
-	input, err := TransformArgsReflect(tool, args)
-	if err != nil {
-		return nil, err
-	}
-	return CallToolWithTypedInputReflect(ctx, data, tool, input)
-}
-
 // convertValueToType converts a value to match the target type.
 func convertValueToType(value any, targetType reflect.Type, fields *jsonfields.Resolver) any {
 	if value == nil {
@@ -163,7 +151,7 @@ func convertValueToType(value any, targetType reflect.Type, fields *jsonfields.R
 				return t.Format(time.RFC3339Nano)
 			}
 		}
-		// If value is already time.Time (from YAML), format it for JSON
+		// A caller can supply a time.Time directly in the argument map.
 		if t, ok := value.(time.Time); ok {
 			return t.Format(time.RFC3339Nano)
 		}
@@ -296,7 +284,7 @@ func GetToolMeta(tool any) (*ToolMeta, error) {
 	}
 	return &ToolMeta{name: definition.Name(), description: definition.Description(),
 		policy: definition.Policy(), strict: definition.Strict(), schema: definition.ParameterSchema(),
-		outputSchema: definition.OutputSchema(), tool: tool, inputType: t.In(2)}, nil
+		outputSchema: definition.OutputSchema(), tool: tool}, nil
 }
 
 func recoverToolReflect(ctx context.Context, tool any,

@@ -69,8 +69,7 @@ func (m *Ollama) requestBody(request *gent.ModelCallRequest) (
 	if err := textOutputOnly(o, m.Provider()); err != nil {
 		return nil, decision, err
 	}
-	if o.MinLength != 0 || o.MaxLength != 0 || o.N > 1 || o.CandidateCount > 1 ||
-		o.ToolChoice != nil {
+	if o.ToolChoice != nil {
 		return nil, decision, errors.New("unsupported Ollama call option")
 	}
 	messages, err := ollamaMessages(request.Messages)

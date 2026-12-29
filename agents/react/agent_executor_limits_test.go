@@ -46,8 +46,8 @@ func (m *limitModel) GenerateContentStream(
 			OutputTokens: 5, TotalTokens: 15}}, nil), nil
 }
 
-// Exercise limits through real native plans and the JavaScript bridge. Format and section
-// parsers have independent tests because native agents do not parse a text action envelope.
+// Exercise limits through real native plans and the JavaScript bridge. Malformed argument
+// JSON produces a tool reply and updates the invalid argument counters.
 func TestAgent_NativeLimits(t *testing.T) {
 	type input struct {
 		key       gent.StatKey

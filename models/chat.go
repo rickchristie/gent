@@ -89,9 +89,6 @@ func (m *Chat) requestBody(request *gent.ModelCallRequest) (
 			return nil, decision, err
 		}
 	}
-	if o.MinLength != 0 || o.MaxLength != 0 || o.N > 1 || o.CandidateCount > 1 {
-		return nil, decision, errors.New("unsupported Chat sampling option")
-	}
 	if m.provider == "deepseek" && (o.TopK != 0 || o.Seed != 0 || o.RepetitionPenalty != 0) {
 		return nil, decision, errors.New("unsupported DeepSeek sampling option")
 	}
