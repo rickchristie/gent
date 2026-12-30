@@ -65,6 +65,10 @@ for an event cursor. A prefix with no files returns `nil`. Each call returns fre
 and opens no files. The helper keeps the first reference for each file ID as it checks
 instructions, history, activity and outcomes in that order.
 
+To test a [file index](/start/attachment-store/#index-files-during-save), collect the IDs from
+`batch.Attachments()` in each successful save. Compare the accumulated set with the IDs from
+`run.Prefix(n).Attachments(t)` after batch `n`. A later batch can repeat an ID.
+
 Read `AcceptedTaskJSON(t)` for the task with its original part order and repeated references.
 To reuse a file across runs, set `Scenario.Files` to the same `genttest.NewAttachmentStore()`
 and supply the same reference to both tasks. Each call to `Record` creates a separate store if

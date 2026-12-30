@@ -64,6 +64,44 @@ func (files *SQLiteFiles) Open(ctx context.Context, ref *gent.AttachmentRef) (
 
 // docs:end attachment-open
 
+// docs:start attachment-index
+func createAttachmentIndex(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS gent_run_files (
+		run_id TEXT NOT NULL,
+		file_id TEXT NOT NULL,
+		PRIMARY KEY (run_id, file_id)
+	)`)
+	return err
+}
+
+// docs:end attachment-index
+
+// docs:start attachment-link
+func linkAttachments(ctx context.Context, tx *sql.Tx, batch *gent.SaveBatch) error {
+	const insert = `INSERT INTO gent_run_files (run_id, file_id)
+		VALUES (?, ?) ON CONFLICT (run_id, file_id) DO NOTHING`
+	for _, ref := range batch.Attachments() {
+		if _, err := tx.ExecContext(ctx, insert, batch.RunId, ref.Id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// docs:end attachment-link
+
+// docs:start attachment-lookup
+func hasRunFile(ctx context.Context, db *sql.DB, runId, fileId string) (bool, error) {
+	const query = `SELECT EXISTS (
+		SELECT 1 FROM gent_run_files WHERE run_id = ? AND file_id = ?
+	)`
+	var found bool
+	err := db.QueryRowContext(ctx, query, runId, fileId).Scan(&found)
+	return found, err
+}
+
+// docs:end attachment-lookup
+
 // The handler supplies the replayed view for a run the viewer can access.
 func (files *SQLiteFiles) preview(ctx context.Context, view *gent.RunView, id string,
 	dst io.Writer) error {

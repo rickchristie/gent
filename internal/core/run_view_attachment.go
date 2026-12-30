@@ -1,6 +1,49 @@
 package gent
 
-import "iter"
+import (
+	"iter"
+	"slices"
+)
+
+// Attachments returns one reference per file ID in this batch, or nil if it has none.
+// It keeps the first occurrence in checkpoint instructions, appended history, event evidence
+// and outcomes, in that order. Each call returns independent descriptors and opens no files.
+//
+// In Recorder.Save, store the run and file IDs together with the batch. A later batch can
+// repeat an ID or omit it after compaction. Keep earlier links. At each accepted cursor the
+// union of these IDs matches RunView.HasAttachment, including files in native evidence.
+// The application must still check permission to access the run and the file.
+func (batch *SaveBatch) Attachments() []*AttachmentRef {
+	var refs []*AttachmentRef
+	seen := make(map[string]bool)
+	for ref := range archiveAttachments(batch.Checkpoint, batch.appendedEntries, batch.Events) {
+		if seen[ref.Id] {
+			continue
+		}
+		seen[ref.Id] = true
+		// A recorder can keep its index values after Save. Never give it a writable
+		// pointer into the frozen batch used for retries and accepted events.
+		saved := *ref
+		refs = append(refs, &saved)
+	}
+	return refs
+}
+
+// RunView.accept appends these same entries to the archive. A recorder needs only the
+// changes in this batch, even when compaction removes an entry from active history.
+func (batch *SaveBatch) appendedEntries(yield func(*HistoryEntry) bool) {
+	for _, event := range batch.Events {
+		change := recordedHistoryChange(event)
+		if change == nil {
+			continue
+		}
+		for _, entry := range change.AppendedEntries {
+			if !yield(entry) {
+				return
+			}
+		}
+	}
+}
 
 // HasAttachment reports whether the accepted archive contains an AttachmentRef with the given
 // file ID. It includes history removed from the active context by compaction. It ignores
@@ -23,10 +66,18 @@ func (view *RunView) HasAttachment(id string) bool {
 // RunAttachments visits each occurrence so genttest can collect files in a stable order
 // while HasAttachment can stop at the first match without building an index.
 func RunAttachments(view *RunView) iter.Seq[*AttachmentRef] {
+	if view.RunId == "" {
+		return slices.Values([]*AttachmentRef(nil))
+	}
+	return archiveAttachments(view.Checkpoint, slices.Values(view.History.Entries), view.Activity)
+}
+
+// Admission appends task messages to history. Visit history once, then inspect the
+// remaining event evidence. No encoded task, application state or file needs decoding.
+func archiveAttachments(checkpoint *Checkpoint, entries iter.Seq[*HistoryEntry],
+	events []*RecordedEvent,
+) iter.Seq[*AttachmentRef] {
 	return func(yield func(*AttachmentRef) bool) {
-		if view.RunId == "" {
-			return
-		}
 		more := true
 		visit := func(part ContentPart) {
 			// One message can contain more parts after the caller stops iteration.
@@ -35,19 +86,16 @@ func RunAttachments(view *RunView) iter.Seq[*AttachmentRef] {
 				more = yield(ref)
 			}
 		}
-		checkpoint := view.Checkpoint
 		if checkpoint != nil {
 			visitInstructions(checkpoint, visit)
 		}
-		// Admission appends task messages to history. Its entries also cover every HistoryChange
-		// in Activity, so we need neither the encoded task nor a second pass over those changes.
-		for _, entry := range view.History.Entries {
+		for entry := range entries {
 			if !more {
 				return
 			}
 			visitHistoryEntry(entry, visit)
 		}
-		for _, event := range view.Activity {
+		for _, event := range events {
 			if !more {
 				return
 			}

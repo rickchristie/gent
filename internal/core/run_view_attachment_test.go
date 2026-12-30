@@ -37,10 +37,34 @@ func TestRunAttachmentsKeepArchiveAndNativeItemOrder(t *testing.T) {
 	}}}}
 	view.Activity = []*RecordedEvent{{Payload: &StreamChunk{Content: []ContentPart{report}}}}
 
-	// Keep both occurrences here. Only the test fixture groups them by file ID.
+	// Keep both occurrences here. The batch index and the test fixture group them by file ID.
 	want := []*AttachmentRef{guide, report, left, right, exact, report, answer}
 	assert.Equal(t, want, slices.Collect(RunAttachments(view)))
 	assert.True(t, view.HasAttachment(left.Id))
+
+	// Each change adds a separate history group. The request, native items, stream and
+	// outcome can reference the same files. Keep the first occurrence of each ID.
+	change := func(entries ...*HistoryEntry) *RecordedEvent {
+		return &RecordedEvent{Payload: &HistoryChange{AppendedEntries: entries}}
+	}
+	entry := func(ref *AttachmentRef) *HistoryEntry {
+		return &HistoryEntry{Messages: []*MessageContent{{Parts: []ContentPart{ref}}}}
+	}
+	second, third, stream := file("second"), file("third"), file("stream")
+	batch := &SaveBatch{RunId: view.RunId, Checkpoint: view.Checkpoint, Events: []*RecordedEvent{
+		change(view.History.Entries...), view.Activity[0],
+		change(entry(second), entry(third), entry(guide)),
+		{Payload: &StreamChunk{Content: []ContentPart{stream, right}}},
+	}}
+	want = []*AttachmentRef{guide, report, left, right, exact, second, third, stream, answer}
+	refs := batch.Attachments()
+	require.Equal(t, want, refs)
+	for i, ref := range refs {
+		require.NotSame(t, want[i], ref)
+		*ref = AttachmentRef{}
+		refs[i] = nil
+	}
+	assert.Equal(t, want, batch.Attachments())
 }
 
 // Isolate each location. In a complete turn the same file often occurs in the task,
@@ -87,7 +111,10 @@ func TestRunViewAttachmentLocations(t *testing.T) {
 		message    *MessageContent
 		payload    any
 	}
-	type expected struct{ found bool }
+	type expected struct {
+		found bool
+		refs  []*AttachmentRef
+	}
 	type testCase struct {
 		name     string
 		input    input
@@ -104,10 +131,14 @@ func TestRunViewAttachmentLocations(t *testing.T) {
 	tool := func(r *ToolCallRecord) input { return event(&AfterToolCallEvent{Output: r}) }
 	saved := &SavedOutcome{Result: &ExecutionResult{Output: parts}}
 	denied := &SavedOutcome{Result: &ExecutionResult{Refusal: refusal}}
-	found, absent := expected{true}, expected{false}
+	found := expected{true, []*AttachmentRef{file}}
+	different := expected{false, []*AttachmentRef{other}}
+	absent := expected{}
 	for _, tc := range []testCase{
 		{"instructions", input{checkpoint: &Checkpoint{Contexts: []ContextCheckpoint{
 			{Instructions: request.Messages}}}}, found},
+		{"previous instructions", event(&BeforeExecutionEvent{
+			Task: &Task{Instructions: request.Messages}}), found},
 		{"current output", input{checkpoint: &Checkpoint{Outcome: saved}}, found},
 		{"prior output", input{checkpoint: &Checkpoint{LastOutcome: saved}}, found},
 		{"prior refusal", input{checkpoint: &Checkpoint{LastOutcome: denied}}, found},
@@ -134,9 +165,10 @@ func TestRunViewAttachmentLocations(t *testing.T) {
 		{"validation steering", event(&OutputValidationEvent{Steering: []ContentPart{
 			&CachedContent{ContentPart: file}}}), found},
 		{"empty archive", input{}, absent},
-		{"same bytes under another ID", message(other), absent},
+		{"same bytes under another ID", message(other), different},
 		{"foreign native item", response(&ContentChoice{
-			Continuation: native(&NativeFileItem{Exact: other})}), absent},
+			Continuation: native(&NativeFileItem{Exact: other})}), different},
+		{"empty ID", message(&AttachmentRef{}), absent},
 		{"text and data", message(TextPart(file.Id), data), absent},
 		{"application event", event(&CommonEvent{Data: file}), absent},
 		{"rejected tool return", tool(rejected), absent},
@@ -144,12 +176,18 @@ func TestRunViewAttachmentLocations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			view := NewRunView(run)
 			view.Checkpoint = tc.input.checkpoint
+			batch := &SaveBatch{RunId: run, Checkpoint: tc.input.checkpoint}
 			if msg := tc.input.message; msg != nil {
 				view.History.Entries = []*HistoryEntry{{Messages: []*MessageContent{msg}}}
+				batch.Events = []*RecordedEvent{{RunId: run, Payload: &HistoryChange{
+					AppendedEntries: view.History.Entries,
+				}}}
 			}
 			if event := tc.input.payload; event != nil {
 				view.Activity = []*RecordedEvent{{RunId: run, Payload: event}}
+				batch.Events = view.Activity
 			}
+			assert.Equal(t, tc.expected.refs, batch.Attachments())
 			assert.Equal(t, tc.expected.found, view.HasAttachment(file.Id))
 			assert.False(t, view.HasAttachment(uuid.NewString()))
 			assert.False(t, view.HasAttachment(""))

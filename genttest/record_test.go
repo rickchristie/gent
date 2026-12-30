@@ -115,7 +115,8 @@ func TestRecordedAttachmentPrefixes(t *testing.T) {
 	pdf, image, report := genttest.SamplePDF(), []byte("image"), []byte("report")
 	task := gent.NewTask(gent.TextPart("Compare."), gent.PDFPart(pdf), gent.PNGPart(image),
 		gent.BytesPart("application/octet-stream", pdf))
-	run := genttest.Record(t, genttest.Scenario{Task: task, Steps: genttest.Script{
+	codecs := gent.NewCodecRegistry()
+	run := genttest.Record(t, genttest.Scenario{Task: task, Codecs: codecs, Steps: genttest.Script{
 		genttest.ToolCall{Name: "lookup", Result: []gent.ContentPart{
 			gent.PDFPart(report), gent.PDFPart(pdf),
 		}},
@@ -130,6 +131,28 @@ func TestRecordedAttachmentPrefixes(t *testing.T) {
 	third := tt.FileRef(t, writes[2].Id, "application/octet-stream", pdf)
 	fourth := tt.FileRef(t, writes[3].Id, "application/pdf", report)
 	fifth := tt.FileRef(t, writes[4].Id, "application/pdf", pdf)
+	// Rebuild the same index from isolated stored rows. Tool files first become visible
+	// when the result is accepted. Later model calls can repeat all five files.
+	uploads := []*gent.AttachmentRef{first, second, third}
+	tool := []*gent.AttachmentRef{fourth, fifth}
+	all := []*gent.AttachmentRef{first, second, third, fourth, fifth}
+	want := [][]*gent.AttachmentRef{uploads, nil, uploads, tool, tool, nil, all}
+	rows := run.Rows()
+	require.Len(t, rows, len(want))
+	index := make(map[string]*gent.AttachmentRef)
+	for i, row := range rows {
+		refs := row.Batch(t, codecs).Attachments()
+		assert.Equal(t, want[i], refs, "batch %d", i+1)
+		for _, ref := range refs {
+			index[ref.Id] = ref
+		}
+		accepted := run.Prefix(i + 1).Attachments(t)
+		require.Len(t, index, len(accepted))
+		for _, ref := range accepted {
+			assert.Equal(t, ref, index[ref.Id])
+		}
+	}
+	assert.Equal(t, reads, run.Files.Reads())
 	admission := run.Prefix(1)
 	type input struct{ prefix genttest.RunPrefix }
 	type expected struct{ files []*gent.AttachmentRef }
@@ -140,9 +163,9 @@ func TestRecordedAttachmentPrefixes(t *testing.T) {
 	}
 	for _, tc := range []testCase{
 		{"empty", input{run.Prefix(0)}, expected{}},
-		{"upload", input{admission}, expected{[]*gent.AttachmentRef{first, second, third}}},
+		{"upload", input{admission}, expected{uploads}},
 		{"after tool", input{run.Through(t, run.Cursor())},
-			expected{[]*gent.AttachmentRef{first, second, third, fourth, fifth}}},
+			expected{all}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prefix := tc.input.prefix

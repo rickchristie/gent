@@ -2,7 +2,9 @@ package examples
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"io/fs"
 	"path/filepath"
@@ -15,8 +17,11 @@ import (
 	_ "github.com/ncruces/go-sqlite3/embed"
 	// docs:end attachment-driver
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/agents/react"
+	"github.com/rickchristie/gent/executor"
 	"github.com/rickchristie/gent/genttest"
 	"github.com/rickchristie/gent/internal/tt"
+	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -110,6 +115,109 @@ func TestSQLiteAttachmentPreview(t *testing.T) {
 			var preview bytes.Buffer
 			err := files.preview(ctx, tc.input.view, ref.Id, &preview)
 			assert.Equal(t, tc.expected, expected{err, preview.Bytes()})
+		})
+	}
+}
+
+// This single-writer fixture can fail after both writes, before the transaction commits.
+type indexedBatchStore struct {
+	db        *sql.DB
+	commitErr error
+}
+
+func (s indexedBatchStore) Commit(ctx context.Context, batch *gent.SaveBatch,
+	save *gent.PreparedSave,
+) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	receipt := save.Batch.Receipt
+	_, err = tx.ExecContext(ctx, "INSERT INTO batches VALUES (?, ?, ?, ?, ?)", batch.RunId,
+		receipt.BatchId, receipt.FirstEventSequenceNumber, receipt.LastEventSequenceNumber,
+		save.Batch.Document)
+	if err == nil {
+		err = linkAttachments(ctx, tx, batch)
+	}
+	if err == nil {
+		err = s.commitErr
+	}
+	if err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	return tx.Commit()
+}
+
+func TestSQLiteAttachmentIndex(t *testing.T) {
+	ctx := t.Context()
+	db := openAttachmentDB(t, filepath.Join(t.TempDir(), "index.db"))
+	files, err := NewSQLiteFiles(ctx, db)
+	require.NoError(t, err)
+	require.NoError(t, createAttachmentIndex(ctx, db))
+	_, err = db.ExecContext(ctx, `CREATE TABLE batches (
+		run_id TEXT, batch_id TEXT, first INTEGER, last INTEGER, data BLOB,
+		PRIMARY KEY (run_id, first), UNIQUE (run_id, batch_id))`)
+	require.NoError(t, err)
+	upload := func() *gent.AttachmentRef {
+		t.Helper()
+		ref, err := gent.StoreAttachment(ctx, files, bytes.NewReader(genttest.SamplePDF()),
+			"application/pdf")
+		require.NoError(t, err)
+		return ref
+	}
+	shared, separate := upload(), upload()
+	require.Equal(t, shared.SHA256, separate.SHA256)
+	require.NotEqual(t, shared.Id, separate.Id)
+	failure := errors.New("lost writer lease")
+	type input struct {
+		task *gent.Task
+		err  error
+	}
+	type expected struct {
+		shared, separate bool
+		batches, links   int
+		err              error
+	}
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	for _, tc := range []testCase{
+		{"repeated file", input{gent.NewTask(shared, shared, separate), nil},
+			expected{true, true, 3, 2, nil}},
+		{"reuse across runs", input{gent.NewTask(shared, gent.TextPart(separate.Id)), nil},
+			expected{true, false, 3, 1, nil}},
+		{"rollback", input{gent.NewTask(shared), failure}, expected{err: failure}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			codecs := gent.NewCodecRegistry()
+			store := indexedBatchStore{db: db, commitErr: tc.input.err}
+			recorder := &BatchRecorder{Codecs: codecs, Store: store}
+			h := genttest.NewHarness(t, genttest.Script{genttest.Answer{Text: "Done."}})
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			runner := executor.NewRunner(loop, &gent.Config{Runtime: h.Runtime(),
+				AttachmentStore: files, Codecs: codecs, Recorder: recorder})
+			execCtx, err := runner.NewExecutionContext(ctx, t.Name())
+			require.NoError(t, err)
+			defer execCtx.Release()
+			id := execCtx.RunId()
+			_, _, err = runner.NewTurn(execCtx, tc.input.task)
+			require.ErrorIs(t, err, tc.expected.err)
+			check := func(ref *gent.AttachmentRef) bool {
+				t.Helper()
+				found, err := hasRunFile(ctx, db, id, ref.Id)
+				require.NoError(t, err)
+				return found
+			}
+			assert.Equal(t, tc.expected.shared, check(shared))
+			assert.Equal(t, tc.expected.separate, check(separate))
+			var batches, links int
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT
+				(SELECT count(*) FROM batches WHERE run_id = ?1),
+				(SELECT count(*) FROM gent_run_files WHERE run_id = ?1)`, id).Scan(&batches, &links))
+			assert.Equal(t, tc.expected.batches, batches)
+			assert.Equal(t, tc.expected.links, links)
 		})
 	}
 }

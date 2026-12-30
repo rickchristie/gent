@@ -111,7 +111,7 @@ test('navigation, public declarations, and search use the same source', () => {
     'ExecutionContext.GenerateModelStream', 'RunState', 'RunView', 'Config', 'Recorder',
     'ExecutionContext.RunId', 'RunState.Apply', 'CodecRegistry.MarshalRunViewDisplay',
     'PreparedSave', 'CodecRegistry.PrepareSave', 'StoredBatch.Batch', 'StoredOutcome',
-    'CodecRegistry.OpenOutcome',
+    'CodecRegistry.OpenOutcome', 'SaveBatch.Attachments', 'RunView.HasAttachment',
     'Subscriber', 'Output', 'ModelUsage', 'ModelUsages', 'TurnModelUsages', 'UsageFor',
     'TokenUsage', 'ModelUsagesByProvider', 'UsageByProvider', 'TurnUsageByProvider',
     'CodecProvider', 'NewConfiguredCodecRegistry',

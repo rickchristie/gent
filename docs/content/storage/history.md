@@ -52,6 +52,11 @@ The check uses only metadata. An upload alone or a file ID in text does not coun
 with the run's attachment store and handle read errors.
 [Preview one saved file](/start/attachment-store/#preview-one-saved-file).
 
+You can also [index files during Save](/start/attachment-store/#index-files-during-save).
+Through any accepted event cursor at a batch boundary, the union of file IDs returned by
+`batch.Attachments()` matches `view.HasAttachment(id)` at that cursor. Keep earlier links when a
+later batch omits a file. A RunStateSnapshot alone cannot rebuild the full archive index.
+
 To inspect the original native JSON for one model response, select its
 `choice.Continuation` and call `items, err := choice.Continuation.ReadItems(ctx, files)`.
 Handle the returned error. A response with inline native items performs zero file reads.

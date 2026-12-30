@@ -19,6 +19,9 @@ an error. On success, the application's `ByteStore.Commit` stores these values t
   keep the previous RunStateSnapshot.
 - If you want to read an answer without replay, store `save.Outcome` when present. It comes
   with a pause or completion, even when Gent skips the snapshot.
+- To check file membership without replay, use `batch.Attachments()` on the original batch.
+  [Index files during Save](/start/attachment-store/#index-files-during-save) and commit the
+  links with the receipt.
 
 Return each stored receipt and its document as a `gent.StoredBatch` for
 [paged replay](/start/inspect-run/#replay-stored-batches). Use `ApplyStoredBatch` for one row.

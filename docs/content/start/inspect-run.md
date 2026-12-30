@@ -84,7 +84,8 @@ createRunExplorer(host, {kind: 'view', json: await response.text()}, {
 ```
 
 The application callback returns a `Promise<Blob>` for one authorized file. The explorer calls it
-only when the operator selects a preview. On the server, check run and file access. Use
-`view.HasAttachment(id)` on its accepted archive before serving the file. Omit the callback
-to show file metadata alone. Serve the explorer on HTTPS or localhost for digest checks.
+only when the operator selects a preview. On the server, check run and file access. Verify
+membership with `view.HasAttachment(id)` or a
+[saved file index](/start/attachment-store/#index-files-during-save). Omit the callback to show
+file metadata alone. Serve the explorer on HTTPS or localhost for digest checks.
 [Implement an AttachmentStore](/start/attachment-store/).

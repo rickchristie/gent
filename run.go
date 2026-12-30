@@ -37,6 +37,11 @@ type ContextRuntime = core.ContextRuntime
 // position.
 // There is no separate save-request sequence number. BatchId identifies the request for retries.
 //
+// Use batch.Attachments() in Recorder.Save to index one reference per file ID in this batch.
+// Store each run and file pair with the batch. Preserve earlier pairs across compaction.
+// At every accepted cursor the combined IDs match RunView.HasAttachment. Both checks open
+// no files. The application controls access to each run and file.
+//
 // SaveBatch must be stored atomically. Adapters enforce PreviousEventSequenceNumber and accept
 // the same BatchId/digest only once. The application also checks its worker lease in that
 // transaction.

@@ -85,6 +85,37 @@ or the write fails, Gent returns an error before it admits the task or calls the
 When you use a [Recorder](/storage/save-batches/), save each complete batch as usual. In storage
 v6, the PDF appears as a reference in the `SaveBatch`, `RunStateSnapshot`, and `RunView`.
 
+## Index files during Save
+
+To check a download without replaying the run, call `createAttachmentIndex(ctx, db)` once in
+the database that stores your batches. Check the error before accepting writes. A file can
+belong to several runs, so the key includes both IDs.
+
+{{example:attachment-index}}
+
+In [the recorder's Commit method](/storage/save-batches/#implement-the-recorder), check the
+writer, receipt and previous cursor. Call `linkAttachments(ctx, tx, batch)` in the transaction
+that saves the new batch. Roll back the entire transaction on error. A successful `Put` alone
+does not establish that the run used a file.
+
+{{example:attachment-link}}
+
+[`batch.Attachments()`](/reference/api/gent/#savebatch-attachments) returns one descriptor per
+file ID in this batch, or `nil` if there are none. For example, admission can link a PDF, a
+later tool can add an image, and the next request can refer to both. The index still has two
+rows. Keep both rows after compaction. If your database uses its own run ID, use the ID bound
+to `batch.RunId` in this transaction.
+
+On a download request, check the caller's access to the run and file. Use the same run ID
+as the index writer. Call `hasRunFile(ctx, db, runId, fileId)` and proceed only if it returns
+`true, nil`. This query reads no file bytes.
+
+{{example:attachment-lookup}}
+
+An index entry shows that the archive references a file. The archive can include internal
+tool results and exact provider responses. Apply your access rules before opening the file
+or issuing a download link. For runs with an incomplete index, use the archive check below.
+
 ## Preview one saved file
 
 `saved, err := execCtx.Task()` returns the original text and ordered file references. After checking
@@ -93,9 +124,8 @@ Inspecting the task, replaying saved batches, or opening the run inspector reads
 Use `codecs.MarshalRunViewDisplay(view)` to send these references to the explorer.
 [Inspect a saved run](/start/inspect-run/).
 
-For a download request, first check the viewer's access to the run. Replay its accepted batches
-into `view`. Use `view.HasAttachment(id)` before you open a file or sign a download link. A file
-can exist in storage even if the batch that refers to it failed to save.
+If you already have a replayed `view` or have no index, check membership directly on the
+accepted archive. The same run and file permissions apply.
 
 {{example:attachment-check}}
 

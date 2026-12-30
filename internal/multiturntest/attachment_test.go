@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -15,16 +16,151 @@ import (
 	"github.com/rickchristie/gent/agents/react"
 	"github.com/rickchristie/gent/compaction"
 	"github.com/rickchristie/gent/executor"
+	"github.com/rickchristie/gent/genttest"
+	"github.com/rickchristie/gent/internal/fixturefiles"
 	"github.com/rickchristie/gent/internal/tt"
 	"github.com/rickchristie/gent/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+// Compare the recorder's cumulative index with a separate reader at every saved cursor.
+// An upload may exist before acceptance, so check all stored IDs against the replayed view.
+func attachmentRecorder(t *testing.T, codecs *gent.CodecRegistry,
+	files *fixturefiles.Store[gent.AttachmentRef],
+) *memoryRecorder {
+	t.Helper()
+	recorder := &memoryRecorder{codecs: codecs}
+	index := make(map[string]gent.AttachmentRef)
+	var view *gent.RunView
+	recorder.afterSave = func(batch *gent.SaveBatch) {
+		t.Helper()
+		if view == nil {
+			view = gent.NewRunView(batch.RunId)
+		}
+		reads := files.Reads()
+		refs := batch.Attachments()
+		seen := make(map[string]bool)
+		for _, ref := range refs {
+			assert.False(t, seen[ref.Id], "duplicate file in %s", batch.BatchId)
+			seen[ref.Id] = true
+			index[ref.Id] = *ref
+		}
+		data := recorder.batches[len(recorder.batches)-1]
+		var detached gent.SaveBatch
+		require.NoError(t, codecs.Unmarshal(data, &detached))
+		assert.Equal(t, refs, detached.Attachments())
+		receipt := batch.Receipt()
+		for _, status := range []gent.ApplyStateStatus{gent.ApplyApplied, gent.ApplyDuplicate} {
+			applied, err := view.ApplyStoredBatch(data, &receipt, codecs)
+			require.NoError(t, err)
+			require.Equal(t, &gent.ApplyStateResult{Status: status}, applied)
+		}
+		want := make(map[string]gent.AttachmentRef)
+		for _, file := range files.Writes() {
+			if view.HasAttachment(file.Id) {
+				want[file.Id] = file
+			}
+		}
+		assert.Equal(t, want, index, "through event %d", receipt.LastEventSequenceNumber)
+		assert.Equal(t, reads, files.Reads())
+	}
+	return recorder
+}
+
+// Lose the acknowledgment after compaction. Continue must keep the old file association
+// even though the next model request has only the instructions and a file from a Hook.
+func TestBatchAttachmentsAcrossRecovery(t *testing.T) {
+	type input struct{ snapshot bool }
+	type expected struct{ first, next string }
+	type testCase struct {
+		name     string
+		input    input
+		expected expected
+	}
+	for _, tc := range []testCase{
+		{"all batches", input{}, expected{"Done.", "Next."}},
+		{"snapshot and tail", input{true}, expected{"Done.", "Next."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, files, codecs := t.Context(), tt.Files(), gent.NewCodecRegistry()
+			recorder := attachmentRecorder(t, codecs, files)
+			disconnected := errors.New("lost acknowledgment")
+			h := genttest.NewHarness(t)
+			h.At(genttest.AfterCommit(2)).FailOnce(disconnected)
+			cfg := &gent.Config{Runtime: h.Runtime(), Codecs: codecs, Recorder: recorder,
+				AttachmentStore: files, CompactionTrigger: eachIterationCompaction{},
+				CompactionStrategy: compaction.NewSlidingWindow(1)}
+			loop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			task := gent.NewTask(gent.PDFPart([]byte("report")))
+			task.Messages = append(task.Messages, gent.TextParts(gent.ChatMessageTypeHuman, "Read."))
+			task.Instructions = []*gent.ModelMessage{{Role: gent.ChatMessageTypeSystem,
+				Parts: []gent.ContentPart{gent.PDFPart([]byte("guide"))}}}
+			_, result, err := executor.NewRunner(loop, cfg).Run(ctx, t.Name(), task)
+			require.ErrorIs(t, err, disconnected)
+			assert.Nil(t, result)
+			var lost *gent.PersistenceError
+			require.ErrorAs(t, err, &lost)
+			require.Equal(t, []gent.ExecutionPhase{gent.PhaseInitial, gent.PhaseCompactionCompleted},
+				recorder.phases)
+			uploads := files.Writes()
+			require.Len(t, uploads, 2)
+			assert.Equal(t, []*gent.AttachmentRef{&uploads[0]}, lost.Batch.Attachments())
+			retry, err := codecs.Marshal(lost.Batch)
+			require.NoError(t, err)
+			assert.Equal(t, recorder.batches[1], retry)
+
+			state := gent.NewRunState(lost.Batch.RunId)
+			tail := recorder.batches
+			if tc.input.snapshot {
+				load, err := codecs.UnmarshalRunState(recorder.states[0])
+				require.NoError(t, err)
+				require.Equal(t, gent.RunStateReady, load.Status)
+				state, tail = load.State, tail[1:]
+			}
+			for _, data := range tail {
+				applyFixtureBatch(t, codecs, data, state.Apply, gent.ApplyApplied)
+			}
+			assert.Empty(t, files.Reads())
+			nextConfig := *cfg
+			model := tt.NewMockModel().AddResponse("Done.", 2, 1).AddResponse("Next.", 2, 1)
+			nextConfig.Runtime = tt.Runtime(model)
+			nextConfig.Hooks = &gent.Hooks{BeforeModelCall: func(_ context.Context,
+				event *gent.BeforeModelCallEvent,
+			) error {
+				event.Request.Messages = append(event.Request.Messages,
+					&gent.ModelMessage{Role: gent.ChatMessageTypeHuman,
+						Parts: []gent.ContentPart{gent.PDFPart([]byte("extra"))}})
+				return nil
+			}}
+			nextLoop := react.NewLoop(gent.DefaultModelId, output.NewTextOutput())
+			worker := executor.NewRunner(nextLoop, &nextConfig)
+			restored, err := worker.Restore(ctx, state)
+			require.NoError(t, err)
+			require.Equal(t, gent.RestoreReady, restored.Status)
+			defer restored.Context.Release()
+			first, _, err := worker.Continue(restored.Context)
+			require.NoError(t, err)
+			// The next turn drops the instructions. All three files remain in the archive.
+			next, _, err := worker.NewTurn(restored.Context, gent.NewTask(gent.TextPart("Again.")))
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, expected{first, next})
+			require.Len(t, files.Writes(), 4)
+			view := gent.NewRunView(lost.Batch.RunId)
+			for _, data := range recorder.batches {
+				applyFixtureBatch(t, codecs, data, view.Apply, gent.ApplyApplied)
+			}
+			for _, file := range files.Writes() {
+				assert.True(t, view.HasAttachment(file.Id))
+			}
+		})
+	}
+}
+
 // Compact the file out before the first model call. Only the archive can still show it.
 func TestRunViewHasAttachmentAfterCompaction(t *testing.T) {
 	files, codecs := tt.Files(), gent.NewCodecRegistry()
-	recorder := &memoryRecorder{codecs: codecs}
+	recorder := attachmentRecorder(t, codecs, files)
 	model := tt.NewMockModel().AddResponse("Done.", 10, 2)
 	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()),
 		&gent.Config{Runtime: tt.Runtime(model), Codecs: codecs, Recorder: recorder,
@@ -75,7 +211,7 @@ func TestAttachmentOutputAndNativeEvidence(t *testing.T) {
 	ctx := context.Background()
 	files := tt.Files()
 	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone))
-	recorder := &memoryRecorder{codecs: codecs}
+	recorder := attachmentRecorder(t, codecs, files)
 	model := tt.NewMockModel()
 	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewImageOutput()),
 		&gent.Config{
@@ -193,7 +329,7 @@ func TestFileInRefusalAndNativeResponse(t *testing.T) {
 	ctx := context.Background()
 	files := tt.Files()
 	codecs := gent.NewCodecRegistry(gent.WithCodecCompression(gent.CodecCompressionNone))
-	recorder := &memoryRecorder{codecs: codecs}
+	recorder := attachmentRecorder(t, codecs, files)
 	file := gent.BinaryContent{MIMEType: "application/pdf", Data: []byte("document for review")}
 	encoded := base64.StdEncoding.EncodeToString(file.Data)
 	raw := json.RawMessage(`{"source":"` + encoded + `"}`)
