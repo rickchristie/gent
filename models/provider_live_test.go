@@ -307,17 +307,26 @@ func TestLiveImages(t *testing.T) {
 				validations++
 				if validations == 1 {
 					return &gent.OutputValidationResult{Steering: []gent.ContentPart{gent.TextPart(
-						"Add a green leaf beside the can. Return only the new JPEG image, with no text.")}}, nil
+						`Add a green leaf beside the can. Make exactly one edit.
+Return exactly one new JPEG image, with no variations or text.`)}}, nil
 				}
 				return &gent.OutputValidationResult{Accepted: true}, nil
 			})
 			task := liveTask(out.Instructions(),
 				`Draw one original 512 by 512 illustration of an orange watering can on a blue stool.
 Place two white stones beside the stool. Return only the JPEG image.
-The image_generation tool output is the complete answer. Do not send any assistant text,
-including a caption, a link, a description, or a completion message.`)
+Use image_generation exactly once per request. Its single image is the complete answer.
+Do not send any assistant text, including a caption, link, description, or completion message.`)
 			agent := react.NewLoop(gent.DefaultModelId, out).
-				WithCallOptions(gent.WithMaxTokens(2048))
+				WithCallOptions(gent.WithMaxTokens(2048), func(options *gent.CallOptions) {
+					// Grok can return several image edits in parallel. This scenario checks one
+					// edited JPEG and its saved reference. Other scenarios allow multiple images.
+					if provider.name == "xAI" {
+						options.Metadata = map[string]any{
+							"responses": map[string]any{"parallel_tool_calls": false},
+						}
+					}
+				})
 			runner, execCtx := newModelExecution(t, ctx, agent, &gent.Config{
 				Runtime: tt.Runtime(newLiveModel(t, provider, &config)),
 				Limits:  liveLimits()})

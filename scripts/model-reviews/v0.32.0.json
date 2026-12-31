@@ -136,13 +136,17 @@
         "Keep the 4.3 streams, dated 4.20 reasoning stream and 4.7 integration scenarios.",
         "Use 4.7 for its image edit tag and caption behavior. The v0.28.0 adapter fix",
         "corrected two image calls that Gent had read as captions. Retain the two-minute",
-        "deadline and both validation rounds. All three models passed the v0.31.0 gate."
+        "deadline and both validation rounds. All three models passed the v0.31.0 gate.",
+        "Grok 4.7 returned four edits when this test expected one. The live test now asks",
+        "for one image at each step and disables parallel tool calls on xAI. The live",
+        "check passed with the original image count, file integrity and deadline checks."
       ],
       "sources": [
         "https://docs.grok.com/developers/models",
         "https://docs.grok.com/developers/models/grok-4.3",
         "https://docs.grok.com/developers/models/grok-4.20-reasoning",
         "https://docs.grok.com/developers/tools/image-generation",
+        "https://docs.grok.com/developers/rest-api-reference/inference/responses",
         "https://docs.grok.com/developers/pricing",
         "https://docs.grok.com/developers/models/grok-4.7",
         "https://docs.grok.com/developers/models/grok-imagine-image-2.0"
