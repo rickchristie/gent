@@ -225,7 +225,7 @@ The main ReAct calls request readable reasoning where the selected provider supp
 | Provider | Default chat settings |
 | --- | --- |
 | OpenAI | Medium effort and `reasoning.summary: auto` |
-| Anthropic | Adaptive thinking, medium effort, and allowed sampling settings |
+| Anthropic | Adaptive thinking with summaries, medium effort and allowed sampling settings |
 | Gemini | Include available thought summaries |
 | xAI | The selected model's native defaults |
 

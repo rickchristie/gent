@@ -19,8 +19,10 @@ func chatCallOptions(provider string, model gent.Model) gent.CallOption {
 			if gent.DefaultSamplingParams(model).Temperature.Directive != gent.ParamForbidden {
 				gent.WithTemperature(1)(options)
 			}
+			// Haiku 5.5 can return a signature without readable text. Request the summary
+			// explicitly so chat can show the provider's progress when Claude thinks.
 			options.Metadata = map[string]any{"anthropic": map[string]any{
-				"thinking":      map[string]any{"type": "adaptive"},
+				"thinking":      map[string]any{"type": "adaptive", "display": "summarized"},
 				"output_config": map[string]any{"effort": "medium"},
 			}}
 		case "gemini":

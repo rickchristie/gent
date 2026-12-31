@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// Check the request after ReAct applies model defaults, not just the option callback. An unset
-// temperature can acquire a default that the provider rejects when thinking is enabled.
-func TestChatThinkingUsesAllowedAnthropicSampling(t *testing.T) {
+// Check the request after ReAct applies model defaults. An unset temperature can acquire a
+// default that the provider rejects. Haiku 5.5 omits summary text unless we request it.
+func TestChatRequestsAnthropicSummaryWithAllowedSampling(t *testing.T) {
 	type input struct{ model string }
 	type expected struct{ temperature any }
 	type testCase struct {
@@ -60,7 +60,7 @@ func TestChatThinkingUsesAllowedAnthropicSampling(t *testing.T) {
 			assert.Equal(t, "Hello.", answer)
 			assert.Equal(t, gent.ExecutionFinished, result.Status)
 			want := map[string]any{"model": test.input.model, "max_tokens": float64(8192),
-				"stream": true, "thinking": map[string]any{"type": "adaptive"},
+				"stream": true, "thinking": map[string]any{"type": "adaptive", "display": "summarized"},
 				"output_config": map[string]any{"effort": "medium"},
 				"messages": []any{map[string]any{"role": "user", "content": []any{
 					map[string]any{"type": "text", "text": "Hello"},
