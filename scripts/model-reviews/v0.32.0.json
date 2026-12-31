@@ -84,6 +84,11 @@
         "The v0.31.0 gate passed both scenarios on this model after a display setting change.",
         "Claude compares system instructions, tool definitions and messages for signed thinking.",
         "Check the new summary prefix with tools disabled. Preserve the recovery checks.",
+        "Haiku 5.5 returned no text for the first handoff in the initial history check.",
+        "The test required a final JSON answer during a handoff. Moving that requirement",
+        "to the main calls alone did not resolve the failure. An explicit handoff instruction",
+        "also covers a summary before the first result. Haiku 5.5 then passed three runs",
+        "with the tools present, including both compactions and the recovery assertions.",
         "Haiku 5.5 previously requested two lookups in the single-lookup JSON test. Use",
         "Haiku 4.5 for that test and both correction paths. It passed the v0.31.0 gate.",
         "The Sonnet models cost more. The gate has no Anthropic image generation test."

@@ -78,10 +78,14 @@ func checkProviderCompaction(t *testing.T, base context.Context, model gent.Mode
 		return
 	}
 	agent := react.NewLoop(gent.DefaultModelId, out).WithCallOptions(gent.WithMaxTokens(2048))
-	task := liveTask(out.Instructions()+`
-Use history and tools to answer exactly.
+	const historyRules = `Use history and tools to answer exactly.
 The prior_work_summary is saved history. Tool calls and results in that summary are completed work.
-Use those results without repeating completed calls.`,
+Use those results without repeating completed calls.
+When the last request asks for a handoff, write it in plain text, even before the first result.
+The handoff is for another agent. Only the final answer to the customer uses JSON.`
+	// A manual JSON instruction would also tell the summary model to return a final
+	// answer. Apply the output processor's instructions only to the main calls.
+	task := liveTask(historyRules,
 		`Read the saved area from history. Call lookup with id 7, wait for its result,
 then call lookup with id 8. Make each call exactly once, in separate turns.
 Return a JSON object with area, first, and second.
@@ -93,7 +97,8 @@ Do not add any other fields or text.`)
 		task.Messages = append(task.Messages, gent.TextParts(gent.ChatMessageTypeHuman, text))
 	}
 	config := &gent.Config{Runtime: tt.Runtime(model),
-		ToolChain: toolchain.New().RegisterTool(tool), Limits: liveLimits(),
+		IncludeOutputInstructions: true,
+		ToolChain:                 toolchain.New().RegisterTool(tool), Limits: liveLimits(),
 		CompactionTrigger: compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1),
 		CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId).
 			WithKeepRecent(1),
@@ -128,11 +133,23 @@ Do not add any other fields or text.`)
 		if !ok {
 			continue
 		}
+		messages := before.Request.Messages
 		if before.StreamTopicId == "compaction" {
+			if !assert.GreaterOrEqual(t, len(messages), 2) {
+				return
+			}
+			assert.Equal(t, gent.TextParts(gent.ChatMessageTypeSystem, historyRules), messages[0])
+			assert.Equal(t, task.Messages[0], messages[1])
+			assert.Nil(t, before.Request.Options.ResponseSchema)
 			actual.summaryCalls++
 			continue
 		}
 		actual.mainCalls++
+		if !assert.GreaterOrEqual(t, len(messages), 2) {
+			return
+		}
+		assert.Equal(t, gent.TextParts(gent.ChatMessageTypeSystem, historyRules), messages[0])
+		assert.Equal(t, gent.TextParts(gent.ChatMessageTypeSystem, out.Instructions()), messages[1])
 		if actual.mainCalls == 1 {
 			continue
 		}
@@ -140,8 +157,7 @@ Do not add any other fields or text.`)
 			t.Error("unexpected model call after compaction")
 			continue
 		}
-		messages := before.Request.Messages
-		summaryIndex := len(task.Instructions) + len(task.Messages)
+		summaryIndex := len(task.Instructions) + 1 + len(task.Messages)
 		if !assert.GreaterOrEqual(t, len(messages), summaryIndex+2) {
 			return
 		}
@@ -167,7 +183,8 @@ Do not add any other fields or text.`)
 	saved := config.Recorder.(*modelTestStore).saved
 	for range 2 {
 		restoredRunner, restoredCtx := restoreModelExecution(t, base, agent, &gent.Config{
-			ToolChain: config.ToolChain, Limits: liveLimits(),
+			IncludeOutputInstructions: true,
+			ToolChain:                 config.ToolChain, Limits: liveLimits(),
 			CompactionTrigger: compaction.NewStatThresholdTrigger().OnCounter(gent.SCToolCalls, 1),
 			CompactionStrategy: compaction.NewSummarization(gent.DefaultModelId).
 				WithKeepRecent(1),
