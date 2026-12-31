@@ -139,7 +139,10 @@
         "deadline and both validation rounds. All three models passed the v0.31.0 gate.",
         "Grok 4.7 returned four edits when this test expected one. The live test now asks",
         "for one image at each step and disables parallel tool calls on xAI. The live",
-        "check passed with the original image count, file integrity and deadline checks."
+        "check passed with the original image count, file integrity and deadline checks.",
+        "A later run hit the deadline after Gent read a named-parameter edit as a caption.",
+        "The live markup now has a regression test. After the adapter fix, Grok returned",
+        "one failed image item. A fresh run passed the original live test in 35 seconds."
       ],
       "sources": [
         "https://docs.grok.com/developers/models",

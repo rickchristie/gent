@@ -31,7 +31,8 @@ image display tag or an image function call with its prompt and options in an as
 Grok can put a generation or edit operation in the tag name or in its `type` attribute.
 It can also put the call inside `<grok:tool_call>` or `<tool_call>` and send the result ID in an
 `<image>` or `<grok type="image">` tag.
-The `imagine_image_to_image` edit tag contains the source image ID and the edit prompt.
+For an `imagine_image_to_image` edit, Grok can send the source image ID and the edit prompt
+as attributes or as named parameters in a `<grok:function_call>` message.
 Gent keeps the original message in history. When the response includes a completed image,
 a message containing only image tool markup adds no text to the image output. A caption still
 goes through output validation.

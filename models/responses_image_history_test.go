@@ -63,8 +63,8 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 	// These are the complete assistant texts from a live image-only response. The native image
 	// items below have small fixture bytes. Keep the original markup in the continuation.
 	var live struct {
-		Generate, GenerateAndEdit, CallOnly string
-		PlainCall, PlainCallAndDisplay      string
+		Generate, GenerateAndEdit, CallOnly          string
+		PlainCall, PlainCallAndDisplay, EditFunction string
 	}
 	sample, err := os.ReadFile("testdata/xai-image-tool-calls.json")
 	if !assert.NoError(t, err) || !assert.NoError(t, json.Unmarshal(sample, &live)) {
@@ -74,6 +74,11 @@ func TestResponsesImageAnswerParts(t *testing.T) {
 	const editCall = `<grok:tool_call>
 imagine_image_to_image(prompt=Paint it blue (sky blue), then green, image_id=one)
 </grok:tool_call>`
+	const editFunction = `<grok:function_call name="imagine_image_to_image">
+<parameter name="image_id">source</parameter>
+<parameter name="prompt">Add a leaf.</parameter>
+<parameter name="aspect_ratio">1:1</parameter>
+</grok:function_call>`
 	cases := []testCase{
 		{"empty text before image", input{"openai", nil, []any{message(""), imageItem}},
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
@@ -160,6 +165,22 @@ imagine_image_to_image(prompt=Paint it blue (sky blue), then green, image_id=one
 			gent.TextPart(xaiLiveImageEditTag)}, source("output:0", "output:1"), nil}},
 		{"xAI function before image", input{"xai", imageOnly, []any{message(function), imageItem}},
 			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI live edit function before image", input{"xai", imageOnly,
+			[]any{message(live.EditFunction), imageItem}},
+			expected{[]gent.ContentPart{img}, source("output:1"), nil}},
+		{"xAI edit function with source first", input{"xai", imageOnly,
+			[]any{imageItem, message(editFunction)}},
+			expected{[]gent.ContentPart{img}, source("output:0"), nil}},
+		{"xAI edit function without image", input{"xai", imageOnly,
+			[]any{message(live.EditFunction)}},
+			expected{[]gent.ContentPart{gent.TextPart(live.EditFunction)}, source("output:0"), nil}},
+		{"xAI mixed output keeps edit function", input{"xai", []string{"image", "text"},
+			[]any{message(live.EditFunction), imageItem}}, expected{
+			[]gent.ContentPart{gent.TextPart(live.EditFunction), img},
+			source("output:0", "output:1"), nil}},
+		{"OpenAI keeps edit function", input{"openai", imageOnly,
+			[]any{message(editFunction), imageItem}}, expected{
+			[]gent.ContentPart{gent.TextPart(editFunction), img}, source("output:0", "output:1"), nil}},
 		{"xAI render and image function after image", input{"xai", imageOnly,
 			[]any{imageItem, message(render + function)}}, expected{[]gent.ContentPart{img},
 			source("output:0"), nil}},
@@ -229,6 +250,18 @@ imagine_image_to_image(prompt=Paint it blue (sky blue), then green, image_id=one
 		{"edit without source image", `<grok type="imagine_image_to_image" prompt="Add a leaf" />`},
 		{"edit without prompt", `<grok type="imagine_image_to_image" image_id="picture-1" />`},
 		{"caption beside function", function + caption},
+		{"caption beside edit function", live.EditFunction + caption},
+		{"missing edit source", strings.Replace(function, "text_to_image", "image_to_image", 1)},
+		{"blank edit source", strings.Replace(editFunction, ">source<", "> <", 1)},
+		{"duplicate edit source", strings.Replace(editFunction, "</grok:",
+			`<parameter name="image_id">two</parameter></grok:`, 1)},
+		{"missing edit prompt", strings.Replace(editFunction,
+			`<parameter name="prompt">Add a leaf.</parameter>`, "", 1)},
+		{"duplicate edit prompt", strings.Replace(editFunction, "aspect_ratio", "prompt", 1)},
+		{"extra edit text", strings.Replace(editFunction, "</grok:", caption+"</grok:", 1)},
+		{"nested edit source", strings.Replace(editFunction, ">source<", "><b>source</b><", 1)},
+		{"unexpected edit parameter", strings.Replace(editFunction, "</grok:",
+			`<parameter name="caption">A leaf.</parameter></grok:`, 1)},
 		{"caption inside function", strings.Replace(function, "</grok:", caption+"</grok:", 1)},
 		{"unrelated function", strings.Replace(function, "imagine_text_to_image", "lookup", 1)},
 		{"missing prompt", strings.Replace(function, `name="prompt"`, `name="size"`, 1)},

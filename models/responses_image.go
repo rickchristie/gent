@@ -180,19 +180,31 @@ func xaiImageFunction(decoder *xml.Decoder, tag *xml.StartElement) bool {
 			Child   *struct{} `xml:",any"`
 		} `xml:",any"`
 	}
-	if err := decoder.DecodeElement(&call, tag); err != nil ||
-		call.Name != "imagine_text_to_image" || strings.TrimSpace(call.Text) != "" {
+	if err := decoder.DecodeElement(&call, tag); err != nil || strings.TrimSpace(call.Text) != "" {
 		return false
 	}
-	prompts := 0
+	edit := call.Name == "imagine_image_to_image"
+	if !edit && call.Name != "imagine_text_to_image" {
+		return false
+	}
+	// An edit must identify a single source. Keep incomplete or ambiguous calls as
+	// text so image validation sees them, even when a JPEG follows the message.
+	var prompts, sources int
 	for _, parameter := range call.Parameters {
 		if parameter.XMLName != (xml.Name{Local: "parameter"}) || parameter.Child != nil ||
 			strings.TrimSpace(parameter.Name) == "" || strings.TrimSpace(parameter.Value) == "" {
 			return false
 		}
-		if parameter.Name == "prompt" {
+		switch parameter.Name {
+		case "prompt":
 			prompts++
+		case "image_id":
+			sources++
+		default:
+			if edit && parameter.Name != "aspect_ratio" {
+				return false
+			}
 		}
 	}
-	return prompts == 1
+	return prompts == 1 && (!edit || sources == 1)
 }
