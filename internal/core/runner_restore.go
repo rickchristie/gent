@@ -120,6 +120,7 @@ func (runner *Runner[T]) Restore(ctx context.Context, state *RunState) (*Restore
 	}
 	execCtx.contextId, execCtx.turnId, execCtx.turnOpen = saved.ContextId, saved.TurnId, saved.TurnOpen
 	execCtx.savedTask, execCtx.instructions = saved.Task, saved.Instructions
+	execCtx.taskInstructions = task.Instructions
 	execCtx.startTime = saved.StartedAt
 	execCtx.iteration, execCtx.completedIteration = runtime.Iteration, saved.CompletedIteration
 	execCtx.active = append([]EntryId(nil), saved.Active...)

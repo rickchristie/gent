@@ -71,7 +71,7 @@ func (s *CompactionSession) groups(msgs Messages) ([]*messageGroup, error) {
 	if s.closed {
 		return nil, errors.New("gent: compaction session has ended")
 	}
-	positions := make(map[EntryId]int)
+	positions := make(map[*HistoryEntry]int)
 	var groups []*messageGroup
 	for i := 0; i < len(msgs); {
 		m := msgs[i]
@@ -80,7 +80,11 @@ func (s *CompactionSession) groups(msgs Messages) ([]*messageGroup, error) {
 		}
 		g := m.group
 		if first, ok := positions[g.source]; ok {
-			return nil, fmt.Errorf("gent: duplicate source %q at positions %d and %d", g.source, first, i)
+			if g.source.Id == "" {
+				return nil, fmt.Errorf("gent: duplicate instruction at positions %d and %d", first, i)
+			}
+			return nil, fmt.Errorf("gent: duplicate source %q at positions %d and %d",
+				g.source.Id, first, i)
 		}
 		positions[g.source] = i
 		if m.index != 0 || len(msgs)-i < len(g.messages) ||
@@ -88,12 +92,27 @@ func (s *CompactionSession) groups(msgs Messages) ([]*messageGroup, error) {
 			return nil, fmt.Errorf("gent: incomplete or reordered message group at position %d", i)
 		}
 		for _, part := range g.messages {
-			if part.Role() == ChatMessageTypeSystem {
+			if g.request == nil && part.Role() == ChatMessageTypeSystem {
 				return nil, fmt.Errorf("gent: system message in conversation at position %d", i+part.index)
 			}
 		}
 		groups = append(groups, g)
 		i += len(g.messages)
+	}
+	return groups, nil
+}
+
+// Request messages have no place in the next conversation. Keep that boundary even
+// when a prepared message represents actual history entered through SummaryMessages.
+func (s *CompactionSession) historyGroups(msgs Messages) ([]*messageGroup, error) {
+	groups, err := s.groups(msgs)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range groups {
+		if g.request != nil {
+			return nil, errors.New("gent: summary request message cannot enter history")
+		}
 	}
 	return groups, nil
 }
@@ -109,7 +128,8 @@ func (s *CompactionSession) locate(msgs Messages, target *CompactionMessage) (in
 	return i, nil
 }
 
-// Replace edits one application message and preserves its original position and key.
+// Replace edits application text or a request instruction. A change to a summary
+// instruction stays in this request. Edit keyed history before calling SummaryMessages.
 func (s *CompactionSession) Replace(
 	msgs Messages, target *CompactionMessage, parts ...ContentPart,
 ) (Messages, error) {
@@ -118,6 +138,22 @@ func (s *CompactionSession) Replace(
 		return nil, err
 	}
 	old := target.group
+	if old.request != nil {
+		if old.entry.Id != "" {
+			return nil, errors.New("gent: edit source history before preparing summary messages")
+		}
+		instruction := *old.request[0]
+		instruction.Parts = slices.Clone(parts)
+		if err := validateSummaryInstruction(&instruction); err != nil {
+			return nil, err
+		}
+		replacement := s.Message(&instruction)
+		replacement.group.position = old.position
+		replacement.group.source = old.source
+		result := slices.Clone(msgs)
+		result[i] = replacement
+		return result, nil
+	}
 	if old.protected || len(old.messages) != 1 ||
 		target.ContextKey() == "" && old.entry.Metadata[insertedKey] == nil {
 		return nil, errors.New("gent: only application text can be replaced")
@@ -134,7 +170,7 @@ func (s *CompactionSession) Replace(
 	}
 	// Only an accepted change gets a revision. Editing a draft twice must not
 	// publish its intermediate text. Reverting to the source needs no new entry.
-	if target.ContextKey() != "" && old.entry.Id != old.source {
+	if target.ContextKey() != "" && old.entry != old.source {
 		original := s.originals[old.position].messages[0]
 		if sameApplicationText(parts, original.Parts()) {
 			result[i] = original
@@ -142,7 +178,7 @@ func (s *CompactionSession) Replace(
 		}
 	}
 	entry := &HistoryEntry{Origin: old.entry.Origin, Metadata: maps.Clone(old.entry.Metadata),
-		Replaces: []EntryId{old.source},
+		Replaces: []EntryId{old.source.Id},
 		Messages: []*MessageContent{{Role: target.Role(), Parts: slices.Clone(parts)}}}
 	next, err := s.draft(entry, old.position)
 	if err != nil {
@@ -155,14 +191,16 @@ func (s *CompactionSession) Replace(
 	return result, nil
 }
 
-// InsertBefore adds application guidance that expires at the next compaction.
+// InsertBefore adds guidance that expires at the next compaction. In a prepared
+// summary request, it adds a user message only for that call.
 func (s *CompactionSession) InsertBefore(
 	msgs Messages, target *CompactionMessage, parts ...ContentPart,
 ) (Messages, error) {
 	return s.insert(msgs, target, false, parts)
 }
 
-// InsertAfter adds application guidance after a complete group.
+// InsertAfter adds guidance after a complete group. In a prepared summary request,
+// it adds a user message only for that call.
 func (s *CompactionSession) InsertAfter(
 	msgs Messages, target *CompactionMessage, parts ...ContentPart,
 ) (Messages, error) {
@@ -190,6 +228,11 @@ func (s *CompactionSession) insert(
 	}
 	if after {
 		i++
+	}
+	if target.group.request != nil {
+		m := s.Message(&ModelMessage{Role: ChatMessageTypeHuman, Parts: slices.Clone(parts)})
+		m.group.position = target.group.position
+		return slices.Concat(msgs[:i], Messages{m}, msgs[i:]), nil
 	}
 	entry := &HistoryEntry{Origin: RecordSystemInjected,
 		Messages: []*MessageContent{{Role: ChatMessageTypeHuman, Parts: slices.Clone(parts)}}}
@@ -219,7 +262,7 @@ func (s *CompactionSession) filter(msgs, targets Messages, keep bool) (Messages,
 	if err != nil {
 		return nil, err
 	}
-	versions := make(map[EntryId]*messageGroup, len(groups))
+	versions := make(map[*HistoryEntry]*messageGroup, len(groups))
 	for _, g := range groups {
 		versions[g.source] = g
 	}
@@ -230,7 +273,10 @@ func (s *CompactionSession) filter(msgs, targets Messages, keep bool) (Messages,
 		}
 		g := m.group
 		if v := versions[g.source]; v != nil && v != g {
-			return nil, fmt.Errorf("gent: conflicting versions of source %q", g.source)
+			if g.source.Id == "" {
+				return nil, errors.New("gent: conflicting versions of a summary instruction")
+			}
+			return nil, fmt.Errorf("gent: conflicting versions of source %q", g.source.Id)
 		}
 		versions[g.source] = g
 		selected[m] = true

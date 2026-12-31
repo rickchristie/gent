@@ -1,16 +1,48 @@
 Compaction changes the context selected for future model calls. It does not erase the original
-history from stored batches. System instructions stay outside the selection. For an example with tool
-progress, start with [Refresh context during compaction](/start/compaction/).
+history from stored batches. The main model keeps its system prefix separately. For an
+example with tool progress, start with [Refresh context during compaction](/start/compaction/).
 
 ## Summarize older context
 
 {{example:compaction-summary}}
 
-The generic summarizer makes a normal LLM call. Recent and pinned non-user entries can remain in
-context. Native provider compaction is not part of this feature.
-The summarizer receives the current system prefix as read-only context. Text includes its role;
-structured data and media use attributed native attachments, including cache wrappers. The original
-prefix stays unchanged. Saved request evidence shows the content sent through the model adapter.
+The standard strategy uses a regular model call. It includes pinned work and required
+corrections in their original positions. Only the main model sees recent work set aside
+with `WithKeepRecent`.
+
+Gent starts the summary request with the caller's `Task.Instructions` in order. It keeps
+selected messages in their original roles, including assistant dialogue, tool calls and
+replies. Files and cache hints stay with their content. The summary model sees visible
+commentary even when it uses a different provider. An opaque provider continuation alone
+cannot supply portable evidence. In that case Gent reports an error before the call.
+
+An adapter can replay native reasoning with its original assistant message when the
+provider, model and message content are compatible. For example, the Responses adapter
+can send encrypted reasoning to a compatible model. If Gent cannot establish compatibility
+or a Hook edits the messages, it uses the portable conversation. It never turns reasoning
+into assistant dialogue. RunView keeps the original evidence in either case.
+
+Claude can reject signed thinking after a change to earlier messages, instructions or tools.
+On supported models such as Haiku 5.5, Gent asks Claude to drop blocks that fail its prefix
+check. This applies to both summary and main calls. An explicit binding policy takes
+precedence. A positive `GenerationInfo.RawGenerationInfo["thinking_prefix_mismatches"]`
+counts the mismatches Claude reported for that request. Keep important plans in visible
+messages or application state. A summary can only use information the model receives.
+
+| Input | Main model | Summary model |
+| --- | --- | --- |
+| Caller system instructions | Yes | Yes |
+| Automatic output guidance when enabled | Yes | No |
+| Native output schema when configured | Yes | No |
+| Callable tools when configured | Yes | No |
+| Protected groups, including required corrections | Yes, verbatim | Yes |
+| Work set aside with `WithKeepRecent` | Yes, verbatim | No |
+| Final user request for a handoff | No | Yes |
+
+If a caller's system message requires a format that conflicts with summarization, move that
+requirement to the output processor or use a
+[custom strategy](#build-a-summary-with-public-operations). RunView preserves the effective
+request for each call.
 
 ## Retain user input
 
@@ -53,49 +85,53 @@ an introduction and uses `compaction.DefaultSummaryWrapper` to put the model's t
 set `gent.SummaryOptions.SummaryWrapper` for a custom strategy. A nil option uses the default.
 See the [example without tags](/start/compaction/#omit-the-summary-tags).
 
-Each later pass reads the saved text with its original wrapper and without the introduction.
+Each later pass reuses the whole saved message in place, including its introduction and wrapper.
 A user who quotes the same text keeps it in full. The saved origin keeps summaries in
 `session.ActiveSummaries` and user prompts in `session.Users`. Replay preserves the role and
 text accepted at each save.
 
-The renderer for each active key runs in message order, before the summary call. Register
-each key once. A missing renderer, invalid text or an exceeded byte limit fails the attempt.
+Gent checks each refresh before the summary call so a failed refresh costs no model call.
+Only the next main call uses the replacement. Register each active key once. A missing
+renderer, invalid text or an exceeded byte limit fails the attempt.
 The optional third argument to `WithContextRefresh` sets a separate limit for that block.
 Zero means no limit. Unused registrations do no work.
 
 ### Keep an unchanged prefix
 
-The main model sees a human-role block for each application message. Gent escapes the key
-and text. Use stable names without secrets. Earlier blocks explain past actions. The highest
-revision for a key supplies its entire current value.
+Both models see the same human-role context blocks. Gent escapes the key and text.
+Use stable names without secrets. If your model needs guidance about version order, put
+it in your system instructions. Gent adds no explanation to the block.
 
 | New task or refresh | Main request |
 | --- | --- |
-| First value A | Gent adds revision 1. |
-| A again, or key omitted on the next turn | The active block stays at revision 1. |
-| New task supplies B | Gent appends revision 2 and keeps revision 1 in place. |
-| New task returns to A | Gent appends revision 3. |
-| Standard compaction | Keep the latest block. Only a change advances its revision. |
+| First value A | Gent adds version 1. |
+| A again, or key omitted on the next turn | The active block stays at version 1. |
+| New task supplies B | Gent appends version 2 and keeps version 1 in place. |
+| New task returns to A | Gent appends version 3. |
+| Standard compaction | Keep the latest block. Only a change advances its version. |
 
 Gent compares the ordered text parts exactly. It preserves the submitted message order.
 If the user puts a new question before an unchanged block, the block moves after the
-question with its existing revision. An unchanged prefix can help a provider reuse cached
-input. It cannot guarantee a cache hit. Earlier revisions still use context space.
+question with its existing version. An unchanged prefix can help a provider reuse cached
+input. It cannot guarantee a cache hit. Earlier versions still use context space.
 
-On each standard pass the summary model gets the earlier prompts, complete refreshed task
-and eligible older work in source order. It sees application text marked as current data
-without the key or revision. The main request keeps the prompts before the summary.
+Standard summarization takes the active conversation in order, including previous summaries,
+earlier prompts and all active versions of each key. It sets aside only recent work.
+For example, after a failed output check, the summary model sees the rejected answer and
+the correction together. The next main call still gets both messages verbatim, even if the
+summary omits the correction. It also gets the refreshed context and the current request.
 Use the application's current state to check write permissions and other preconditions.
 
 ## Read the summary input
 
 The default prompt asks for the goal and constraints, decisions and approvals, actions
-and results, current state and remaining work. Each selected record identifies its source
-and whether the next agent will see it directly. A caller can supply assistant dialogue in
-a task. That dialogue alone does not prove that a tool ran.
+and results, current state and remaining work. Gent appends one user message containing
+only the [summary prompt](/start/compaction/#choose-the-summary-instruction).
+A caller can supply assistant dialogue in a task. That dialogue alone does not prove
+that a tool ran.
 
-Suppose three calls to the same tool return in reverse order. Gent puts each matching
-result beside its request in the summary input.
+Suppose three calls to the same tool return in reverse order. Gent keeps their original
+call IDs. The ID connects each prepared result to the right request.
 
 | Call ID | Tool | Requested arguments | Result |
 | --- | --- | --- | --- |
@@ -112,9 +148,8 @@ For an exact list of active calls in the next request, use `session.ToolCalls(se
 [custom strategy](#inspect-tool-calls). The standard strategy lets the model
 summarize the selected calls and results.
 
-The summary can describe only part of the work. When the next agent will receive other
-records separately, Gent tells the summarizer that they exist. Read recent results after
-the summary and verify uncertain writes before repeating them.
+Read recent results after the summary. The summarizer can miss a later success or
+failure because recent work stays separate. Verify uncertain writes before repeating them.
 
 ## Use a sliding window
 
@@ -176,15 +211,35 @@ Select it on the same `config` before creating the Runner.
 
 This example uses the [file review task](/start/compaction/). It updates application text,
 adds a reminder and keeps a window of complete work groups. Set `Recent` to a nonnegative
-count. Set `Summary` to `&gent.SummaryOptions{ModelId: "summary"}` to use the standard prompts.
+count. Set `Summary` to `&gent.SummaryOptions{ModelId: "summary"}`. The strategy chooses
+the final prompt explicitly.
 
 {{example:custom-summary}}
 
-Set `SummaryOptions.Retained` on a local copy of the options. Supply the complete groups
-you intend to keep, including the exact refreshed versions. A nil slice leaves retention
-unspecified. An empty, non-nil slice says that no source records will remain. This setting
-only labels the summary input. Custom prompt templates still receive the previous summary
-and selected records through two `%s` placeholders.
+The example selects the summary source from `s.Active`. It uses the replacement and
+reminder only in `Compose`. The summary sees the conversation as it stood before the edit.
+
+The strategy owns the complete message list. Build it in three steps.
+
+1. Select history first. `s.SummaryMessages(older)` starts with the caller's system
+   instructions, applies [summary coverage](#keep-work-without-summarizing-it-twice)
+   and prepares portable messages. It keeps earlier context versions in their original
+   positions. Edit keyed text on the source selection before this step.
+2. Edit the request as needed. For example, if the first message is a system instruction,
+   use `s.Replace(messages, messages[0], gent.TextPart("Write the handoff in English."))`
+   or `s.Remove(messages, messages[0])`. Both return a new list and an error. Keep all
+   system messages first. Use `s.Message` to add a message with a specific role.
+3. Call `s.Summarize` with that list. It sends exactly those messages in order. It adds
+   no default prompt. An empty list makes no call. A model Hook can still edit the request.
+
+A request instruction appears in the saved model call. It gets no history ID, never counts
+as work covered by the summary and cannot enter `Compose`. The same rule applies to
+`InsertBefore` and `InsertAfter` on a prepared request. Use the original history handles
+and the returned summary to compose the next conversation.
+
+When upgrading, use `WithPrompt` on the standard strategy. In custom strategies, move
+system overrides and final prompts into the message list. `SummaryOptions` now has only
+`ModelId` and `SummaryWrapper`.
 
 `Compose` fixes the exact conversation order after the reserved system prefix. Gent does
 not append the original task again. A Hook or a custom Loop can still change the effective
@@ -225,11 +280,14 @@ first summary call. Use `LoopData()` for read-only access to private application
 
 The standard strategy excludes recent work from the summary input. Suppose a custom strategy
 summarizes A and B but also keeps both exchanges verbatim. When it passes that summary,
-A, B and C to `Summarize`, only C enters as new work. Gent tracks source identities with
+A, B and C to `SummaryMessages`, only C enters as new work. Gent tracks source identities with
 the accepted summary. Identical calls with different identities count separately. Dropping
-the summary also drops its coverage. If a Hook changes the summary request, Gent can send
-the original work again on a later pass. A current task message always enters the standard
-summary request, even when a previous summary already used it.
+the summary before preparation also drops its coverage. If a Hook changes the request,
+Gent can send the original work again on a later pass. The standard strategy always sends
+the current task and protected groups. When the main loop releases a correction, an active
+summary that already covered it prevents a second copy as ordinary work.
+`Summarize` applies no second filter, so a strategy
+can explicitly include an exchange again after preparation.
 
 ## Inspect tool calls
 
@@ -270,4 +328,4 @@ and its tail](/storage/restore/). The original task, previous versions and sourc
 remain available in the archive.
 
 [Upgrade readers and workers together](/storage/codecs/#upgrade-gent-with-saved-runs).
-Storage v6 preserves the accepted revisions across recovery.
+Storage v6 preserves the accepted context versions across recovery.

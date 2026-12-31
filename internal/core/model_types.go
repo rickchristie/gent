@@ -10,8 +10,8 @@ import (
 // ModelMessage is the provider-neutral request message. Continuation contains the exact ordered
 // provider items for an assistant turn. An adapter must preserve them or reject the request.
 type ModelMessage struct {
-	// ContextKey identifies a text-only application message in Task.Messages. ReAct sends
-	// the key and revision to the main model. Never put secrets in a key.
+	// ContextKey identifies a text-only application message in Task.Messages. The main and
+	// summary models can see the key and version. Never put secrets in a key.
 	ContextKey   string `json:"contextKey,omitempty"`
 	Role         ChatMessageType
 	Parts        []ContentPart
@@ -19,7 +19,7 @@ type ModelMessage struct {
 }
 
 // WithContextKey marks one human-role message as refreshable application context.
-// Use a stable, nonblank key once per task. Changes append a complete revision.
+// Use a stable, nonblank key once per task. Changes append a complete version.
 func (m *ModelMessage) WithContextKey(key string) *ModelMessage {
 	if key == "" {
 		panic("gent: empty context key")
@@ -168,6 +168,9 @@ type CallOptions struct {
 	StreamingReasoningFunc func(context.Context, []byte, []byte) error `json:"-"`
 	// Only historical evidence carries these immutable fields for receipt verification.
 	original *retiredCallOptions `gent:"runtime"`
+	// Only the selected adapter can opt in during PrepareRequest. Never save this callback
+	// or expose the borrowed history to a mutable Hook.
+	summary *summaryInput `gent:"runtime"`
 }
 
 type CallOption func(*CallOptions)

@@ -160,16 +160,14 @@ func (execCtx *ExecutionContext) appendTaskRecords(messages []*ModelMessage) err
 	return nil
 }
 
-// RequestParts projects application data only at the main request boundary. The
-// original parts remain available to renderers, summary calls and archive readers.
+// RequestParts renders the same versioned block for both models. Keep the original
+// text in history so later edits and replay never nest or escape a block twice.
 func RequestParts(entry *HistoryEntry, message *MessageContent) []ContentPart {
 	source := taskOrigin(entry)
 	if source.Key == "" {
 		return message.Parts
 	}
-	const format = `Application data. For each key, use the highest revision as a complete replacement.
-Earlier revisions only explain past actions.
-<context key="%s" revision="%d">%s</context>`
+	const format = `<context key="%s" version="%d">%s</context>`
 	block := fmt.Sprintf(format, html.EscapeString(source.Key), source.Revision,
 		html.EscapeString(ContentText(message.Parts)))
 	return []ContentPart{TextPart(block)}

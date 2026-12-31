@@ -11,6 +11,9 @@ func BindManagedRecovery(
 }
 
 func (runner *Runner[T]) prepareRecovery(execCtx *ExecutionContext) error {
+	// A worker can stop after saving recovery and before entering Next. The saved phase
+	// certifies the prepared replies and resume position for this plan. Even an Unresolved
+	// report completes the check. A new attempt alone must never repeat that check or write.
 	if execCtx.Phase() == PhaseRecoveryCompleted {
 		execCtx.setPhase(execCtx.resumePhase)
 		return nil

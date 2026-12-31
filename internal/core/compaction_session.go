@@ -79,16 +79,18 @@ type CompactionSession struct {
 	Work Messages
 	// ActiveSummaries excludes superseded summaries.
 	ActiveSummaries Messages
-	// Protected holds pinned work and required groups. Compose must include them.
+	// Protected holds pinned work and required groups. Standard summarization sends
+	// them to both models. Compose must keep them, even in a custom strategy.
 	Protected Messages
 
-	execCtx   *ExecutionContext
-	revision  int
-	inputs    []EntryId
-	originals []*messageGroup
-	drafts    []*messageGroup
-	omitted   bool
-	closed    bool
+	instructions []*ModelMessage
+	execCtx      *ExecutionContext
+	revision     int
+	inputs       []EntryId
+	originals    []*messageGroup
+	drafts       []*messageGroup
+	omitted      bool
+	closed       bool
 }
 
 // Messages can be ranged, indexed and reordered. Keep complete groups together.
@@ -104,18 +106,23 @@ type CompactionMessage struct {
 // ReAct puts a request and all its replies into a single history entry.
 // A strategy sees individual messages but cannot accidentally split that unit.
 type messageGroup struct {
-	session   *CompactionSession
-	entry     *HistoryEntry
-	messages  Messages
-	source    EntryId
-	position  int
-	order     int
-	task      bool
-	protected bool
-	user      bool
-	summary   bool
-	work      bool
-	coverage  summaryCoverage
+	session  *CompactionSession
+	entry    *HistoryEntry
+	messages Messages
+	// A pointer identifies both saved sources and temporary instructions without allocating
+	// history IDs for request messages. A replacement retains its original source.
+	source *HistoryEntry
+	// Only prepared groups carry request messages. They keep the ID of the source
+	// entry. Instructions have no source in history and use an empty entry ID.
+	request       []*ModelMessage
+	position      int
+	order         int
+	task          bool
+	protected     bool
+	user          bool
+	summary       bool
+	trackCoverage bool
+	coverage      summaryCoverage
 }
 
 func (m *CompactionMessage) Role() ChatMessageType { return m.message.Role }
@@ -162,6 +169,7 @@ func newCompactionSession(execCtx *ExecutionContext) (*CompactionSession, error)
 	execCtx.run.mu.RLock()
 	entries, err := execCtx.activeEntriesLocked()
 	revision := execCtx.draftRevision
+	instructions := execCtx.taskInstructions
 	required, requiredErr := execCtx.requiredHistoryLocked()
 	execCtx.run.mu.RUnlock()
 	if err != nil {
@@ -171,10 +179,13 @@ func newCompactionSession(execCtx *ExecutionContext) (*CompactionSession, error)
 		return nil, requiredErr
 	}
 	current := execCtx.runtimeSnapshot()
-	s := &CompactionSession{execCtx: execCtx, revision: revision, Info: &CompactionInfo{
-		RunId: execCtx.RunId(), TurnId: execCtx.TurnId(), Iteration: current.Iteration,
-		Stats: statValues{current.Counters, current.TurnCounterBaselines, current.Gauges},
-	}}
+	s := &CompactionSession{
+		execCtx: execCtx, revision: revision, instructions: instructions,
+		Info: &CompactionInfo{
+			RunId: execCtx.RunId(), TurnId: execCtx.TurnId(), Iteration: current.Iteration,
+			Stats: statValues{current.Counters, current.TurnCounterBaselines, current.Gauges},
+		},
+	}
 	latest := latestContexts(entries)
 	for i, entry := range entries {
 		s.inputs = append(s.inputs, entry.Id)
@@ -182,8 +193,11 @@ func newCompactionSession(execCtx *ExecutionContext) (*CompactionSession, error)
 		g := s.group(entry, i)
 		s.originals = append(s.originals, g)
 		s.Active = append(s.Active, g.messages...)
-		// Classify the accepted source once. A new user correction in this turn can
-		// use the same turn identity. Framework steering has no task source.
+		// Classify by accepted source. When live user steering is supported, include accepted
+		// corrections in Task in turn order. Standard summarization must keep them verbatim.
+		// Preserve the original submission separately.
+		// On the next turn they become earlier whole prompts. Queued input and framework
+		// feedback must never acquire this protection by sharing a role or matching text.
 		g.task = latest[source.Key].entry == entry ||
 			source.Key == "" && source.TurnId != "" && source.TurnId == s.Info.TurnId
 		if g.task {
@@ -193,9 +207,14 @@ func newCompactionSession(execCtx *ExecutionContext) (*CompactionSession, error)
 		_, notice := entry.GetMetadata(noticeKey)
 		s.omitted = s.omitted || notice
 		user := entry.Origin == RecordUserInput
+		pinned := !user && score >= ImportanceScorePinned
 		switch {
-		case slices.Contains(required, entry.Id) || !user && score >= ImportanceScorePinned:
+		case pinned || slices.Contains(required, entry.Id):
 			g.protected = true
+			// A required correction can become ordinary work once the main model
+			// consumes it. Track its delivery now so it need not be summarized again.
+			// A permanent pin or user prompt never enters the work selection.
+			g.trackCoverage = !pinned && !user
 			s.Protected = append(s.Protected, g.messages...)
 		case user:
 			g.user = true
@@ -208,7 +227,7 @@ func newCompactionSession(execCtx *ExecutionContext) (*CompactionSession, error)
 			g.coverage, _ = entry.Metadata[coverageKey].(summaryCoverage)
 			s.ActiveSummaries = append(s.ActiveSummaries, g.messages...)
 		default:
-			g.work = true
+			g.trackCoverage = true
 			s.Work = append(s.Work, g.messages...)
 		}
 	}
@@ -216,7 +235,7 @@ func newCompactionSession(execCtx *ExecutionContext) (*CompactionSession, error)
 }
 
 func (s *CompactionSession) group(entry *HistoryEntry, position int) *messageGroup {
-	g := &messageGroup{session: s, entry: entry, source: entry.Id,
+	g := &messageGroup{session: s, entry: entry, source: entry,
 		position: position, order: entry.Order}
 	for i, m := range entry.Messages {
 		g.messages = append(g.messages, &CompactionMessage{group: g, message: m, index: i})

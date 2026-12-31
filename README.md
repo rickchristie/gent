@@ -79,6 +79,8 @@ fixtures. Real provider checks require configured credentials; see
 - `docs/` contains the documentation site, its examples, and its checks.
 - `development/` contains internal implementation and review records.
 
-The [multi-turn requirements](req-multi-turn.md) retain the locked design decisions. Implementation
-reports are in [development/reports](development/reports). Test rules remain in
-[AGENTS.md](AGENTS.md).
+For the execution and storage contracts, see [Runner](executor/executor.go),
+[Recorder and RunView](run.go) and the
+[savepoint tests](internal/multiturntest/savepoint_matrix_test.go).
+See [AGENTS.md](AGENTS.md) for test rules and [development/reports](development/reports)
+for historical measurements and reviews.

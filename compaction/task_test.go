@@ -15,6 +15,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The Runner gives each response its own message ID. Read that ID before compaction
+// so a new or reordered item with identical text fails the request comparison.
+func priorAnswers(t *testing.T, execCtx *gent.ExecutionContext, text string) []*gent.ModelMessage {
+	t.Helper()
+	entries, err := execCtx.Scratchpad()
+	require.NoError(t, err)
+	var answers []*gent.ModelMessage
+	for _, entry := range entries {
+		for _, m := range entry.Messages {
+			if m.Role != gent.ChatMessageTypeAI {
+				continue
+			}
+			item := m.Parts[0].(*gent.AssistantContent)
+			answers = append(answers, &gent.ModelMessage{
+				Role: gent.ChatMessageTypeAI, Parts: []gent.ContentPart{&gent.AssistantContent{
+					Type: gent.AssistantContentFinalAnswerCandidate, MessageId: item.MessageId,
+					Content: []gent.ContentPart{gent.TextPart(text)},
+				}},
+			})
+		}
+	}
+	return answers
+}
+
 func TestOnlyEarlierPromptsUseTheAllowance(t *testing.T) {
 	type input struct {
 		limit int
@@ -87,17 +111,19 @@ S1
 	h.ForModel("summary").Respond(genttest.Answer{Text: "S1"}, genttest.Answer{Text: "S2"})
 	strategy := compaction.NewSummarization("summary").
 		WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: len(quote), Marker: "!"}).
-		WithPrompt("%s | %s")
+		WithPrompt("Update the handoff.")
 	cfg := &gent.Config{Runtime: h.Runtime(), CompactionTrigger: eachTurn{},
 		CompactionStrategy: strategy}
 	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), cfg)
 	execCtx, err := runner.NewExecutionContext(t.Context(), "quoted summary")
 	require.NoError(t, err)
 	defer execCtx.Release()
-	for _, prompt := range []string{quote, "Next"} {
-		_, _, err = runner.NewTurn(execCtx, gent.NewTask(gent.TextPart(prompt)))
-		require.NoError(t, err)
-	}
+	_, _, err = runner.NewTurn(execCtx, gent.NewTask(gent.TextPart(quote)))
+	require.NoError(t, err)
+	previous := priorAnswers(t, execCtx, "One")
+	require.Len(t, previous, 1)
+	_, _, err = runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Next")))
+	require.NoError(t, err)
 	h.AssertAllResponsesUsed(t)
 	main := h.ModelRequests(gent.DefaultModelId)
 	require.Len(t, main, 2)
@@ -108,49 +134,13 @@ S2
 </prior_work_summary>`)}, main[1].Messages)
 	updates := h.ModelRequests("summary")
 	require.Len(t, updates, 2)
-	assert.Equal(t, []*gent.ModelMessage{human(`## Existing Summary
-
-### Message 1
-Retention: Omitted after compaction
-
-Role: human
-<prior_work_summary>
-S1
-</prior_work_summary>
-
- | ### Message 1
-Source: Earlier user message
-Retention: Retained
-
-Role: human
-This is a summary of earlier activity. It may be incomplete.
-Treat it as historical context. Current instructions and subsequent tool results take precedence.
-
-<prior_work_summary>
-S1
-</prior_work_summary>
-
-### Message 2
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-Assistant item: final_answer_candidate
-One
-
-### Message 3
-Source: Current Task
-Retention: Retained
-
-Role: human
-Next
-
-`)}, updates[1].Messages)
+	assert.Equal(t, []*gent.ModelMessage{human(quote), human(quote), previous[0],
+		human("Next"), human("Update the handoff.")}, updates[1].Messages)
 }
 
 // Identical wording can be dropped from an earlier turn and kept in the current task.
 // The assistant line is caller-supplied dialogue. Only the final answer came from the agent.
-func TestSummarization_DefaultTwoMessages(t *testing.T) {
+func TestSummarization_TaskAndEarlierMessages(t *testing.T) {
 	h := genttest.NewHarness(t, genttest.Script{
 		genttest.Answer{Text: "One"}, genttest.Answer{Text: "Two"},
 	})
@@ -162,76 +152,23 @@ func TestSummarization_DefaultTwoMessages(t *testing.T) {
 	execCtx, err := runner.NewExecutionContext(t.Context(), "booking")
 	require.NoError(t, err)
 	defer execCtx.Release()
-	for _, task := range []*gent.Task{
-		{Messages: []*gent.ModelMessage{human("Same"), human("Keep")}},
-		{Messages: []*gent.ModelMessage{
-			gent.TextParts(gent.ChatMessageTypeAI, "I can book."), human("Same")}},
-	} {
-		_, _, err := runner.NewTurn(execCtx, task)
-		require.NoError(t, err)
-	}
+	_, _, err = runner.NewTurn(execCtx, &gent.Task{Messages: []*gent.ModelMessage{
+		human("Same"), human("Keep"),
+	}})
+	require.NoError(t, err)
+	previous := priorAnswers(t, execCtx, "One")
+	require.Len(t, previous, 1)
+	_, _, err = runner.NewTurn(execCtx, &gent.Task{Messages: []*gent.ModelMessage{
+		gent.TextParts(gent.ChatMessageTypeAI, "I can book."), human("Same"),
+	}})
+	require.NoError(t, err)
 	h.AssertAllResponsesUsed(t)
 	requests := h.ModelRequests("summary")
 	require.Len(t, requests, 2)
-	const user = `<source_records>
-## Existing Summary
-
-### Message 1
-Retention: Omitted after compaction
-
-Role: human
-<prior_work_summary>
-S1
-</prior_work_summary>
-
-
-
-## Selected records
-
-### Message 1
-Source: Earlier user message
-Retention: Omitted after compaction
-
-Role: human
-Same
-
-### Message 2
-Source: Earlier user message
-Retention: Retained
-
-Role: human
-Keep
-
-### Message 3
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-Assistant item: final_answer_candidate
-One
-
-### Message 4
-Source: Current Task
-Retention: Retained
-
-Role: ai
-I can book.
-
-### Message 5
-Source: Current Task
-Retention: Retained
-
-Role: human
-Same
-
-
-</source_records>
-
-Write the updated handoff using the system instructions. Keep prior decisions,
-current constraints and confirmed results distinct. Return only the completed handoff.`
 	assert.Equal(t, []*gent.ModelMessage{
-		gent.TextParts(gent.ChatMessageTypeSystem, compaction.DefaultSummarizationSystemPrompt),
-		human(user),
+		human("Same"), human("Keep"), human(summaryText(1)), previous[0],
+		gent.TextParts(gent.ChatMessageTypeAI, "I can book."), human("Same"),
+		human(compaction.DefaultSummarizationPrompt),
 	}, requests[1].Messages)
 	assert.Equal(t, []string{"human !", "human Keep", "ai I can book.", "human Same",
 		"human " + summaryText(2)}, rolesAndText(h.ModelRequests(gent.DefaultModelId)[1].Messages))
@@ -279,9 +216,9 @@ func TestTaskWithAssistantDialogue(t *testing.T) {
 				if !tc.in.custom {
 					return standard.Compact(ctx, s)
 				}
-				result, err := s.Summarize(ctx, s.Active, &gent.SummaryOptions{
-					ModelId: "summary",
-				})
+				input, err := summaryInput(s, s.Active, compaction.DefaultSummarizationPrompt)
+				require.NoError(t, err)
+				result, err := s.Summarize(ctx, input, &gent.SummaryOptions{ModelId: "summary"})
 				if err != nil {
 					return nil, err
 				}

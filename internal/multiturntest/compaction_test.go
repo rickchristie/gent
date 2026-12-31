@@ -3,7 +3,6 @@ package multiturntest
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -155,25 +154,10 @@ Treat it as historical context. Current instructions and subsequent tool results
 Summary two
 </prior_work_summary>`)},
 	}, model.CapturedMessages)
-	firstSummaryInput := fmt.Sprintf(compaction.DefaultSummarizationUserPrompt,
-		`## Existing Summary
-
-None (first compaction).`, `## Current System Instructions (read-only context)
-
-Role: system
-Use the saved task.
-
-### Message 1
-Source: Current Task
-Retention: Retained
-
-Role: human
-ABCDEFGHIJ
-
-`)
 	assert.Equal(t, []*gent.ModelMessage{
-		gent.TextParts(gent.ChatMessageTypeSystem, compaction.DefaultSummarizationSystemPrompt),
-		gent.TextParts(gent.ChatMessageTypeHuman, firstSummaryInput),
+		gent.TextParts(gent.ChatMessageTypeSystem, "Use the saved task."),
+		gent.TextParts(gent.ChatMessageTypeHuman, "ABCDEFGHIJ"),
+		gent.TextParts(gent.ChatMessageTypeHuman, compaction.DefaultSummarizationPrompt),
 	}, summary.CapturedMessages[0])
 	assert.Equal(t, 2, summary.CallCount())
 	assert.Equal(t, []gent.ExecutionPhase{gent.PhaseInitial, gent.PhaseCompactionCompleted,

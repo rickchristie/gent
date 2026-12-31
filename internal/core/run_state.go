@@ -120,6 +120,8 @@ type RunState struct {
 
 // runStateData is the private saved layout. The public RunState cannot expose independently
 // mutable cursor and history fields. Runtime clients and worker resources never enter this value.
+// HistoryOrder must outlive discarded entries. Deriving it from the retained slice length
+// would let new work reuse a position still referenced by the archive.
 type runStateData struct {
 	SchemaVersion       int
 	RunId               string

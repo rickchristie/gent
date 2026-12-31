@@ -6,7 +6,7 @@ accepted an extra `PhaseToolReady` batch with value `1`. Full batch replay and a
 plus a nonempty accepted tail restored `1`, although the last accepted value before failure was `0`.
 The Stop control passed. No data race was reported.
 
-This is an ordering defect under D103. A mutex prevents data races, but the save path must also
+This is an ordering defect. A mutex prevents data races, but the save path must also
 order checkpoint admission against unexpected operation failure.
 
 ## Cause and fix

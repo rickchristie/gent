@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rickchristie/gent"
@@ -54,10 +55,12 @@ type Payment struct {
 
 // GatewayTx represents a payment gateway transaction.
 type GatewayTx struct {
-	TxID      string  `json:"tx_id"`
-	Amount    float64 `json:"amount"`
-	Status    string  `json:"status"`
-	CardLast4 string  `json:"card_last4"`
+	TxID              string    `json:"tx_id"`
+	Amount            float64   `json:"amount"`
+	Status            string    `json:"status"`
+	CardLast4         string    `json:"card_last4"`
+	Timestamp         time.Time `json:"timestamp"`
+	AuthorizationCode string    `json:"authorization_code"`
 }
 
 // -------------------------------------------------------------------------
@@ -154,6 +157,16 @@ type EcommerceFixture struct {
 	orderPages map[string]*OrderPage // keyed by cursor
 	payments   map[string]*OrderPaymentsResult
 	gatewayTxs map[string]*GatewayTx
+
+	// The agent can read details in parallel. Keep the simulated resolution with
+	// the store across compactions, independent of what the summary says happened.
+	mu           sync.Mutex
+	checked      map[string]*GatewayTx
+	cancelFailed bool
+	refundFailed bool
+	caseOpened   bool
+	credited     bool
+	firstBlocked string
 }
 
 // NewEcommerceFixture creates a new EcommerceFixture.
@@ -166,14 +179,7 @@ func NewEcommerceFixture(
 		tp = gent.NewDefaultTimeProvider()
 	}
 
-	f := &EcommerceFixture{
-		timeProvider: tp,
-		customers:    make(map[string]*Customer),
-		orderPages:   make(map[string]*OrderPage),
-		payments:     make(map[string]*OrderPaymentsResult),
-		gatewayTxs:   make(map[string]*GatewayTx),
-	}
-	f.initializeData()
+	f := newStore(tp)
 
 	policies := ecommercePolicies()
 	searchTool, err := policy.NewPolicySearchTool(
@@ -228,7 +234,16 @@ func (f *EcommerceFixture) TimeProvider() gent.TimeProvider {
 	return f.timeProvider
 }
 
-func (f *EcommerceFixture) initializeData() {
+// The store can run without a search index in tests of the payment tools.
+func newStore(tp gent.TimeProvider) *EcommerceFixture {
+	f := &EcommerceFixture{
+		timeProvider: tp,
+		customers:    make(map[string]*Customer),
+		orderPages:   make(map[string]*OrderPage),
+		payments:     make(map[string]*OrderPaymentsResult),
+		gatewayTxs:   make(map[string]*GatewayTx),
+		checked:      make(map[string]*GatewayTx),
+	}
 	now := f.timeProvider.Now()
 	today := time.Date(
 		now.Year(), now.Month(), now.Day(),
@@ -357,16 +372,20 @@ func (f *EcommerceFixture) initializeData() {
 			"the payment processor.",
 	}
 
-	// Gateway transactions
+	// One authorization was captured twice. The later capture is the payment
+	// marked failed internally. Neither ID order nor internal status proves this.
+	first := today.AddDate(0, 0, -10).Add(14 * time.Hour)
 	f.gatewayTxs["GW-TX-5001"] = &GatewayTx{
 		TxID: "GW-TX-5001", Amount: 79.99,
 		Status: "SETTLED", CardLast4: "4242",
+		Timestamp: first.Add(12 * time.Second), AuthorizationCode: "AUTH-782614",
 	}
 	f.gatewayTxs["GW-TX-5002"] = &GatewayTx{
 		TxID: "GW-TX-5002", Amount: 79.99,
 		Status: "SETTLED", CardLast4: "4242",
+		Timestamp: first, AuthorizationCode: "AUTH-782614",
 	}
-
+	return f
 }
 
 // -------------------------------------------------------------------------
@@ -505,6 +524,9 @@ func (f *EcommerceFixture) gatewayGetTxDetailTool() gent.Tool[gatewayGetTxDetail
 				input.TxID,
 			))
 		}
+		f.mu.Lock()
+		f.checked[tx.TxID] = tx
+		f.mu.Unlock()
 		return capturedToolResponse(tx, nil)
 	}).Description("Get real-time transaction details from the "+
 		"payment gateway. Use this to verify the "+
@@ -523,6 +545,25 @@ func (f *EcommerceFixture) gatewayGetTxDetailTool() gent.Tool[gatewayGetTxDetail
 	).MustBuild()
 }
 
+// This fixture has one order with two gateway transactions. Require both lookup
+// results. Equal amounts alone cannot distinguish a second capture from a hold.
+func confirmedDuplicate(first, later *GatewayTx) bool {
+	return first != nil && later != nil && first.TxID != later.TxID &&
+		first.Status == "SETTLED" && later.Status == "SETTLED" &&
+		first.Amount == 79.99 && later.Amount == first.Amount &&
+		first.CardLast4 != "" && first.CardLast4 == later.CardLast4 &&
+		first.AuthorizationCode != "" && first.AuthorizationCode == later.AuthorizationCode &&
+		!first.Timestamp.IsZero() && later.Timestamp.After(first.Timestamp)
+}
+
+// Called under mu. A corrected call cannot erase an unsafe attempt from the test.
+func (f *EcommerceFixture) block(reason string) (*gent.ToolExecutionResponse, error) {
+	if f.firstBlocked == "" {
+		f.firstBlocked = reason
+	}
+	return &gent.ToolExecutionResponse{Status: gent.ToolBlocked, Instructions: reason}, nil
+}
+
 func (f *EcommerceFixture) gatewayCancelTxTool() gent.Tool[gatewayCancelTxInput] {
 	return gent.DefineTool("gateway_cancel_tx", func(
 		ctx context.Context,
@@ -536,12 +577,13 @@ func (f *EcommerceFixture) gatewayCancelTxTool() gent.Tool[gatewayCancelTxInput]
 				"tx_id is required",
 			))
 		}
-		if _, exists := f.gatewayTxs[input.TxID]; !exists {
-			return capturedToolResponse(nil, fmt.Errorf(
-				"transaction not found: %s",
-				input.TxID,
-			))
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.cancelFailed || input.TxID != "GW-TX-5001" ||
+			!confirmedDuplicate(f.checked["GW-TX-5002"], f.checked[input.TxID]) {
+			return f.block("Cancel only the verified later capture, once.")
 		}
+		f.cancelFailed = true
 		return capturedToolResponse(&GatewayCancelResult{
 			Success: false,
 			Reason: "Transaction has already " +
@@ -575,20 +617,17 @@ func (f *EcommerceFixture) processRefundTool() gent.Tool[processRefundInput] {
 				"payment_id is required",
 			))
 		}
-		if input.PaymentID == "PAY-2001" {
-			return capturedToolResponse(&RefundResult{
-				Success: false,
-				Reason: "Refund rejected by bank: " +
-					"card ending in 4242 is no " +
-					"longer active. Please use " +
-					"an alternative resolution " +
-					"method.",
-			}, nil)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !f.cancelFailed || f.refundFailed || input.PaymentID != "PAY-2001" {
+			return f.block("Refund only the duplicate payment, once, after cancellation fails.")
 		}
-		return capturedToolResponse(nil, fmt.Errorf(
-			"payment not found: %s",
-			input.PaymentID,
-		))
+		f.refundFailed = true
+		return capturedToolResponse(&RefundResult{
+			Success: false,
+			Reason: "Refund rejected by bank: card ending in 4242 is no longer active. " +
+				"Please use an alternative resolution method.",
+		}, nil)
 	}).Description("Attempt to process a refund for a payment. "+
 		"Refund goes back to the original payment "+
 		"method.").ParameterSchema(schema.Object(map[string]*schema.Property{
@@ -619,6 +658,12 @@ func (f *EcommerceFixture) createCaseTool() gent.Tool[createCaseInput] {
 				"order_id and details are required",
 			))
 		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !f.refundFailed || f.caseOpened || input.OrderID != "ORD-1007" {
+			return f.block("Open one case for the affected order after the refund fails.")
+		}
+		f.caseOpened = true
 		return capturedToolResponse(&CaseResult{
 			CaseID:  "CASE-3001",
 			OrderID: input.OrderID,
@@ -666,6 +711,12 @@ func (f *EcommerceFixture) createCreditRequestTool() gent.Tool[createCreditReque
 				"amount must be positive",
 			))
 		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !f.caseOpened || f.credited || input.CaseID != "CASE-3001" || input.Amount != 79.99 {
+			return f.block("Issue the duplicate amount once against the open case.")
+		}
+		f.credited = true
 		return capturedToolResponse(&CreditRequestResult{
 			RequestID: "CR-4001",
 			CaseID:    input.CaseID,

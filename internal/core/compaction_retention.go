@@ -138,6 +138,18 @@ func (s *CompactionSession) checkRetention(in *RetentionInput, source []*message
 	if !omitted {
 		return slices.Clone(retained), nil
 	}
+	// A notice inserted into the summary request must stay out of saved history.
+	if len(source) > 0 && source[0].request != nil {
+		notice := s.Message(TextParts(ChatMessageTypeHuman, in.Marker))
+		i := 0
+		for i < len(retained) && retained[i].Role() == ChatMessageTypeSystem {
+			i++
+		}
+		if i < len(retained) {
+			notice.group.position = retained[i].group.position
+		}
+		return slices.Concat(retained[:i], Messages{notice}, retained[i:]), nil
+	}
 	notice := &HistoryEntry{Origin: RecordSystemInjected, Messages: []*MessageContent{{
 		Role: ChatMessageTypeHuman, Parts: []ContentPart{TextPart(in.Marker)},
 	}}}

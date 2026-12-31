@@ -152,9 +152,17 @@ type MessageContent = core.MessageContent
 // Messages must include an unkeyed user message. They can include ordinary assistant dialogue.
 // Gent owns tool exchanges, provider continuations and execution evidence. Keep system messages
 // in Instructions. The Runner freezes the submitted task at admission.
-// WithContextKey marks text-only application data in the human role. The main model sees
-// the key, revision and value. Use stable keys without secrets. Changed values append a
-// complete revision. Standard summarization retains only the latest value for each key.
+//
+// WithContextKey marks text-only application data in the human role. The main and
+// summary models can see its key, version and value. Use stable keys without secrets.
+// A change appends a complete version. Standard compaction keeps only the latest value
+// for each key in the next main request.
+// Omitting a key leaves its active value in place. Equal ordered text parts reuse the same
+// version and, when task order permits, the same position to preserve the prompt prefix.
+// Changing A to B and back to A creates three versions. The earlier values can explain
+// past actions. Check write preconditions against application state even when the model
+// has seen the latest version.
+//
 // Task.SetInitialLoopData captures private data for a new run. Use LoopDataCodec on the
 // queue writer and worker. Admission keeps the data in the checkpoint, outside the prompt.
 type Task = core.Task
@@ -167,7 +175,9 @@ func NewTask(parts ...ContentPart) *Task {
 }
 
 // ValidateTask checks a task before an application stores or queues it. It returns an error for
-// a nil task, invalid instructions, message roles or content, and unmatched tool calls or replies.
+// a nil task, invalid instructions, message roles or content. Even a matched tool request and
+// reply cannot establish that Gent ran the tool. Gent rejects execution evidence on every
+// role, including provider continuations and classified assistant parts inside cached content.
 // It checks file descriptors without changing the task or opening any files. Use
 // CodecRegistry.PrepareTask to store inline files before you queue the task.
 //

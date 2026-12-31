@@ -14,8 +14,11 @@ type CompactionPlan struct {
 
 // Compose concatenates the exact selections supplied by the caller. The main system
 // prefix remains separate. No hidden task, pinned record or correction is appended.
+// Reject competing versions and duplicate sources. Silently choosing one can lose a
+// correction. Comparing content instead could merge two distinct writes with equal replies.
+// Keep each protected group once and keep requests with all of their replies.
 func (s *CompactionSession) Compose(selections ...Messages) (*CompactionPlan, error) {
-	groups, err := s.groups(slices.Concat(selections...))
+	groups, err := s.historyGroups(slices.Concat(selections...))
 	if err != nil {
 		return nil, err
 	}

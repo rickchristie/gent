@@ -5,8 +5,8 @@ subscriber behavior or the accepted savepoint contract.
 
 ## Subscriber cursor at stop
 
-D130 defines `SubscriberStop.LastAcceptedEventSequenceNumber` as the accepted run position when the
-subscription stops. Execution can accept more work after that point. The prior test instead compared
+[`SubscriberStop`](../../subscriber.go) records the accepted position at stop in
+`LastAcceptedEventSequenceNumber`. Execution can accept more work later. The prior test compared
 that cursor with the final completed-turn state. A channel-controlled schedule reproduced the
 failure in all three cases: the stop cursor was 3 and the completed-turn cursor was 7.
 

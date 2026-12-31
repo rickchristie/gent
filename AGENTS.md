@@ -1,6 +1,11 @@
 <critical_behavior>
 # Critical Behavior
 - Gent's Go API can change during development. Follow the persistence rules below for saved data.
+- **Source of truth.** Use code, Go documentation comments and tests as the primary source of
+  truth. Keep requirements documents only during active development. Before completing a feature,
+  document its contracts on the owning APIs, explain design decisions and invariants beside the
+  code, and verify them in tests. Preserve unfinished work separately. Remove the requirements
+  document and update its references. Never require an external decision ID to understand the code.
 - **ALWAYS fully finish your tasks** when executing anything. Never stop to ask "would you like to continue?" or anything similar.
   You are given tasks, fully complete them, don't waste our time. Exception: Destructive actions with irreversible consequences.
 - **ALWAYS verify your work and assumptions**, don't just read the code, actually test what you're doing.
@@ -59,7 +64,7 @@
   errors.Is/errors.As still work. Preserve available source/stack detail; do not invent it. Cleanup
   or diagnostic failures must not mask the main error. Keep raw diagnostics in application
   errors/private records, not model steering. The separate handled-tool, Subscriber, cancellation,
-  storage, and limit contracts still apply. See D103 in [req-multi-turn.md](req-multi-turn.md).
+  storage, and limit contracts still apply.
 - A `Tool.Call` or `Tool.Recover` error ends that operation, not the agent run. Send safe steering
   to the model. Keep raw errors and rejected returns in private diagnostic records.
 - Cancellation, storage failures, and run limits retain their separate run-level contracts.
@@ -69,9 +74,8 @@
   remains usable. Do not require a saved run to use a matching Runner version. Preserve accepted
   evidence and counters. Allow changes to tools, limits, and steering messages. Report an explicit
   result when application-owned data or external provider state cannot be used.
-- **Persistence compatibility.** The next storage baseline is v6. Apply the
-  [approved reset](req-multi-turn.md#storage-reset-to-v6) to all durable documents, including
-  standalone values written by CodecRegistry.Marshal. Remove all v5 compatibility code.
+- **Persistence compatibility.** The [storage baseline](run.go) is v6 for all durable documents,
+  including standalone values written by CodecRegistry.Marshal. Keep v5 compatibility code out.
   Reject older storage versions on all roots before reading their payloads.
   From that baseline, upgrades must read every accepted SaveBatch, RunStateSnapshot,
   and RunView. They can replay old and new batches together, Continue an unfinished turn, and
@@ -116,7 +120,7 @@
   managed-operation, archive, and external-effect contracts. Prove this with tests that use the
   same root save/load code for loops with and without subagents. Remove the old child-context
   feature in the current refactor; defer its replacement until this full contract is supported.
-  See D116 in [req-multi-turn.md](req-multi-turn.md).
+  See the [subagent recovery tests](agents/standard-executor-test.md#future-subagent-recovery).
 - User archive guarantee: when an application correctly stores complete SaveBatch values through
   Recorder.Save at approved savepoints and retains the archive, Gent must reconstruct the complete
   accepted run history in RunView, from the first batch through the last accepted savepoint, without
@@ -133,7 +137,7 @@
   directly from a recovered RunView. The display has its own `displayVersion`, starting at 1.
   Share repeated bodies across the task, history, and effective requests. Preserve each
   occurrence and its source. Opening the explorer reads zero attachments. See the
-  [display contract](req-multi-turn.md#runview-display-json).
+  [display encoder](internal/core/run_view_display.go).
 - Keep the recovery invariant in Go documentation on Recorder and on RunState capture/replay APIs
   when implemented. Custom Next restarts at its entry point on restored data; its author owns safe
   repeated local work and new operations. Gent does not require custom step enums. Preserve accepted

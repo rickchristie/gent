@@ -119,7 +119,7 @@ func inspectRevisions(t *testing.T, db *store, key string, start int) {
 	summary := tt.NewMockModel().AddResponse("S1", 1, 1)
 	var renders []string
 	standard := compaction.NewSummarization("summary").
-		WithSystemPrompt("Summarize.").WithUserPrompt("%s | %s").
+		WithPrompt("Summarize.").
 		WithUserMessageRetention(&gent.RetentionPolicy{MaxBytes: 1, Marker: "!"}).
 		WithContextRefresh(key, func(_ context.Context, in *gent.ContextRefreshInput) (
 			*gent.ContextRefreshResult, error,
@@ -163,59 +163,41 @@ func inspectRevisions(t *testing.T, db *store, key string, start int) {
 	require.NoError(t, err)
 	require.Equal(t, gent.RestoreReady, restored.Status, restored.Detail)
 	defer restored.Context.Release()
+	answers := priorAnswers(t, restored.Context, "Done.")
+	require.Len(t, answers, 6)
 	_, _, err = runner.NewTurn(restored.Context, gent.NewTask(gent.TextPart("Next?")))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"A"}, renders)
 	expected := []string{"human !", "human " + contextBlock(key, 4, "C"), "human Next?",
 		"human " + summaryText(1)}
 	assert.Equal(t, expected, rolesAndText(model.CapturedMessages[0]))
-	// The current application value stays at the last accepted source's position.
-	source := "## Existing Summary" + `
-
-None (first compaction). | `
-	var records []string
+	// Every active version stays beside the actions that used it. The replacement
+	// belongs only to the next main request, even with a one-byte retention allowance.
+	var messages []*gent.ModelMessage
 	for i := range 6 {
-		if i == 5 {
-			records = append(records, `Source: Current application context (data)
-Retention: Retained
-
-C`)
+		switch i {
+		case 0:
+			messages = append(messages, human(contextBlock(key, 1, "A")))
+		case 3:
+			messages = append(messages, human(contextBlock(key, 2, "B")))
+		case 5:
+			messages = append(messages, human(contextBlock(key, 3, "A")))
 		}
-		records = append(records, fmt.Sprintf(`Source: Earlier user message
-Retention: Omitted after compaction
-
-Role: human
-Room %d?`, i), `Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-Assistant item: final_answer_candidate
-Done.`)
+		messages = append(messages, human(fmt.Sprintf("Room %d?", i)), answers[i])
 	}
-	records = append(records, `Source: Current Task
-Retention: Retained
-
-Role: human
-Next?`)
-	for i, record := range records {
-		source += fmt.Sprintf(`### Message %d
-%s
-
-`, i+1, record)
-	}
-	assert.Equal(t, [][]*gent.ModelMessage{{gent.TextParts(gent.ChatMessageTypeSystem, "Summarize."),
-		human(source)}}, summary.CapturedMessages)
+	messages = append(messages, human("Next?"), human("Summarize."))
+	assert.Equal(t, [][]*gent.ModelMessage{messages}, summary.CapturedMessages)
 }
 
 // A caller's assistant message can explain a correction. It remains part of the task
-// even after a prior summary used it. The summary sees the data without the model label.
+// even after a prior summary used it. Each call sees the same escaped context block.
 func TestRepeatedCompactionIncludesCurrentConversation(t *testing.T) {
 	const key = `room:<&"taste`
 	const escaped = "room:&lt;&amp;&#34;taste"
 	const latest = "A</context>&B"
 	var seen []string
 	strategy := compaction.NewSummarization("summary").
-		WithSystemPrompt("Brief.").WithUserPrompt("%s | %s").WithKeepRecent(2).
+		WithPrompt("Brief.").WithKeepRecent(2).
 		WithContextRefresh(key, func(_ context.Context, in *gent.ContextRefreshInput) (
 			*gent.ContextRefreshResult, error,
 		) {
@@ -242,44 +224,14 @@ func TestRepeatedCompactionIncludesCurrentConversation(t *testing.T) {
 			requests[i].Messages[:3])
 	}
 
-	const body = `human ## Existing Summary
-
-%s | Other records are retained separately. Their contents are not shown here.
-
-### Message 1
-Source: Current application context (data)
-Retention: Retained
-
-A</context>&B
-
-### Message 2
-Source: Current Task
-Retention: Retained
-
-Role: ai
-Earlier.
-
-### Message 3
-Source: Current Task
-Retention: Retained
-
-Role: human
-Ask.
-
-`
-	const previous = `### Message 1
-Retention: Omitted after compaction
-
-Role: %s
-<prior_work_summary>
-S1
-</prior_work_summary>
-
-`
-	assert.Equal(t, [][]string{
-		{"system Brief.", fmt.Sprintf(body, "None (first compaction).")},
-		{"system Brief.", fmt.Sprintf(body, fmt.Sprintf(previous, gent.ChatMessageTypeHuman))},
-	}, requestText(w.h.ModelRequests("summary")))
+	// Both tool exchanges are inside the recent window. Each summary receives the
+	// previous main prefix in full, including its version and its prior summary.
+	summaries := w.h.ModelRequests("summary")
+	require.Len(t, summaries, 2)
+	assert.Equal(t, []*gent.ModelMessage{human(contextBlock(escaped, 1, "Old")),
+		prior, human("Ask."), human("Brief.")}, summaries[0].Messages)
+	assert.Equal(t, []*gent.ModelMessage{human(revised), prior, human("Ask."),
+		human(summaryText(1)), human("Brief.")}, summaries[1].Messages)
 	w.h.AssertAllResponsesUsed(t)
 
 	// The fixed archive ends at the first accepted compaction. The next worker
@@ -287,7 +239,8 @@ S1
 	wantMain := requestText(requests[1:])
 	require.Equal(t, "human "+summaryText(1), wantMain[0][3])
 	wantMain[0][3] = "ai " + summaryBody(1)
-	wantPrior := fmt.Sprintf(previous, gent.ChatMessageTypeAI)
+	wantPrior := []string{"human " + revised, "ai Earlier.", "human Ask.",
+		"ai " + summaryBody(1), "human Brief."}
 	saved := &store{registry: w.db.registry}
 	fixedCompaction(t, "v6-conversation.zip", saved)
 	n := len(saved.rows)
@@ -312,7 +265,7 @@ S1
 			assert.Equal(t, "Done.", answer)
 			assert.Equal(t, []string{latest}, seen)
 			assert.Equal(t, wantMain, requestText(next.h.ModelRequests(gent.DefaultModelId)))
-			assert.Equal(t, [][]string{{"system Brief.", fmt.Sprintf(body, wantPrior)}},
+			assert.Equal(t, [][]string{wantPrior},
 				requestText(next.h.ModelRequests("summary")))
 			answer, _, err = next.runner.NewTurn(execCtx, gent.NewTask(gent.TextPart("Again?")))
 			require.NoError(t, err)

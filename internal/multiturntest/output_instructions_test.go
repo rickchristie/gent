@@ -283,14 +283,15 @@ func TestOutputInstructionsSurviveCompactionAndCorrection(t *testing.T) {
 	require.NoError(t, err)
 	defer execCtx.Release()
 	task := gent.NewTask(gent.TextPart("Score the order."))
-	task.Instructions = systemMessages("Use the supplied rubric.")
+	// Only origin identifies automatic guidance. The same text from the caller must survive.
+	task.Instructions = systemMessages("Use the supplied rubric.", out.Instructions())
 	answer, result, err := runner.NewTurn(execCtx, task)
 	require.NoError(t, err)
 	assert.Equal(t, decision{Score: 7}, answer)
 	assert.Equal(t, gent.ExecutionFinished, result.Status)
 	assert.Equal(t, 2, summary.CallCount())
 	require.Len(t, model.CapturedMessages, 2)
-	want := systemMessages("Use the supplied rubric.", out.Instructions())
+	want := systemMessages("Use the supplied rubric.", out.Instructions(), out.Instructions())
 	for _, messages := range model.CapturedMessages {
 		var system []*gent.ModelMessage
 		for i, message := range messages {
@@ -301,6 +302,89 @@ func TestOutputInstructionsSurviveCompactionAndCorrection(t *testing.T) {
 		}
 		assert.Equal(t, want, system)
 	}
+	assertCalls := func(t *testing.T, main, summaries []*gent.ModelCallRequest) {
+		t.Helper()
+		configured := gent.NewModelCallRequest(nil)
+		require.NoError(t, out.Configure(configured))
+		for _, request := range main {
+			assert.Equal(t, want, request.Messages[:len(want)])
+			assert.Equal(t, configured.Options.ResponseSchema, request.Options.ResponseSchema)
+			assert.Equal(t, configured.Options.ResponseMIMEType, request.Options.ResponseMIMEType)
+			assert.Equal(t, configured.Options.ResponseModalities, request.Options.ResponseModalities)
+		}
+		for _, request := range summaries {
+			assert.Equal(t, task.Instructions, request.Messages[:len(task.Instructions)])
+			assert.Equal(t, task.Messages[0], request.Messages[len(task.Instructions)])
+			last := request.Messages[len(request.Messages)-1]
+			assert.Equal(t, gent.TextParts(gent.ChatMessageTypeHuman,
+				compaction.DefaultSummarizationPrompt), last)
+			assert.Nil(t, request.Options.ResponseSchema)
+			assert.Empty(t, request.Options.ResponseMIMEType)
+			assert.Nil(t, request.Options.ResponseModalities)
+			assert.Nil(t, request.Options.Tools)
+		}
+	}
+	assertCalls(t, model.CapturedRequests, summary.CapturedRequests)
+	// The correction and rejected answer form one required group. The second summary
+	// receives both in place. The next main call still receives the originals once.
+	second := model.CapturedMessages[1]
+	require.Len(t, second, len(want)+4)
+	pair := second[len(second)-2:]
+	require.Len(t, pair[0].Parts, 1)
+	candidate := pair[0].Parts[0].(*gent.AssistantContent)
+	assert.Equal(t, &gent.ModelMessage{Role: gent.ChatMessageTypeAI,
+		Parts: []gent.ContentPart{&gent.AssistantContent{
+			Type: gent.AssistantContentFinalAnswerCandidate, MessageId: candidate.MessageId,
+			Content: []gent.ContentPart{gent.TextPart(`{"score":128}`)},
+		}}}, pair[0])
+	assert.Equal(t, gent.ChatMessageTypeHuman, pair[1].Role)
+	require.NotEmpty(t, pair[1].Parts)
+	firstSummary := model.CapturedMessages[0][len(want)+1]
+	prompt := gent.TextParts(gent.ChatMessageTypeHuman, compaction.DefaultSummarizationPrompt)
+	assert.Equal(t, slices.Concat(task.Instructions, task.Messages, []*gent.ModelMessage{firstSummary},
+		pair, []*gent.ModelMessage{prompt}), summary.CapturedMessages[1])
 	view := gent.NewRunView(execCtx.RunId())
 	checkSavedTurn(t, view, store.codecs, store.batches, task, want)
+
+	// Resume immediately before the second compaction. A worker with different admission
+	// settings must still see both saved prefixes, including the caller's repeated text.
+	end := slices.Index(store.phases, gent.PhaseCompactionCompleted) + 1
+	require.Positive(t, end)
+	next := slices.Index(store.phases[end:], gent.PhaseCompactionCompleted)
+	require.Positive(t, next)
+	end += next
+	for _, start := range []int{0, end - 1, end} {
+		t.Run(fmt.Sprintf("snapshot-after-%d", start), func(t *testing.T) {
+			loop := react.NewLoop(gent.DefaultModelId, out)
+			codecs, err := gent.NewConfiguredCodecRegistry(loop)
+			require.NoError(t, err)
+			state := gent.NewRunState(execCtx.RunId())
+			if start != 0 {
+				state = fixtureState(t, codecs, store.states[start-1])
+			}
+			for _, data := range store.batches[start:end] {
+				applyFixtureBatch(t, codecs, data, state.Apply, gent.ApplyApplied)
+			}
+			main := tt.NewMockModel().AddResponse(`{"score":7}`, 8, 1)
+			summaryModel := tt.NewMockModel().WithName("summary").AddResponse("Try a valid score.", 6, 1)
+			worker := executor.NewRunner(loop, &gent.Config{
+				Runtime: gent.NewRuntime(gent.ModelRegistry{
+					gent.DefaultModelId: main, "summary": summaryModel,
+				}),
+				Codecs: codecs, Recorder: &memoryRecorder{codecs: codecs},
+				CompactionTrigger:  eachIterationCompaction{},
+				CompactionStrategy: compaction.NewSummarization("summary"),
+				Limits:             gent.DefaultLimits(),
+			})
+			value, result, err := worker.Resume(t.Context(), state)
+			require.NoError(t, err)
+			assert.Equal(t, decision{Score: 7}, value)
+			assert.Equal(t, gent.ExecutionFinished, result.Status)
+			require.Len(t, main.CapturedRequests, 1)
+			require.Len(t, summaryModel.CapturedRequests, 1)
+			assertCalls(t, main.CapturedRequests, summaryModel.CapturedRequests)
+			assert.Equal(t, summary.CapturedMessages[1:], summaryModel.CapturedMessages)
+			assert.Equal(t, model.CapturedMessages[1:], main.CapturedMessages)
+		})
+	}
 }

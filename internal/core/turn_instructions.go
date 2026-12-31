@@ -3,6 +3,9 @@ package gent
 import "slices"
 
 // Resolve the prefix exactly once at admission. Continue uses the saved effective messages.
+// Keep the submitted task as the source for summary calls. A caller instruction can equal
+// the generated output guidance byte for byte. Filtering by text or asking a new worker's
+// output processor to reconstruct the old prefix could change the caller's instructions.
 func prepareTurnPrefix[T any](
 	execCtx *ExecutionContext, loop Loop[T], caller []*ModelMessage,
 ) ([]*ModelMessage, error) {

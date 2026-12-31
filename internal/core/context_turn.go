@@ -49,16 +49,8 @@ func ValidateTask(task *Task) error {
 	if task.InitialLoopData != nil && !validLoopData(task.InitialLoopData) {
 		return errors.New("gent: invalid initial LoopData")
 	}
-	for i, message := range task.Instructions {
-		if message == nil || message.Role != ChatMessageTypeSystem {
-			return fmt.Errorf("Instructions[%d] must be a system message", i)
-		}
-		if message.ContextKey != "" {
-			return fmt.Errorf("Instructions[%d] cannot have a context key", i)
-		}
-		if err := validateTaskMessage(message); err != nil {
-			return fmt.Errorf("Instructions[%d]: %w", i, err)
-		}
+	if err := validateInstructions(task.Instructions); err != nil {
+		return err
 	}
 	keys := map[string]bool{}
 	userInput := false
@@ -91,6 +83,21 @@ func ValidateTask(task *Task) error {
 		return errors.New("Task.Messages must contain at least one user message")
 	}
 	return validateTaskFiles(task)
+}
+
+func validateInstructions(instructions []*ModelMessage) error {
+	for i, message := range instructions {
+		if message == nil || message.Role != ChatMessageTypeSystem {
+			return fmt.Errorf("Instructions[%d] must be a system message", i)
+		}
+		if message.ContextKey != "" {
+			return fmt.Errorf("Instructions[%d] cannot have a context key", i)
+		}
+		if err := validateTaskMessage(message); err != nil {
+			return fmt.Errorf("Instructions[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 func (execCtx *ExecutionContext) admitTurn(
@@ -131,6 +138,7 @@ func (execCtx *ExecutionContext) admitTurn(
 	execCtx.turnId, execCtx.turnOpen = "turn:"+randomIdentity(), true
 	execCtx.savedTask = encoded
 	execCtx.instructions = prefix
+	execCtx.taskInstructions = task.Instructions
 	execCtx.endTime = time.Time{}
 	execCtx.result, execCtx.acceptedValue, execCtx.refusal, execCtx.finalResult = nil, nil, nil, nil
 	execCtx.finalContentSource = nil

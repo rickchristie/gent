@@ -245,6 +245,9 @@ func textTag(pointer bool) string {
 	return textValueTag
 }
 
+// Only reuse text that a worker with this RunStateSnapshot can supply. If compaction
+// discarded the last retained occurrence, a later batch must define the body again even
+// when the full archive still has it. Otherwise the two replay paths would disagree.
 func (state *RunState) textPrefix(codecs *CodecRegistry) (map[string]string, error) {
 	if state == nil {
 		return nil, nil

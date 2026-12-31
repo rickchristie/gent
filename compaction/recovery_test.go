@@ -127,9 +127,9 @@ func TestFixedCompactionReceipts(t *testing.T) {
 		assert.Equal(t, "Done.", answer)
 		// The first new call reads the saved assistant summary. The second reads a new user summary.
 		assert.Equal(t, [][]string{
-			wantSummary(id, 3, []int{3}, "carry", true, gent.ChatMessageTypeAI),
-			wantSummary(id, 4, []int{4}, "carry", true, gent.ChatMessageTypeHuman),
-		}, requestText(h.ModelRequests("summary")))
+			wantSummary(id, 3, []int{3}, "carry", gent.ChatMessageTypeAI),
+			wantSummary(id, 4, []int{4}, "carry", gent.ChatMessageTypeHuman),
+		}, summaryTrace(h.ModelRequests("summary")))
 		followup := gent.NewTask(gent.TextPart("Next?"))
 		answer, _, err = runner.NewTurn(execCtx, followup)
 		execCtx.Release()

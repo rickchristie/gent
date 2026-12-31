@@ -2,8 +2,8 @@
 
 Use these rules for executor, context, lifecycle, statistics, and limit tests. Agent-specific limit
 coverage belongs in `agents/<agent_name>/agent_executor_limits_test.go`. General rules in
-[AGENTS.md](../AGENTS.md) also apply. The locked contract is in
-[req-multi-turn.md](../req-multi-turn.md); [history](../docs/content/storage/history.md) explains the public flow.
+[AGENTS.md](../AGENTS.md) also apply. Check the [Runner](../executor/executor.go) and
+[Recorder](../run.go) contracts. [History](../docs/content/storage/history.md) explains the flow.
 
 Tests must prove behavior visible to an application. Use public NewTurn, Continue, Restore, and
 Recorder flows. Internal reducer tests can isolate format validation, but cannot replace the public
@@ -100,6 +100,20 @@ repeat.
 Verify the original provider response and processed accepted answer both remain in the archive, with
 correct source IDs. A rejected candidate never becomes accepted output. Provider continuation and a
 later NewTurn need separate coverage, including both restore paths and repeated rejections.
+Compare the next native request for each adapter, including roles, phases, signatures and
+tool identities. A portable classification alone cannot prove that continuation works.
+
+## Compaction checks
+
+- Compare the summary request with the next main request. Give a caller instruction and
+  automatic output guidance identical text. Test both replay paths with a different worker
+  configuration. See the [instruction tests](../internal/multiturntest/output_instructions_test.go).
+- Keep a tool exchange through several passes, move it out of the recent window, then
+  restore. Check coverage by identity with two identical calls, a changed Hook request and
+  a discarded summary. Compare both the active selection and the archived original.
+- Check the cutoff at the exact byte allowance and one byte over. Include a file, a repeated
+  key, a task with assistant dialogue and a correction that would change meaning if clipped.
+  Compare the complete output of [the retention policy](../compaction/user_retention_test.go).
 
 ## Statistics and limits
 
@@ -140,8 +154,32 @@ not assume every response resets consecutive call errors.
 - Hooks run synchronously and can change only effective operation inputs. Compare the full frozen
   request/input seen by the operation and the saved archive. A failed Hook blocks the operation.
 - Race capture against later saves and prove the captured value remains stable and independent.
-- Share configured services across contexts and test normal cleanup after repeated use. No child
-  hierarchy exists in this refactor; future subagent coverage must meet D116.
+- Share configured services across contexts and test normal cleanup after repeated use.
+
+## Future live user steering
+
+Gent does not yet accept live user corrections. When adding this feature, test corrections in
+two turns, repeated compaction, a pause and both recovery paths. Give a queued correction, an
+accepted correction and generated guidance identical text. Only the accepted correction belongs
+with the current task. Verify the original submission separately in RunView.
+
+## Future subagent recovery
+
+Gent does not yet support managed subagents. Before adding them, test a custom loop with two
+reviewers that check the same fixed commit. Use the same root save and load helper as a single
+loop. Application code must never discover, replay or restart children separately.
+
+- Compare full replay with a RunStateSnapshot and its accepted tail at every savepoint. Include
+  sequential, parallel and nested work. Compare identities, dependencies, tasks, results, custom
+  data, counters, accepted event order, subscriber identities and the complete RunView.
+- Interrupt one review after the other finishes. Continue the unfinished work and reuse the
+  accepted result without repeating task admission, model calls, tools or output processing.
+- Interrupt an external write before its result save. Cover Completed, NotStarted and Unresolved.
+  Restart again after recovery acceptance and check that Gent reuses the report.
+- Exercise Continue, NewTurn after root completion and further child turns. Change compatible
+  code and limits. Verify that exhausted limits still apply and unexpected failures propagate.
+- Use barriers to prove overlap during capture, blocked saves and custom data changes. Check
+  uncertain commits, cancellation, publication after acceptance and cleanup on repeated release.
 
 ## Locations and verification
 

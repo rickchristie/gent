@@ -1,10 +1,8 @@
 # Saved document format
 
-This report describes the released v5 format and run schema 8 under
-[D149](../../req-multi-turn.md#storage-compatibility-from-v5). The v5 reader rejects storage
-v4 and earlier. The [approved v6 reset](../../req-multi-turn.md#storage-reset-to-v6)
-supersedes this report's compatibility rules for the next implementation. The measurements
-below cover earlier formats and do not describe the size of v5 runs.
+This report describes the released v5 format and run schema 8. The v5 reader rejected v4 and
+earlier. The [v6 baseline](../../run.go) supersedes these compatibility rules. The current
+reader rejects v5. The measurements below cover formats that preceded v5.
 
 ## Run documents in v5
 
@@ -473,7 +471,7 @@ constructing the output buffer or hashing it. It runs the same codec and expansi
 
 ## Reading old runs after an upgrade
 
-Under D149, releases within the v5 baseline must read the original documents and append new
+Releases within the v5 baseline had to read the original documents and append new
 batches to the recovered run without a storage migration. Keep the appropriate historical reader
 and convert Gent-owned data in memory as necessary. Application code continues to use
 `Unmarshal`, `UnmarshalRunState`, `Apply`, and `Restore`.
@@ -487,14 +485,14 @@ Verify the fixed compatibility corpus before releasing any of these changes.
 
 The application supplies readers for its own custom payloads and the bindings needed to recover an
 external operation. Storage v1 through v4 and the earlier unversioned wrappers predate the
-baseline. D149 requires the RunState loader to report Incompatible for an unsupported format.
+baseline. The v5 RunState loader reports Incompatible for an unsupported format.
 Damaged v5 data is Invalid. An application decoder failure retains its operation error.
 
 ## Requirements review and checks
 
 The final verification report is recorded in
-[RunStateSnapshot size review](run-state-codec-size.md). The review must check the current
-[multi-turn requirements](../../req-multi-turn.md), including the recovery and archive invariants,
+[RunStateSnapshot size review](run-state-codec-size.md). The review covers
+[recovery and archive invariants](../../run.go),
 ownership, custom data, typed results, savepoint coverage, native content, and concurrent use.
 
 Run the repeatable cost comparison with:

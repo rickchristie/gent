@@ -72,6 +72,13 @@ func (runner *Runner[T]) Restore(
 // effective instructions, and declared turn reset before dependent work. It keeps run counters,
 // custom run data, active history, and the last completed result. Busy does not admit a task.
 // An idle unfinished turn is recovered as needed, then canceled in the same save as new admission.
+// Recovery accounts for possible external effects without running queued actions to finish the
+// old task. Its cancellation becomes the last completed outcome. NewTurn returns the result of
+// the new task. New turn limits start at admission. An exhausted run limit still applies.
+//
+// If admission is uncertain, read the accepted head under the application's writer lease.
+// Continue the new turn if it was admitted. Submitting it again could cancel it and run a
+// second copy. If the transition did not commit, the prior turn remains available.
 //
 // Use [gent.ValidateTask] to reject invalid input before queuing work. NewTurn always checks the
 // task again before admission. Only the first task can set initial LoopData. Its registered
@@ -93,6 +100,11 @@ func (runner *Runner[T]) NewTurn(
 // usable configuration. Required recovery runs before Loop.Next. NoActiveTurn means no unfinished
 // turn exists. A clean Stop or limit pause keeps the handle reusable. An unexpected failure needs
 // restoration. Live/accepted subscribers and mutable Hooks follow the same path as NewTurn.
+//
+// A Hook, Loop, request or output processing failure ends the attempt with zero T, a nil
+// result and a wrapped error. Gent never saves a terminal outcome for that failure. Repair
+// the cause and restore the accepted head before continuing. A handled tool error can
+// instead supply safe feedback to the model. Keep the private cause out of that feedback.
 func (runner *Runner[T]) Continue(
 	execCtx *gent.ExecutionContext,
 ) (

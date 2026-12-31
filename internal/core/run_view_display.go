@@ -17,6 +17,11 @@ import (
 // registry that replayed the view. It reads the public view directly and performs no file I/O.
 // Each document owns its shared values. A failed application codec marks only its field as
 // unavailable. The host controls access to prompts and diagnostics. Use Marshal for recovery.
+//
+// Keep the public paths, message order and source identities even when the wire format shares
+// a body. A Hook can change one occurrence. The explorer must still resolve each independently.
+// Bump displayVersion if a path or its meaning changes. HTTP compression reduces transfer size
+// but cannot remove duplicate values from the JSON the browser must parse.
 func (r *CodecRegistry) MarshalRunViewDisplay(view *RunView) ([]byte, error) {
 	if view == nil {
 		return nil, errors.New("gent: cannot display a nil RunView")

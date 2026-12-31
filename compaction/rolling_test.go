@@ -28,6 +28,25 @@ func requestText(reqs []*gent.ModelCallRequest) [][]string {
 	return out
 }
 
+// ContentText skips tool parts. Include their identities and values so coverage checks
+// detect the wrong exchange even when calls have identical names and replies.
+func summaryTrace(requests []*gent.ModelCallRequest) [][]string {
+	out := requestText(requests)
+	for i, r := range requests {
+		for j, message := range r.Messages {
+			for _, part := range message.Parts {
+				switch v := part.(type) {
+				case *gent.ModelToolCallRequest:
+					out[i][j] += v.ID + " " + v.FunctionCall.Name + " " + v.FunctionCall.Arguments
+				case *gent.ModelToolCallResponse:
+					out[i][j] += v.ToolCallID() + " " + v.Name() + " " + gent.ContentText(v.Parts())
+				}
+			}
+		}
+	}
+	return out
+}
+
 type viewOfPass struct {
 	Prior    []string
 	Pairs    []string
@@ -83,12 +102,14 @@ func (x *observer) Compact(
 	}
 	older, recent := s.Split(s.Work, n)
 	if n == 2 {
-		// Deliberately give all work to Summarize, including two verbatim exchanges.
+		// Deliberately give all work to SummaryMessages, including two verbatim exchanges.
 		older = s.Work
 	}
-	result, err := s.Summarize(ctx, s.InOrder(s.ActiveSummaries, s.Users, older),
-		&gent.SummaryOptions{ModelId: "summary",
-			SystemPrompt: "Summarize.", UserPrompt: "%s | %s"})
+	messages, err := summaryInput(s, s.InOrder(s.ActiveSummaries, s.Users, older), "Summarize.")
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.Summarize(ctx, messages, &gent.SummaryOptions{ModelId: "summary"})
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +149,7 @@ func rollingRunner(
 	db := &store{registry: gent.NewCodecRegistry()}
 	require.NoError(t, chain.RegisterCodecs(db.registry))
 	settings := compaction.NewSummarization("summary").
-		WithSystemPrompt("Summarize.").WithUserPrompt("%s | %s")
+		WithPrompt("Summarize.")
 	if style == "recent" {
 		settings.WithKeepRecent(1)
 	}
@@ -177,67 +198,28 @@ const first = "Earlier input that will not fit."
 const second = "Help now."
 
 func wantSummary(
-	run string, round int, calls []int, style string, external bool, priorRole gent.ChatMessageType,
+	run string, round int, calls []int, style string, priorRole gent.ChatMessageType,
 ) []string {
-	var kept, omitted, separate string
-	if !external {
-		kept = `
-Retention: Retained`
-		omitted = `
-Retention: Omitted after compaction`
-		if style == "recent" {
-			separate = `Other records are retained separately. Their contents are not shown here.
-
-`
-		}
+	messages := []string{"system Rules.", "human " + first, "human " + second}
+	if style == "hook" && round == 1 {
+		messages[1] = "human Hook changed input"
 	}
-	prev := "None (first compaction)."
 	if round > 1 {
-		prev = fmt.Sprintf(`### Message 1%s
-
-Role: %s
-%s
-
-`, omitted, priorRole, summaryBody(round-1))
+		previous := summaryText(round - 1)
+		if priorRole == gent.ChatMessageTypeAI {
+			previous = summaryBody(round - 1)
+		}
+		messages = append(messages, string(priorRole)+" "+previous)
 	}
-	buf := fmt.Sprintf(`human ## Existing Summary
-
-%s | ## Current System Instructions (read-only context)
-
-Role: system
-Rules.
-
-`, prev) + separate
-	human := []string{first, second}
-	for i, text := range human {
-		buf += fmt.Sprintf(`### Message %d
-Source: Current Task%s
-
-Role: human
-%s
-
-`, i+1, kept, text)
-	}
-	for i, j := range calls {
+	for _, j := range calls {
 		id := label(run, j)
 		text := "Saved."
 		if style == "vary" {
 			text = fmt.Sprintf("Saved %d.", j)
 		}
-		buf += fmt.Sprintf(`### Message %d
-Source: Agent execution%s
-
-Role: ai
-Tool call %q: remember
-  Requested arguments: {}
-  Tool result for %q: %s
-
-`, len(human)+i+1, omitted, id, id, text)
+		messages = append(messages, "ai "+id+" remember {}", "tool "+id+" remember "+text)
 	}
-	if style == "hook" && round == 1 {
-		buf = "human Hook changed input"
-	}
-	return []string{"system Summarize.", buf}
+	return append(messages, "human Summarize.")
 }
 
 type outcome struct {
@@ -281,7 +263,7 @@ func TestRollingSummary(t *testing.T) {
 				h.AssertAllResponsesUsed(t)
 				id := db.rows[0].Batch(t, db.registry).RunId
 				view := genttest.FromStoredBatches(t, db.registry, id, db.rows).RunView(t)
-				got := outcome{Active: o.seen, Summary: requestText(h.ModelRequests("summary")),
+				got := outcome{Active: o.seen, Summary: summaryTrace(h.ModelRequests("summary")),
 					Main: requestText(h.ModelRequests(gent.DefaultModelId))}
 				for _, entry := range view.History.Entries {
 					if entry.Kind == gent.HistorySummary {
@@ -301,7 +283,7 @@ func TestRollingSummary(t *testing.T) {
 					want.Active = append(want.Active, pass)
 					want.Archive = append(want.Archive, summaryText(n))
 					want.Summary = append(want.Summary,
-						wantSummary(id, n, ids, ex.in.style, external, gent.ChatMessageTypeHuman))
+						wantSummary(id, n, ids, ex.in.style, gent.ChatMessageTypeHuman))
 					main := []string{"system Rules.", "human " + first, "human " + second,
 						"human " + summaryText(n)}
 					for i := 0; i < min(n, ex.want.keep); i++ {
@@ -332,7 +314,7 @@ func afterSecond(t *testing.T, db *store, id, style string, want outcome, extern
 		require.Equal(t, "Done.", answer)
 		h.AssertAllResponsesUsed(t)
 		assert.Equal(t, want.Active[2:], o.seen)
-		assert.Equal(t, want.Summary[2:], requestText(h.ModelRequests("summary")))
+		assert.Equal(t, want.Summary[2:], summaryTrace(h.ModelRequests("summary")))
 		assert.Equal(t, want.Main[2:], requestText(h.ModelRequests(gent.DefaultModelId)))
 		all := append(append([]gent.StoredBatch{}, rows...), rest.rows...)
 		view := genttest.FromStoredBatches(t, rest.registry, id, all).RunView(t)

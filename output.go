@@ -8,6 +8,9 @@ import (
 // the nonempty text from Instructions as the final system message. Keep Instructions free
 // of side effects. Restore and Continue use the saved text. Configure requests native controls
 // independently. Process receives a complete candidate after native completion checks.
+// Processing and validation can repeat if the worker stops before acceptance. Keep external
+// writes in managed tools that can check the outcome of an interrupted call. Once the answer
+// is accepted, restoration reads the saved value without running these callbacks again.
 // Implementations must support concurrent calls after configuration is complete.
 type Output[T any] = core.Output[T]
 

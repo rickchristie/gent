@@ -3,7 +3,6 @@ package compaction
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -365,9 +364,8 @@ Summary with text only
 		{
 			name: "custom prompt is used",
 			input: input{
-				keepRecent: 0,
-				customPrompt: `Summarize: %s
-%s`,
+				keepRecent:    0,
+				customPrompt:  "Keep the exact record IDs.",
 				scratchpad:    []*gent.HistoryEntry{makeIter("x")},
 				modelResponse: "Custom summarized",
 			},
@@ -515,16 +513,15 @@ Custom summarized
 	}
 }
 
-// Verify both blocks in full. Pinned and recent activity must follow the summary in
-// the agent request. The summary model receives only the notice about that activity.
+// Pinned work goes to both models. Only the main model sees recent work.
+// Old assistant summaries keep their role.
 func TestSummarization_PromptContent(t *testing.T) {
 	type input struct {
 		records []*gent.HistoryEntry
 		recent  int
 	}
 	type expected struct {
-		previous string
-		selected string
+		messages []*gent.ModelMessage
 		tail     []*gent.HistoryEntry
 		err      error
 	}
@@ -533,79 +530,43 @@ func TestSummarization_PromptContent(t *testing.T) {
 		in   input
 		want expected
 	}
-
-	const first = `## Existing Summary
-
-None (first compaction).`
-	const activity = `### Message 1
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-step 1
-
-`
-	previous := makeIter(`<prior_work_summary>
+	const old = `<prior_work_summary>
 old summary text
-</prior_work_summary>`)
+</prior_work_summary>`
+	const plain = `# prior_work_summary
+Payment is pending.`
+	previous := makeIter(old)
 	previous.Origin = gent.RecordCompactedSynthetic
-	markdown := makeIter(`# prior_work_summary
-Payment is pending.`)
+	markdown := makeIter(plain)
 	markdown.Origin = gent.RecordCompactedSynthetic
-	pinned := makePinnedIter("secret pinned data")
+	pinned := makePinnedIter("budget approved")
 	recent := makeIter("recent result")
-
+	ai := func(text string) *gent.ModelMessage {
+		return gent.TextParts(gent.ChatMessageTypeAI, text)
+	}
+	request := gent.TextParts(gent.ChatMessageTypeHuman, DefaultSummarizationPrompt)
 	for _, tc := range []testCase{
 		{"first pass", input{[]*gent.HistoryEntry{makeIter("step 1")}, 0},
-			expected{first, activity, nil, nil}},
+			expected{[]*gent.ModelMessage{ai("step 1"), request}, nil, nil}},
 		{"previous summary", input{[]*gent.HistoryEntry{previous, makeIter("step 1")}, 0},
-			expected{`## Existing Summary
-
-### Message 1
-Retention: Omitted after compaction
-
-Role: ai
-<prior_work_summary>
-old summary text
-</prior_work_summary>
-
-`, activity, nil, nil}},
+			expected{[]*gent.ModelMessage{ai(old), ai("step 1"), request}, nil, nil}},
 		{"saved Markdown summary", input{[]*gent.HistoryEntry{markdown, makeIter("step 1")}, 0},
-			expected{`## Existing Summary
-
-### Message 1
-Retention: Omitted after compaction
-
-Role: ai
-# prior_work_summary
-Payment is pending.
-
-`, activity, nil, nil}},
+			expected{[]*gent.ModelMessage{ai(plain), ai("step 1"), request}, nil, nil}},
+		{"only pinned", input{[]*gent.HistoryEntry{pinned}, 5},
+			expected{[]*gent.ModelMessage{ai("budget approved"), request},
+				[]*gent.HistoryEntry{pinned}, nil}},
 		{"pinned and recent", input{[]*gent.HistoryEntry{
 			makeIter("step 1"), pinned, makeIter("step 2"), recent,
-		}, 1}, expected{first, `Other records are retained separately. Their contents are not shown here.
-
-` + activity + `### Message 2
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-step 2
-
-`, []*gent.HistoryEntry{pinned, recent}, nil}},
+		}, 1}, expected{[]*gent.ModelMessage{ai("step 1"), ai("budget approved"), ai("step 2"), request},
+			[]*gent.HistoryEntry{pinned, recent}, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			model := tt.NewMockModel().AddResponse("updated", 10, 5)
-			strategy := NewSummarization(gent.DefaultModelId).
-				WithKeepRecent(tc.in.recent)
+			strategy := NewSummarization(gent.DefaultModelId).WithKeepRecent(tc.in.recent)
 			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
 			setTestRecords(t, execCtx, tc.in.records)
 			assert.Equal(t, tc.want.err, applyTestCompaction(execCtx, strategy))
-			user := fmt.Sprintf(DefaultSummarizationUserPrompt, tc.want.previous, tc.want.selected)
-			assert.Equal(t, [][]*gent.ModelMessage{{
-				gent.TextParts(gent.ChatMessageTypeSystem, DefaultSummarizationSystemPrompt),
-				gent.TextParts(gent.ChatMessageTypeHuman, user),
-			}}, model.CapturedMessages)
+			assert.Equal(t, [][]*gent.ModelMessage{tc.want.messages}, model.CapturedMessages)
 			result := makeIter(summaryIntro + `<prior_work_summary>
 updated
 </prior_work_summary>`)
@@ -617,10 +578,45 @@ updated
 	}
 }
 
-// Check the single-message option without relying on a system role. Caller templates
-// must receive the same complete inputs as the built-in split prompt.
-func TestSummarization_WithPromptSingleMessage(t *testing.T) {
-	type input struct{ template string }
+// A correction stays visible to both models until the loop consumes it. After release,
+// the selected summary already represents that group. Treat it like other covered work.
+func TestSummarizationRequiredGroupAfterRelease(t *testing.T) {
+	model := tt.NewMockModel().AddResponse("First", 1, 1).
+		AddResponse("Second", 1, 1).AddResponse("Third", 1, 1)
+	execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
+	defer execCtx.Release()
+	strategy := NewSummarization(gent.DefaultModelId).WithPrompt("Summarize.")
+	group := &gent.HistoryEntry{Messages: []*gent.MessageContent{
+		{Role: gent.ChatMessageTypeAI, Parts: []gent.ContentPart{gent.TextPart("Bad score")}},
+		{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{gent.TextPart("Correct it.")}},
+	}}
+	if !assert.NoError(t, execCtx.AppendRequiredRecord(group)) ||
+		!assert.NoError(t, applyTestCompaction(execCtx, strategy)) ||
+		!assert.NoError(t, applyTestCompaction(execCtx, strategy)) {
+		return
+	}
+	execCtx.ReleaseRequiredRecords()
+	if !assert.NoError(t, applyTestCompaction(execCtx, strategy)) {
+		return
+	}
+	candidate := gent.TextParts(gent.ChatMessageTypeAI, "Bad score")
+	correction := gent.TextParts(gent.ChatMessageTypeHuman, "Correct it.")
+	prompt := gent.TextParts(gent.ChatMessageTypeHuman, "Summarize.")
+	first := gent.TextParts(gent.ChatMessageTypeHuman, summaryIntro+`<prior_work_summary>
+First
+</prior_work_summary>`)
+	second := gent.TextParts(gent.ChatMessageTypeHuman, summaryIntro+`<prior_work_summary>
+Second
+</prior_work_summary>`)
+	assert.Equal(t, [][]*gent.ModelMessage{
+		{candidate, correction, prompt},
+		{first, candidate, correction, prompt},
+		{second, prompt},
+	}, model.CapturedMessages)
+}
+
+func TestSummarization_WithPrompt(t *testing.T) {
+	type input struct{ prompt string }
 	type expected struct {
 		text string
 		err  error
@@ -630,43 +626,20 @@ func TestSummarization_WithPromptSingleMessage(t *testing.T) {
 		in   input
 		want expected
 	}
-	const blocks = `## Existing Summary
-
-None (first compaction).
-
-## Selected records
-
-### Message 1
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-test data
-
-`
+	const literal = `Keep 100% of the references.
+Preserve literal %s and %[2]s.`
 	for _, tc := range []testCase{
-		{"custom", input{`Custom: %s
-
-## Selected records
-
-%s`}, expected{"Custom: " + blocks, nil}},
-		{"combined", input{DefaultSummarizationPrompt}, expected{DefaultSummarizationSystemPrompt + `
-
-<source_records>
-` + blocks + `
-</source_records>
-
-Write the updated handoff using the instructions above the records. Keep prior decisions,
-current constraints and confirmed results distinct. Return only the completed handoff.`, nil}},
+		{"literal", input{literal}, expected{literal, nil}},
+		{"default", input{""}, expected{DefaultSummarizationPrompt, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			model := tt.NewMockModel().AddResponse("custom summary", 10, 5)
-			strategy := NewSummarization(gent.DefaultModelId).
-				WithPrompt(tc.in.template)
+			strategy := NewSummarization(gent.DefaultModelId).WithPrompt("old").WithPrompt(tc.in.prompt)
 			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
 			setTestRecords(t, execCtx, []*gent.HistoryEntry{makeIter("test data")})
 			assert.Equal(t, tc.want.err, applyTestCompaction(execCtx, strategy))
 			assert.Equal(t, [][]*gent.ModelMessage{{
+				gent.TextParts(gent.ChatMessageTypeAI, "test data"),
 				gent.TextParts(gent.ChatMessageTypeHuman, tc.want.text),
 			}}, model.CapturedMessages)
 		})

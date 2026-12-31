@@ -2,6 +2,7 @@ package compaction_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -14,13 +15,17 @@ import (
 	"github.com/rickchristie/gent/output"
 	"github.com/rickchristie/gent/toolchain"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSummarization_NativeToolEvidence(t *testing.T) {
-	type input struct{ content string }
+	type input struct {
+		content string
+		kind    gent.AssistantContentType
+	}
 	type expected struct {
-		prompt string
-		err    error
+		omitFirst bool
+		err       error
 	}
 	type testCase struct {
 		name     string
@@ -28,57 +33,13 @@ func TestSummarization_NativeToolEvidence(t *testing.T) {
 		expected expected
 	}
 	cases := []testCase{
-		{"calls without assistant text", input{}, expected{`## Existing Summary
-
-None (first compaction).
-### Message 1
-Source: Current Task
-Retention: Retained
-
-Role: human
-Read both records.
-
-### Message 2
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-Assistant item: intermediary
-
-Tool call "call-a": lookup
-  Requested arguments: {"id":7}
-  Tool result for "call-a": record 7
-Tool call "call-b": lookup
-  Requested arguments: {"id":8}
-  Tool result for "call-b": record 8
-
-`, nil}},
-		{"calls with assistant text", input{"I will read both records."},
-			expected{`## Existing Summary
-
-None (first compaction).
-### Message 1
-Source: Current Task
-Retention: Retained
-
-Role: human
-Read both records.
-
-### Message 2
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-Assistant item: intermediary
-I will read both records.
-Tool call "call-a": lookup
-  Requested arguments: {"id":7}
-  Tool result for "call-a": record 7
-Tool call "call-b": lookup
-  Requested arguments: {"id":8}
-  Tool result for "call-b": record 8
-
-`, nil}},
+		{"calls without assistant text", input{"", gent.AssistantContentIntermediary}, expected{}},
+		{"calls with assistant text", input{"I will read both records.",
+			gent.AssistantContentIntermediary}, expected{}},
+		{"empty thinking before calls", input{"", gent.AssistantContentReasoning},
+			expected{omitFirst: true}},
+		{"reasoning before calls", input{"provider note", gent.AssistantContentReasoning},
+			expected{omitFirst: true}},
 	}
 	for _, test := range cases {
 		t.Run(
@@ -96,7 +57,7 @@ Tool call "call-b": lookup
 								Parts: append(
 									[]gent.ContentPart{
 										&gent.AssistantContent{
-											Type:      gent.AssistantContentIntermediary,
+											Type:      test.input.kind,
 											MessageId: "answer",
 											Content: []gent.ContentPart{
 
@@ -146,14 +107,28 @@ Tool call "call-b": lookup
 					if !assert.NoError(t, err) {
 						return
 					}
-					strategy := compaction.NewSummarization("summary").WithPrompt(`%s
-%s`)
+					strategy := compaction.NewSummarization("summary").WithPrompt("Summarize.")
 					update, err := core.ProposeCompaction(execCtx, strategy)
 					if !assert.Equal(t, test.expected.err, err) {
 						return
 					}
-					assert.Equal(t, [][]*gent.ModelMessage{{gent.TextParts(gent.ChatMessageTypeHuman,
-						test.expected.prompt)}}, summary.CapturedMessages)
+					if !assert.Len(t, original, 2) || !assert.Len(t, original[1].Messages, 3) {
+						return
+					}
+					want := []*gent.ModelMessage{human("Read both records.")}
+					for i, m := range original[1].Messages {
+						parts := m.Parts
+						if i == 0 && test.expected.omitFirst {
+							require.Len(t, parts, 3)
+							assert.Equal(t, []gent.ContentPart{gent.TextPart(test.input.content)},
+								gent.AssistantParts(parts, gent.AssistantContentReasoning))
+							parts = parts[1:]
+						}
+						want = append(want, &gent.ModelMessage{Role: m.Role, Parts: parts})
+					}
+					want = append(want, human("Summarize."))
+					assert.Equal(t, [][]*gent.ModelMessage{want}, summary.CapturedMessages)
+					assert.Empty(t, summary.CapturedRequests[0].Options.Tools)
 					assert.NoError(t, execCtx.UpdateHistory(*update))
 					active, err := execCtx.Scratchpad()
 					if !assert.NoError(t, err) || !assert.Len(t, active, 2) {
@@ -202,27 +177,16 @@ func TestSummarization_TextAndMedia(t *testing.T) {
 			gent.TextContent{Text: "The image has two records."},
 		}},
 	}}, true))
-	strategy := compaction.NewSummarization(gent.DefaultModelId).WithPrompt(`%s
-%s`)
+	strategy := compaction.NewSummarization(gent.DefaultModelId).WithPrompt("Summarize.")
 	_, err := core.ProposeCompaction(execCtx, strategy)
 	assert.NoError(t, err)
-	assert.Equal(t, [][]*gent.ModelMessage{{gent.TextParts(gent.ChatMessageTypeHuman,
-		`## Existing Summary
-
-None (first compaction).
-### Message 1
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: human
-Read the image.
-Role: ai
-The image has two records.
-
-`), &gent.ModelMessage{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
-		gent.TextPart("Attached context from selected record 1, message 0, role human:"),
-		gent.ImageURLPart("https://example.com/image.png"),
-	}}}}, model.CapturedMessages)
+	assert.Equal(t, [][]*gent.ModelMessage{{
+		{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
+			gent.TextPart("Read the image."), gent.ImageURLPart("https://example.com/image.png"),
+		}},
+		gent.TextParts(gent.ChatMessageTypeAI, "The image has two records."),
+		human("Summarize."),
+	}}, model.CapturedMessages)
 }
 
 // The real ReAct iteration runs inside an admitted turn so native tools cross normal saves.
@@ -270,4 +234,67 @@ func (recorder *nativeSummaryRecorder) Save(_ context.Context, batch *gent.SaveB
 		return fmt.Errorf("archive apply: %s: %s", result.Status, result.Detail)
 	}
 	return nil
+}
+
+// Portable content can cross model boundaries. An opaque continuation alone cannot give
+// the summary model evidence about the original response.
+func TestSummaryPortableEvidence(t *testing.T) {
+	type input struct{ parts []gent.ContentPart }
+	type expected struct {
+		messages [][]*gent.ModelMessage
+		err      string
+	}
+	type row struct {
+		name string
+		in   input
+		want expected
+	}
+	native := &gent.ProviderContinuation{Provider: "original", Items: []json.RawMessage{
+		json.RawMessage(`{"opaque":"original provider only"}`),
+	}}
+	reasoning := &gent.AssistantContent{Type: gent.AssistantContentReasoning, MessageId: "r",
+		Content: []gent.ContentPart{gent.TextPart("provider note")}}
+	visible := &gent.AssistantContent{Type: gent.AssistantContentCommentary, MessageId: "c",
+		Content: []gent.ContentPart{gent.TextPart("<thinking>quoted text</thinking>")}}
+	cached := gent.CachedContent{ContentPart: reasoning,
+		CacheControl: &gent.CacheControl{Type: "ephemeral"}}
+	for _, tc := range []row{
+		{"portable answer", input{[]gent.ContentPart{gent.TextPart("Done.")}},
+			expected{messages: [][]*gent.ModelMessage{{
+				gent.TextParts(gent.ChatMessageTypeAI, "Done."),
+				human("Summarize."),
+			}}}},
+		{"opaque only", input{}, expected{err: "message 0 has no portable content"}},
+		{"reasoning alone leaves no empty assistant message", input{[]gent.ContentPart{reasoning}},
+			expected{messages: [][]*gent.ModelMessage{{human("Summarize.")}}}},
+		{"cached reasoning and visible commentary", input{[]gent.ContentPart{
+			cached, visible, &cached, gent.TextPart("Done."), reasoning,
+		}}, expected{messages: [][]*gent.ModelMessage{{
+			{Role: gent.ChatMessageTypeAI, Parts: []gent.ContentPart{visible, gent.TextPart("Done.")}},
+			human("Summarize."),
+		}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := tt.NewMockModel().AddResponse("Summary.", 1, 1)
+			execCtx := tt.NewContext(t, &gent.Config{Runtime: tt.Runtime(model)})
+			require.NoError(t, execCtx.AppendRecord(&gent.HistoryEntry{
+				Messages: []*gent.MessageContent{{
+					Role: gent.ChatMessageTypeAI, Parts: tc.in.parts, Continuation: native,
+				}},
+			}, true))
+			before := execCtx.ContextDraft()
+			plan, err := core.ProposeCompaction(execCtx,
+				compaction.NewSummarization(gent.DefaultModelId).WithPrompt("Summarize."))
+			if tc.want.err != "" {
+				assert.Nil(t, plan)
+				assert.EqualError(t, err, fmt.Sprintf("gent: summary entry %q: %s",
+					before.Active[0], tc.want.err))
+			} else {
+				require.NoError(t, err)
+				assert.NotNil(t, plan)
+			}
+			assert.Equal(t, tc.want.messages, model.CapturedMessages)
+			assert.Equal(t, before, execCtx.ContextDraft())
+		})
+	}
 }

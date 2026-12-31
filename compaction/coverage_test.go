@@ -2,7 +2,6 @@ package compaction_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/rickchristie/gent"
@@ -14,7 +13,10 @@ import (
 // Keep two independent summaries of A and B. The next call can use either, both or
 // neither. Only a selected summary can establish that an exchange was already supplied.
 func TestSummaryCoverageFollowsSelectedSources(t *testing.T) {
-	type input struct{ prior []int }
+	type input struct {
+		prior       []int
+		repeatFirst bool
+	}
 	type expected struct{ third []int }
 	type row struct {
 		name string
@@ -22,10 +24,12 @@ func TestSummaryCoverageFollowsSelectedSources(t *testing.T) {
 		want expected
 	}
 	for _, tc := range []row{
-		{"merge", input{[]int{1, 2}}, expected{[]int{3}}},
-		{"first", input{[]int{1}}, expected{[]int{2, 3}}},
-		{"second", input{[]int{2}}, expected{[]int{1, 3}}},
+		{"merge", input{prior: []int{1, 2}}, expected{[]int{3}}},
+		{"first", input{prior: []int{1}}, expected{[]int{2, 3}}},
+		{"second", input{prior: []int{2}}, expected{[]int{1, 3}}},
 		{"neither", input{}, expected{[]int{1, 2, 3}}},
+		{"deliberately repeat a covered exchange", input{prior: []int{1, 2}, repeatFirst: true},
+			expected{[]int{3, 1}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -46,10 +50,25 @@ func TestSummaryCoverageFollowsSelectedSources(t *testing.T) {
 						prior = append(prior, s.ActiveSummaries[j-1])
 					}
 				}
-				fresh, err := s.Summarize(ctx, s.InOrder(prior, work), &gent.SummaryOptions{
-					ModelId:      "summary",
-					SystemPrompt: "Summarize.", UserPrompt: "%s | %s",
-				})
+				messages, err := s.SummaryMessages(s.InOrder(prior, work))
+				if err != nil {
+					return nil, err
+				}
+				// A strategy can explicitly add work after preparation. Summarize must
+				// preserve this exact order, even when a prior summary covered that work.
+				if n == 3 && tc.in.repeatFirst {
+					first, err := s.Exchange(s.ToolCalls(work)[0])
+					if err != nil {
+						return nil, err
+					}
+					again, err := s.SummaryMessages(first)
+					if err != nil {
+						return nil, err
+					}
+					messages = append(messages, again...)
+				}
+				messages = append(messages, s.Message(human("Summarize.")))
+				fresh, err := s.Summarize(ctx, messages, &gent.SummaryOptions{ModelId: "summary"})
 				if err != nil {
 					return nil, err
 				}
@@ -69,7 +88,7 @@ func TestSummaryCoverageFollowsSelectedSources(t *testing.T) {
 				coverageRequest(id, tc.in.prior, tc.want.third),
 				coverageRequest(id, []int{3}, []int{4}),
 			}
-			assert.Equal(t, want, requestText(h.ModelRequests("summary")))
+			assert.Equal(t, want, summaryTrace(h.ModelRequests("summary")))
 			view := genttest.FromStoredBatches(t, db.registry, id, db.rows).RunView(t)
 			var work, summaries []gent.EntryId
 			var links [][]gent.EntryId
@@ -97,31 +116,13 @@ func TestSummaryCoverageFollowsSelectedSources(t *testing.T) {
 }
 
 func coverageRequest(run string, prior, newWork []int) []string {
-	var previous, work string
-	for i, n := range prior {
-		previous += fmt.Sprintf(`### Message %d
-
-Role: human
-%s
-
-`, i+1, summaryBody(n))
+	var messages []string
+	for _, n := range prior {
+		messages = append(messages, "human "+summaryText(n))
 	}
-	if previous == "" {
-		previous = "None (first compaction)."
-	}
-	for i, n := range newWork {
+	for _, n := range newWork {
 		id := label(run, n)
-		work += fmt.Sprintf(`### Message %d
-Source: Agent execution
-
-Role: ai
-Tool call %q: remember
-  Requested arguments: {}
-  Tool result for %q: Saved.
-
-`, i+1, id, id)
+		messages = append(messages, "ai "+id+" remember {}", "tool "+id+" remember Saved.")
 	}
-	return []string{"system Summarize.", fmt.Sprintf(`human ## Existing Summary
-
-%s | %s`, previous, work)}
+	return append(messages, "human Summarize.")
 }

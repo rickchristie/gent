@@ -43,8 +43,9 @@ func (data *matrixData) RestoreCheckpointState(encoded *gent.EncodedValue) error
 	return json.Unmarshal(encoded.Data, data)
 }
 
-// This wrapper has no saved step enum. Its repeated local work is allowed by D72. The reference
-// Loop supplies its own managed frame while application data remains independent and complete.
+// Next restarts at its entry point. This wrapper can repeat local work without a saved step
+// enum. The reference loop keeps its managed frame separate from the application data so an
+// accepted tool result survives either replay path without another external action.
 type matrixLoop struct {
 	*react.Agent[string]
 	custom   bool
@@ -312,6 +313,9 @@ type matrixExecution struct {
 	err    error
 }
 
+// Exercise both sides of each commit. A missing acknowledgment can hide a successful commit,
+// so the stored receipt determines which work the replacement worker can repeat. Keep each
+// new save boundary in this matrix for both custom loops and the reference loop.
 func TestEverySavepointRestoresAcceptedState(t *testing.T) {
 	type input struct {
 		phase  gent.ExecutionPhase

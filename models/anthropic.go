@@ -14,6 +14,9 @@ import (
 )
 
 // Anthropic uses the Messages API. Signed thinking blocks stay in opaque continuation items.
+// On models that check the message prefix, Gent asks the service to drop mismatched blocks
+// unless the caller sets a binding policy. The response reports the number of mismatches in
+// GenerationInfo.RawGenerationInfo["thinking_prefix_mismatches"] when present.
 type Anthropic struct{ config Config }
 
 func NewAnthropic(config *Config) *Anthropic {
@@ -36,6 +39,7 @@ func (m *Anthropic) GenerateContentStream(ctx context.Context,
 	}
 	headers := http.Header{"X-Api-Key": {m.config.APIKey},
 		"Anthropic-Version": {"2023-06-01"}, "Accept": {"text/event-stream"}}
+	prepareClaudeThinking(request.Messages, body, headers)
 	return startProviderStream(ctx, m.config.HTTPClient, m.config.BaseURL+"/messages",
 		headers, body, func(ctx context.Context, response *http.Response,
 			stream *providerStream,
@@ -57,10 +61,6 @@ func (m *Anthropic) requestBody(request *gent.ModelCallRequest) (
 	if o.Seed != 0 || o.RepetitionPenalty != 0 || o.FrequencyPenalty != 0 || o.PresencePenalty != 0 {
 		return nil, decision, errors.New("unsupported Anthropic sampling option")
 	}
-	messages, system, err := anthropicMessages(request.Messages)
-	if err != nil {
-		return nil, decision, err
-	}
 	model := o.Model
 	if model == "" {
 		model = m.config.Model
@@ -69,8 +69,17 @@ func (m *Anthropic) requestBody(request *gent.ModelCallRequest) (
 	if maxTokens == 0 {
 		maxTokens = 4096
 	}
-	body := map[string]any{"model": model, "messages": messages,
-		"max_tokens": maxTokens, "stream": true}
+	body := map[string]any{"model": model, "max_tokens": maxTokens, "stream": true}
+	if err := anthropicMetadata(body, o.Metadata); err != nil {
+		return nil, decision, err
+	}
+	thinking, _ := body["thinking"].(map[string]any)
+	off := thinking["type"] == "disabled" || thinking["type"] == "between_tools"
+	messages, system, err := anthropicMessages(request.Messages, off && checksThinkingPrefix(model))
+	if err != nil {
+		return nil, decision, err
+	}
+	body["messages"] = messages
 	if len(system) > 0 {
 		body["system"] = system
 	}
@@ -137,9 +146,6 @@ func (m *Anthropic) requestBody(request *gent.ModelCallRequest) (
 		body["tools"] = tools
 	}
 	if err := anthropicToolChoice(body, o.ToolChoice); err != nil {
-		return nil, decision, err
-	}
-	if err := anthropicMetadata(body, o.Metadata); err != nil {
 		return nil, decision, err
 	}
 	// Format belongs to Output. Provider options may add effort, but cannot replace the schema.
@@ -234,7 +240,7 @@ func anthropicMetadata(body, metadata map[string]any) error {
 	return nil
 }
 
-func anthropicMessages(messages []*gent.ModelMessage) ([]any, []any, error) {
+func anthropicMessages(messages []*gent.ModelMessage, omitThinking bool) ([]any, []any, error) {
 	result := make([]any, 0, len(messages))
 	var system []any
 	for _, message := range groupToolResults(messages) {
@@ -248,7 +254,13 @@ func anthropicMessages(messages []*gent.ModelMessage) ([]any, []any, error) {
 				return nil, nil, err
 			}
 			for _, item := range saved.Items {
+				if omitThinking && claudeThinkingBlock(item) {
+					continue
+				}
 				content = append(content, item)
+			}
+			if omitThinking && len(content) == 0 {
+				continue
 			}
 		} else {
 			readable, err := readableAssistantParts(message.Parts)
@@ -348,6 +360,9 @@ func anthropicPart(part gent.ContentPart) (map[string]any, error) {
 }
 
 type anthropicEnvelope struct {
+	Transformations []struct {
+		Reason string `json:"reason"`
+	} `json:"input_transformations"`
 	ID         string            `json:"id"`
 	Model      string            `json:"model"`
 	Content    []json.RawMessage `json:"content"`
@@ -471,11 +486,21 @@ func convertAnthropic(response *anthropicEnvelope) (*gent.ModelCallResponse, err
 	}
 	u := response.Usage
 	input := u.Input + u.CacheRead + u.CacheWrite
+	info := map[string]any{"cache_creation_input_tokens": u.CacheWrite}
+	dropped := 0
+	for _, transformation := range response.Transformations {
+		if transformation.Reason == "prefix_binding_mismatch" {
+			dropped++
+		}
+	}
+	if dropped != 0 {
+		info["thinking_prefix_mismatches"] = dropped
+	}
 	return &gent.ModelCallResponse{Choices: []*gent.ContentChoice{choice}, Info: &gent.GenerationInfo{
 		InputTokens: input, OutputTokens: u.Output, TotalTokens: input + u.Output,
 		CachedInputTokens: u.CacheRead, CacheWriteInputTokens: u.CacheWrite,
 		ProviderResponseId: response.ID, ResponseModel: response.Model,
 		ResponseServiceTier: u.ServiceTier,
-		RawGenerationInfo:   map[string]any{"cache_creation_input_tokens": u.CacheWrite},
+		RawGenerationInfo:   info,
 	}}, nil
 }

@@ -143,7 +143,8 @@ func TestReliabilityModelErrorWaitsForCompletion(t *testing.T) {
 	unblock()
 	assert.ErrorIs(t, checkpointReceive(t, done), failure)
 	assert.Equal(t, gent.PhaseIterationReady, store.view.Checkpoint.Phase)
-	// The failed operation is live evidence. D103 does not make a completed error save.
+	// Live observers can see the failure. Saving a terminal outcome would prevent the
+	// replacement worker from continuing the unfinished turn after the cause is fixed.
 	assert.Nil(t, store.view.Checkpoint.Outcome)
 	var events []string
 	for _, event := range observer.recorded() {

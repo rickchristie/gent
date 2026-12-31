@@ -1,14 +1,13 @@
 # Multi-turn follow-up review fixes
 
-All five follow-up findings were confirmed against the requirements and reproduced before the
-fixes. This report supplements [the first six fixes](multi-turn-review-six-fixes.md). It does not
-change the approved requirements.
+All five follow-up findings were reproduced before the fixes. This historical report
+supplements [the first six fixes](multi-turn-review-six-fixes.md).
 
 ## Causes and changes
 
 1. **ReAct treated a failed plan as model input failure.** A `PrepareCalls` error became model
    steering when no plan was active. That error comes from the selected tool-chain code. ReAct now
-   returns it to the application under D103. It adds the failing stage and preserves the cause for
+   returns it to the application. It adds the failing stage and preserves the cause for
    `errors.Is` and `errors.As`. No second model call or terminal save accepts the failed work.
 
 2. **ReAct discarded an execution error when Stop canceled the context.** Its context check ran
@@ -25,7 +24,7 @@ change the approved requirements.
 
    Model-authored script errors still produce safe tool feedback. An unsupported
    `tool.parallelCall` is a script type error, because the model can correct that input. Errors
-   returned by `PrepareCalls` or `ExecuteNext` follow D103. Ordinary author `Tool.Call` errors keep
+   returned by `PrepareCalls` or `ExecuteNext` end the attempt. Ordinary `Tool.Call` errors keep
    their documented handled-error path. No public interface or error marker type was added.
 
 4. **Task validation allowed a tool role without a tool response.** Empty tool messages and plain

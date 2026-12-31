@@ -209,7 +209,11 @@ func logCompactionFailure(t *testing.T, execCtx *gent.ExecutionContext) {
 }
 
 func TestProvidersRepeatedCompaction(t *testing.T) {
-	type input struct{ provider string }
+	type input struct {
+		provider      string
+		emptyThinking bool
+		knownModel    bool
+	}
 	type expected struct{ requests int }
 	type testCase struct {
 		name     string
@@ -218,11 +222,18 @@ func TestProvidersRepeatedCompaction(t *testing.T) {
 	}
 	var cases []testCase
 	for _, provider := range testProviders {
-		cases = append(cases, testCase{provider, input{provider}, expected{5}})
+		cases = append(cases, testCase{provider, input{provider: provider}, expected{5}})
+		cases = append(cases, testCase{provider + " with model identity",
+			input{provider: provider, knownModel: true}, expected{5}})
 	}
+	cases = append(cases, testCase{"anthropic empty signed thinking",
+		input{provider: "anthropic", emptyThinking: true}, expected{5}})
+	cases = append(cases, testCase{"anthropic empty signed thinking with model identity",
+		input{provider: "anthropic", emptyThinking: true, knownModel: true}, expected{5}})
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			requests := 0
+			var recent []json.RawMessage
 			client := &http.Client{Transport: responseTransport(func(request *http.Request) (
 				*http.Response, error,
 			) {
@@ -230,10 +241,40 @@ func TestProvidersRepeatedCompaction(t *testing.T) {
 					return fixtureHTTP(routerFixture, "application/json"), nil
 				}
 				requests++
+				if requests == 3 || requests == 4 {
+					if test.input.knownModel {
+						items, err := assistantExchange(request)
+						if err != nil {
+							return nil, err
+						}
+						if requests == 3 {
+							recent = items
+							assert.NotEmpty(t, recent)
+						} else {
+							assert.Equal(t, recent, items)
+						}
+					} else if test.input.provider == "anthropic" {
+						err := checkThinkingExchange(t, request, requests, test.input.emptyThinking)
+						if err != nil {
+							return nil, err
+						}
+					}
+				}
 				var response string
 				switch requests {
 				case 1:
 					response = providerResponse(test.input.provider, 0)
+					if test.input.knownModel {
+						field := "model"
+						if test.input.provider == "gemini" || test.input.provider == "vertexai" {
+							field = "modelVersion"
+						}
+						response = fmt.Sprintf(`{%q:"fixture/model",%s`, field, response[1:])
+					}
+					if test.input.emptyThinking {
+						response = strings.Replace(response, `"thinking":"Read the record."`,
+							`"thinking":""`, 1)
+					}
 				case 2, 4:
 					response = providerTextResponse(t, test.input.provider,
 						"The saved area is Tebet. The first record is record-seven-7.")
@@ -253,4 +294,65 @@ func TestProvidersRepeatedCompaction(t *testing.T) {
 			assert.Equal(t, test.expected, expected{requests})
 		})
 	}
+}
+
+// The exchange leaves the recent window between requests 3 and 4. A compatible
+// summary must receive the exact native items previously used by the main model.
+func assistantExchange(req *http.Request) ([]json.RawMessage, error) {
+	var body struct {
+		Input, Contents, Messages []json.RawMessage
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	var result []json.RawMessage
+	for _, collection := range [][]json.RawMessage{body.Input, body.Contents, body.Messages} {
+		for _, item := range collection {
+			var fields struct{ Role, Type string }
+			if err := json.Unmarshal(item, &fields); err != nil {
+				return nil, err
+			}
+			if fields.Role == "assistant" || fields.Role == "model" ||
+				fields.Type == "reasoning" || fields.Type == "function_call" {
+				result = append(result, item)
+			}
+		}
+	}
+	return result, nil
+}
+
+// If the original response lacks a model ID, only the main request has a native
+// replay contract. The summary uses the portable tool call without signed thinking.
+func checkThinkingExchange(t *testing.T, req *http.Request, number int, empty bool) error {
+	t.Helper()
+	type message struct {
+		Role    string
+		Content json.RawMessage
+	}
+	type body struct{ Messages []message }
+	var value body
+	if err := json.NewDecoder(req.Body).Decode(&value); err != nil {
+		return err
+	}
+	var assistant []json.RawMessage
+	for _, msg := range value.Messages {
+		if msg.Role == "assistant" {
+			assistant = append(assistant, msg.Content)
+		}
+	}
+	if !assert.Len(t, assistant, 1) {
+		return fmt.Errorf("request %d needs one assistant exchange", number)
+	}
+	const call = `{"type":"tool_use","id":"call-7","name":"lookup","input":{"id":7}}`
+	want := "[" + call + "]"
+	if number == 3 {
+		thinking := "Read the record."
+		if empty {
+			thinking = ""
+		}
+		want = fmt.Sprintf(`[{"type":"thinking","thinking":%q,"signature":"sealed"},%s]`,
+			thinking, call)
+	}
+	assert.JSONEq(t, want, string(assistant[0]))
+	return nil
 }

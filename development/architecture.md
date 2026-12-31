@@ -34,17 +34,25 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
 - Each NewTurn takes caller instructions from that task. Nil and empty slices both omit them.
   Continue uses the accepted prefix. Task.Messages requires an unkeyed user message.
   Gent admits ordinary dialogue and owns tool and provider evidence. A keyed human message
-  is application data. The main model sees its escaped key, revision and value. The summary
-  model sees the latest refreshed text as current data without the key. Reuse identical
-  values in place when task order permits. Append changes until standard compaction.
+  is application data. Both models see the same escaped key, version and value. Reuse
+  identical values in place when task order permits. Append changes until standard compaction.
+  The summary uses the active versions in order. The next main call uses the refreshed value.
 - The Runner owns each CompactionSession and accepts its plan at one checkpoint. Strategies
   select complete groups. Replacements keep source links. Summary coverage follows selected
-  summaries and retained work by identity. See [compaction](../req-compaction.md#locked-decisions).
+  summaries and retained work by identity. See the [strategy](../compaction/summarization.go).
   RunView.ToolCalls reads the archive. Session queries read only the selected active records.
 - Task messages enter history with their source turn. Standard summarization keeps the active
   task intact and applies the user allowance only to earlier turns. It can refresh keyed context.
-  Custom strategies choose what to retain. Instructions stay outside compaction. Hooks can change
-  effective request input. The archive preserves the submitted task.
+  The standard strategy includes protected groups and sets aside only recent work.
+  SummaryMessages prepares caller instructions, coverage and portable exchanges. The strategy
+  can edit that list and append a prompt with Message. Summarize uses the complete request
+  without adding, removing or reordering messages. Only delivered history can count as
+  covered work. Request instructions have no history IDs. Compose takes history handles
+  and the new summary. The main system prefix remains separate.
+  Only the main call uses automatic output instructions, its schema and callable tools.
+  The selected adapter can use compatible native reasoning in a summary. Check the stored
+  model against the effective request after Hooks. Keep original provider items in history.
+  Hooks can change effective request input. The archive preserves the submitted task.
 - LoopData embeds CheckpointState and TurnResetter. BasicLoopData is an empty default
   implementation.
 - Config.NewLoopData supplies the default for a new run. Task.SetInitialLoopData freezes private
@@ -128,8 +136,8 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
   Exact iteration limits use >= at completed iteration boundaries; other rules use > per update.
 - Config.Limits has no hidden default. DefaultLimits returns an optional caller-selected preset.
   Check saved usage before dependent work; Continue does not reset an exhausted allowance.
-- Child contexts, hierarchy propagation, and self-prefixed counters are removed under D116. A future
-  subagent feature must meet the root recovery and ease-of-use contract above.
+- Each run owns its counters. Managed subagents are deferred until they can meet the
+  [root recovery tests](../agents/standard-executor-test.md#future-subagent-recovery).
 - Config.Subscribers registers bounded, ordered Accepted or explicit Live delivery. Payloads are
   concrete read-only values. A stopped subscriber reports its cursor; it does not fail execution.
 - Config.Hooks supports only BeforeModelCall and BeforeToolCall. They run synchronously before input

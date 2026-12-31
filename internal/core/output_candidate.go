@@ -3,8 +3,9 @@ package gent
 // ProcessCandidate keeps output validation, rejection history and acceptance identical
 // for a ReAct response and a scripted model answer. The caller checks completion first.
 func ProcessCandidate[T any](
-	execCtx *ExecutionContext, output Output[T], choice *ContentChoice,
+	execCtx *ExecutionContext, output Output[T], response *ModelCallResponse,
 ) (*AgentLoopResult, error) {
+	choice := response.Choices[0]
 	source := choice.CandidateContent()
 	content, err := OutputParts(execCtx, source)
 	if err != nil {
@@ -20,14 +21,15 @@ func ProcessCandidate[T any](
 	}
 	if !result.Accepted {
 		// Save the candidate and steering even if a stage limit has just canceled this run.
-		if err := execCtx.AppendRequiredRecord(AnswerEntry(choice, result.Steering)); err != nil {
+		entry := AnswerEntry(choice, response.Info, result.Steering)
+		if err := execCtx.AppendRequiredRecord(entry); err != nil {
 			return nil, err
 		}
 		execCtx.PublishOutputValidation(OutputValidationProcess, "", false, result.Steering, nil)
 		return &AgentLoopResult{Action: LAContinue}, nil
 	}
 	execCtx.Stats().ResetGauge(SGRepetitionLoopConsecutive)
-	if err := execCtx.AppendRecord(AnswerEntry(choice, nil), true); err != nil {
+	if err := execCtx.AppendRecord(AnswerEntry(choice, response.Info, nil), true); err != nil {
 		return nil, err
 	}
 	delivery := *result
@@ -37,10 +39,24 @@ func ProcessCandidate[T any](
 	return accepted, err
 }
 
-// AnswerEntry keeps the provider items because feedback can cause another request.
-func AnswerEntry(choice *ContentChoice, feedback []ContentPart) *HistoryEntry {
+const continuationModel MessageContentMetadataKey = "gent:continuation_model"
+
+// AssistantMessage saves the model identity beside its native items. A summary role can
+// select another model, even after recovery when the original binding no longer exists.
+func AssistantMessage(choice *ContentChoice, info *GenerationInfo) *MessageContent {
 	message := &MessageContent{Role: ChatMessageTypeAI,
 		Parts: choice.Parts, Continuation: choice.Continuation}
+	if choice.Continuation != nil && info != nil && info.ResponseModel != "" {
+		message.SetMetadata(continuationModel, info.ResponseModel)
+	}
+	return message
+}
+
+// AnswerEntry keeps the provider items because feedback can cause another request.
+func AnswerEntry(
+	choice *ContentChoice, info *GenerationInfo, feedback []ContentPart,
+) *HistoryEntry {
+	message := AssistantMessage(choice, info)
 	entry := &HistoryEntry{Messages: []*MessageContent{message}}
 	if len(feedback) > 0 {
 		steering := &MessageContent{Role: ChatMessageTypeHuman, Parts: feedback}

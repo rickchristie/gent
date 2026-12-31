@@ -31,7 +31,10 @@ The task variants below use this same call. Substitute `withInstructions`, `keep
 {{example:task-instructions}}
 
 Gent fixes task input when it admits the turn. The first user prompt and later prompts enter
-compactable history. System instructions stay outside compaction.
+compactable history. The main model keeps its system instructions separately.
+[Standard summarization](/run/compaction/#summarize-older-context) also uses the caller's
+system instructions. A custom strategy can edit the prepared summary request without
+changing the system messages for the next main call.
 
 `execCtx.Task()` can inspect the original submission after compaction. It returns file
 references in their submitted positions and performs zero file reads. Configure an attachment
@@ -46,8 +49,8 @@ omit caller instructions. Later model calls in the same turn use the saved prefi
 history. Changing the prefix can reduce provider cache reuse.
 
 Use [keyed application messages](/start/compaction/) for current application data. Supply
-at least one unkeyed user request. The main model sees each key and its revision. Use
-stable names without secrets. Unchanged values keep their position when task order permits.
+at least one unkeyed user request. Both models can see each key and version. Use stable
+names without secrets. Unchanged values keep their position when task order permits.
 Changed values append a complete replacement. An omitted key keeps its active value.
 
 ## Include output guidance

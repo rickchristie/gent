@@ -51,6 +51,11 @@ type ContextRuntime = core.ContextRuntime
 // Store Receipt with the bytes for ApplyStoredBatch. Use MarshalRunState for the captured state.
 // The Recorder sees complete checkpoint components. A stored batch can refer to the matching
 // component in the last accepted checkpoint. Apply resolves these references before acceptance.
+//
+// A detached batch can verify its receipt without displaying all earlier text. Apply batches
+// in order to resolve those references. Use a matching RunStateSnapshot for execution or a
+// RunView at the same cursor for inspection. Each supplies its own text and checkpoint data.
+// Files remain in the application store.
 type SaveBatch = core.SaveBatch
 
 // PreparedSave holds the bytes and index values for one storage transaction. Outcome is
@@ -71,6 +76,12 @@ type BatchReceipt = core.BatchReceipt
 // Recorder is the application's persistence boundary. Configure it in Config when execution
 // must survive worker replacement. Without a recorder, accepted state remains only in memory.
 // Storage reads and worker ownership belong to the application; Gent owns capture and replay.
+//
+// Save must commit the complete batch before it returns success. A timeout can occur after
+// commit. Reconcile the stored receipt before another worker writes. Retry the same content
+// and BatchId so a lost acknowledgment cannot duplicate an action or advance usage twice.
+// A capture describes the candidate state through this batch. Publish it with the batch or
+// after the commit. Failure of later publication cannot undo an accepted batch.
 //
 // # Recovery invariant
 //
@@ -97,6 +108,12 @@ type Recorder = core.Recorder
 // It preserves original prompts, native and readable evidence, and compaction changes. It is an
 // inspection view; use RunState for execution restoration. A compact RunStateSnapshot cannot
 // replace earlier batches when the application needs the full archive.
+//
+// Inspect the saved request and result to explain an earlier decision. A policy lookup made
+// today can return different text. Even the original task and active history alone cannot show
+// changes made by a Hook. Live output lost before acceptance and reasoning that the provider
+// never exposed are outside the archive.
+//
 // After checking access to the run, use view.HasAttachment(id) to check for an accepted file
 // reference before opening the file or issuing a download link.
 type RunView = core.RunView

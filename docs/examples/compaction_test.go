@@ -17,7 +17,7 @@ import (
 )
 
 func TestProgressRefresh(t *testing.T) {
-	type input struct{ custom, plain bool }
+	type input struct{ custom, plain, prompt bool }
 	type expected struct {
 		extra   []*gent.ModelMessage
 		summary string
@@ -32,6 +32,7 @@ Checked.
 </prior_work_summary>`
 	for _, tc := range []row{
 		{"standard", input{}, expected{summary: tagged}},
+		{"custom prompt", input{prompt: true}, expected{summary: tagged}},
 		{"plain summary", input{plain: true}, expected{summary: "Checked."}},
 		{"custom", input{custom: true}, expected{[]*gent.ModelMessage{
 			gent.TextParts(gent.ChatMessageTypeHuman, "Check the file count."),
@@ -53,6 +54,13 @@ Checked.
 			cfg := &gent.Config{Codecs: codecs, Runtime: h.Runtime(), ToolChain: chain}
 			compactReview(cfg)
 			// docs:end refresh-setup
+			if tc.in.prompt {
+				// docs:start summary-prompt
+				cfg.CompactionStrategy = compaction.NewSummarization("summary").
+					WithContextRefresh(progressKey, refreshProgress).
+					WithPrompt("Summarize the file checks. Keep exact file names and unresolved errors.")
+				// docs:end summary-prompt
+			}
 			if tc.in.plain {
 				// docs:start summary-wrapper
 				cfg.CompactionStrategy = compaction.NewSummarization("summary").
@@ -75,11 +83,25 @@ Checked.
 			assert.Equal(t, "11 files.", answer)
 			// docs:end refresh-run
 			h.AssertAllResponsesUsed(t)
+			summaries := h.ModelRequests("summary")
+			require.Len(t, summaries, 1)
+			messages := summaries[0].Messages
+			require.Len(t, messages, 6)
+			assert.Equal(t, task.Instructions[0], messages[0])
+			const first = `<context key="review:progress" version="1">Files checked: 10</context>`
+			assert.Equal(t, gent.TextParts(gent.ChatMessageTypeHuman, first), messages[1])
+			assert.Equal(t, task.Messages[1], messages[2])
+			assert.Equal(t, gent.ChatMessageTypeAI, messages[3].Role)
+			assert.Equal(t, gent.ChatMessageTypeTool, messages[4].Role)
+			prompt := compaction.DefaultSummarizationPrompt
+			if tc.in.prompt {
+				prompt = "Summarize the file checks. Keep exact file names and unresolved errors."
+			}
+			assert.Equal(t, gent.TextParts(gent.ChatMessageTypeHuman, prompt), messages[5])
 			reqs := h.ModelRequests(gent.DefaultModelId)
 			require.Len(t, reqs, 2)
-			const body = `Application data. For each key, use the highest revision as a complete replacement.
-Earlier revisions only explain past actions.
-<context key="review:progress" revision="2">Files checked: 11</context>`
+			assert.Equal(t, reqs[0].Messages, messages[:3])
+			const body = `<context key="review:progress" version="2">Files checked: 11</context>`
 			want := []*gent.ModelMessage{task.Instructions[0],
 				gent.TextParts(gent.ChatMessageTypeHuman, body), task.Messages[1]}
 			want = append(want, tc.want.extra...)

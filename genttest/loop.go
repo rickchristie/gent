@@ -121,11 +121,11 @@ func (l *scriptLoop) respond(execCtx *gent.ExecutionContext, index int) (
 		return nil, err
 	}
 	if refusal := choice.Completion.Refusal; refusal != nil {
-		if err := execCtx.AppendRecord(core.AnswerEntry(choice, nil), true); err != nil {
+		if err := execCtx.AppendRecord(core.AnswerEntry(choice, response.Info, nil), true); err != nil {
 			return nil, err
 		}
 		return &gent.AgentLoopResult{Action: gent.LATerminate,
 			TerminationReason: gent.TerminationRefused, Refusal: refusal}, nil
 	}
-	return core.ProcessCandidate(execCtx, l.Output(), choice)
+	return core.ProcessCandidate(execCtx, l.Output(), response)
 }

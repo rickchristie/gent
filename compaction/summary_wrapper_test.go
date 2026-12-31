@@ -60,7 +60,11 @@ Confirmed.
 				strategy = policyFunc(func(ctx context.Context, session *gent.CompactionSession) (
 					*gent.CompactionPlan, error,
 				) {
-					msgs, err := session.Summarize(ctx, session.Active, &gent.SummaryOptions{
+					input, err := summaryInput(session, session.Active, compaction.DefaultSummarizationPrompt)
+					if err != nil {
+						return nil, err
+					}
+					msgs, err := session.Summarize(ctx, input, &gent.SummaryOptions{
 						ModelId: gent.DefaultModelId, SummaryWrapper: tc.in.wrap,
 					})
 					if err != nil {
@@ -121,6 +125,10 @@ func TestAcceptedSummaryKeepsWrapper(t *testing.T) {
 		assert.Equal(t, "Done.", answer)
 		assert.Equal(t, []string{"S2"}, calls)
 		fresh.h.AssertAllResponsesUsed(t)
+		summaries := fresh.h.ModelRequests("summary")
+		require.Len(t, summaries, 1)
+		require.Greater(t, len(summaries[0].Messages), 5)
+		assert.Equal(t, human(firstText), summaries[0].Messages[5])
 		requests := fresh.h.ModelRequests(gent.DefaultModelId)
 		require.Len(t, requests, 2)
 		for i, text := range []string{firstText, nextText} {

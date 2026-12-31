@@ -30,6 +30,13 @@ const (
 type ToolCall = core.ToolCall
 
 // ToolCalls is a read-only sequence of logical calls in source order.
+// RunView.ToolCalls covers the accepted archive. CompactionSession.ToolCalls sees only the
+// supplied selection. Reordering that selection cannot change which call was last. Parallel
+// request order cannot prove the order of external effects.
+//
+// Use Named with current and retired names to examine possible writes. Last includes failed
+// and pending attempts. LastExecuted can include a recovered result. Only the application can
+// tell whether that result represents business success or whether a policy is still current.
 type ToolCalls = core.ToolCalls
 
 // ToolInputValue decodes the saved post-Hook input. Missing input or codecs return an error.

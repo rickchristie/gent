@@ -20,19 +20,20 @@ import (
 // configuration, saved messages, results, and subscriber values are read-only.
 type ExecutionContext struct {
 	// ownerCtx survives accepted turns. attempt contains only the current worker resources.
-	ownerCtx        context.Context
-	config          *Config
-	runner          any
-	attempt         *executionAttempt
-	released        bool
-	unusable        bool
-	turnId          string
-	turnOpen        bool
-	instructions    []*ModelMessage
-	lastOutcome     *SavedOutcome
-	resumePhase     ExecutionPhase
-	limitDetails    *LimitExceeded
-	prepareRecovery func(*ExecutionContext) (bool, error)
+	ownerCtx         context.Context
+	config           *Config
+	runner           any
+	attempt          *executionAttempt
+	released         bool
+	unusable         bool
+	turnId           string
+	turnOpen         bool
+	instructions     []*ModelMessage
+	taskInstructions []*ModelMessage // Original system messages before Output.Instructions.
+	lastOutcome      *SavedOutcome
+	resumePhase      ExecutionPhase
+	limitDetails     *LimitExceeded
+	prepareRecovery  func(*ExecutionContext) (bool, error)
 
 	toolSearches       []*ToolSearchTrace
 	steeringMessages   SteeringMessages
@@ -530,6 +531,7 @@ func (execCtx *ExecutionContext) updateStatsForEvent(event Event) {
 }
 
 type modelCallEventOptions struct {
+	summary       *summaryInput
 	modelCallId   string
 	streamId      string
 	streamTopicId string
@@ -754,6 +756,9 @@ func (execCtx *ExecutionContext) PublishBeforeModelCall(
 	execCtx.publishConfigured(event, publication{validate: func() error {
 		if event.Request == nil {
 			return fmt.Errorf("gent: missing effective model request")
+		}
+		if options.summary != nil {
+			options.summary.prepare(event.Request)
 		}
 		event.Request, err = files.request(event.Request)
 		return err

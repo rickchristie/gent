@@ -82,10 +82,12 @@ func (m *Chat) messages(messages []*gent.ModelMessage) ([]any, error) {
 				return nil, fmt.Errorf("unsupported %s content %T", m.provider, part)
 			}
 		}
-		if textOnly {
-			value["content"] = text.String()
-		} else {
+		// Match the original tool-only message when compaction replays its portable parts.
+		// An explicit empty text part and an empty tool result still carry content.
+		if !textOnly {
 			value["content"] = content
+		} else if len(calls) == 0 || len(content) > 0 {
+			value["content"] = text.String()
 		}
 		if len(calls) > 0 {
 			value["tool_calls"] = calls

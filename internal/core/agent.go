@@ -286,9 +286,10 @@ func (m *MessageContent) GetMetadata(
 // Messages must include an unkeyed user message. They can include ordinary assistant dialogue.
 // Gent owns tool exchanges, provider continuations and execution evidence. Keep system messages
 // in Instructions. The Runner freezes the submitted task at admission.
-// WithContextKey marks text-only application data in the human role. The main model sees
-// the key, revision and value. Use stable keys without secrets. Changed values append a
-// complete revision. Standard summarization retains only the latest value for each key.
+// WithContextKey marks text-only application data in the human role. The main and
+// summary models can see its key, version and value. Use stable keys without secrets.
+// A change appends a complete version. Standard compaction keeps only the latest value
+// for each key in the next main request.
 type Task struct {
 	Instructions []*ModelMessage
 	Messages     []*ModelMessage

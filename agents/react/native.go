@@ -33,7 +33,8 @@ func (r *Agent[T]) nextNative(
 		return nil, err
 	}
 	if choice.Completion.Status == gent.ModelStatusRefused {
-		if err := execCtx.AppendRecord(core.AnswerEntry(choice, nil), true); err != nil {
+		entry := core.AnswerEntry(choice, frame.Response.Info, nil)
+		if err := execCtx.AppendRecord(entry, true); err != nil {
 			return nil, err
 		}
 		return &gent.AgentLoopResult{Action: gent.LATerminate,
@@ -60,7 +61,8 @@ func (r *Agent[T]) nextNative(
 			return nil, fmt.Errorf(
 				"model continuation %q requires a lossless adapter", choice.Completion.ProviderReason)
 		}
-		if err := execCtx.AppendRecord(core.AnswerEntry(choice, nil), true); err != nil {
+		entry := core.AnswerEntry(choice, frame.Response.Info, nil)
+		if err := execCtx.AppendRecord(entry, true); err != nil {
 			return nil, err
 		}
 		return &gent.AgentLoopResult{Action: gent.LAContinue}, nil
@@ -69,7 +71,7 @@ func (r *Agent[T]) nextNative(
 		return r.nextNativeTools(execCtx, frame, choice)
 	}
 
-	return core.ProcessCandidate(execCtx, r.output, choice)
+	return core.ProcessCandidate(execCtx, r.output, frame.Response)
 }
 
 func (r *Agent[T]) nextNativeTools(
@@ -107,7 +109,7 @@ func (r *Agent[T]) nextNativeTools(
 	if execCtx.Context().Err() != nil {
 		return nil, execCtx.Context().Err()
 	}
-	entry := nativeToolEntry(choice, result)
+	entry := nativeToolEntry(frame.Response, result)
 	if err := execCtx.AppendRecord(entry, true); err != nil {
 		return nil, err
 	}
@@ -162,10 +164,9 @@ func normalizeCallIDs(execCtx *gent.ExecutionContext, choice *gent.ContentChoice
 }
 
 func nativeToolEntry(
-	choice *gent.ContentChoice, result []*gent.ToolCallRecord,
+	response *gent.ModelCallResponse, result []*gent.ToolCallRecord,
 ) *gent.HistoryEntry {
-	ai := &gent.MessageContent{Role: gent.ChatMessageTypeAI, Continuation: choice.Continuation}
-	ai.Parts = choice.Parts
+	ai := core.AssistantMessage(response.Choices[0], response.Info)
 	entry := &gent.HistoryEntry{Messages: []*gent.MessageContent{ai}}
 	for _, record := range result {
 		message := &gent.MessageContent{Role: gent.ChatMessageTypeTool,
@@ -182,7 +183,7 @@ func (r *Agent[T]) nativeRetry(
 	// Keep the rejected response for inspection. Do not send incomplete call groups to the model.
 	entry := &gent.HistoryEntry{}
 	if choice != nil {
-		entry = core.AnswerEntry(choice, nil)
+		entry = core.AnswerEntry(choice, nil, nil)
 	}
 	entry.ExpireAfterIteration = max(execCtx.Iteration(), 1)
 	if err := execCtx.AppendRecord(entry, true); err != nil {

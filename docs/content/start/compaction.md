@@ -1,5 +1,5 @@
 Suppose your worker has checked ten files. A tool checks another file and updates its
-private counter. At compaction, the next model request should say `Files checked: 11`.
+private counter. After compaction, the next main request should say `Files checked: 11`.
 Give the application message a key so Gent can update it without changing the user's request.
 
 ## Submit the initial count
@@ -10,7 +10,7 @@ the model may see in the message.
 
 {{example:refresh-task}}
 
-Use one stable key for each block of application text. **The main model sees the key.**
+Use one stable key for each block of application text. **Both models see the key.**
 Choose a name such as `review:progress`. Keep secrets and private identifiers out of it.
 Supply at least one unkeyed user request. Include system instructions on every turn that
 needs them.
@@ -33,6 +33,22 @@ your model and workload. Bind the main and summary model roles in the same Runti
 roles can use the same model. Pass only the summary model role to `NewSummarization`.
 Gent adds the introduction and section tags after the model returns its answer.
 
+## Choose the summary instruction
+
+The standard strategy uses a built-in handoff prompt. To focus the summary on file checks,
+set the complete instruction with `WithPrompt`. Keep the same trigger and refresh callback.
+
+{{example:summary-prompt}}
+
+Gent treats percent signs literally. You do not need placeholders for the conversation
+or the previous summary. An empty string selects the default.
+
+For full control, a [custom strategy](/run/compaction/#build-a-summary-with-public-operations)
+calls `session.SummaryMessages(older)`, edits the system messages if needed and appends
+the prompt with `session.Message`. Pass that list to `session.Summarize`. It sends the
+messages in the supplied order and adds nothing. `gent.SummaryOptions` selects the model
+and an optional wrapper for the answer.
+
 ## Run a local example
 
 This test uses [genttest](/start/testing/) and the
@@ -43,21 +59,28 @@ no provider calls.
 
 {{example:refresh-run}}
 
-The first request labels the count as revision 1. The tool changes the count to 11.
-During compaction the renderer supplies that value. The summary model receives the new
-count as current application data, without the key. The next main call uses this block.
-
-> Application data. For each key, use the highest revision as a complete replacement.
-> Earlier revisions only explain past actions.
->
-> `<context key="review:progress" revision="2">Files checked: 11</context>`
-
-The next main request has four messages in order.
+The first main call uses version 1. The tool raises the count to 11. The summary call keeps
+the original count beside the request that used it. Gent adds the tool exchange and one final
+user prompt. The provider can group the replies according to its protocol.
 
 | Role | Content |
 | --- | --- |
 | System | Report the number of checked files. |
-| Human, application context | The revision 2 block above |
+| Human, context | `<context key="review:progress" version="1">Files checked: 10</context>` |
+| Human, user request | Check the next file. |
+| Assistant | The original `mark_checked` call with its arguments and ID |
+| Tool | The prepared reply with the same call ID |
+| Human, summary request | The summary prompt alone |
+
+Only the main agent gets automatic output guidance, its response schema and callable tools.
+The summary model sees assistant commentary. Its adapter can also replay
+[compatible native reasoning](/run/compaction/#summarize-older-context).
+The renderer reads the updated count. Its replacement appears in the next main request.
+
+| Role | Content |
+| --- | --- |
+| System | Report the number of checked files. |
+| Human, context | `<context key="review:progress" version="2">Files checked: 11</context>` |
 | Human, user request | Check the next file. |
 | Human, synthetic summary | Gent's introduction and the `<prior_work_summary>` section |
 
@@ -71,17 +94,19 @@ does not use the allowance for earlier user prompts. This example shows the comp
 	Checked.
 	</prior_work_summary>
 
-The summary input identifies the current task and the tool's work separately. Only the
-latest refreshed count appears as current application data. A previous summary or a tool
-result can still mention an earlier count.
+If compaction runs again, the summary model sees version 2 and the saved summary in place.
+`WithKeepRecent(n)` keeps the last `n` groups of agent work outside the summary input.
+The next main call receives them after the summary. Both models see protected messages,
+such as a rejected answer and the instruction to correct it. The next main call gets
+the exact correction even when the summary leaves it out.
 
 Standard summarization keeps `Check the next file.` exactly as submitted, even after
 several compactions or a restore. Only earlier turns' user prompts use the 32 KiB allowance.
 The application count can change because you supplied a renderer for that key. The archive
 keeps the initial count. Restore uses the saved replacement.
 
-If the next task supplies the same count, Gent reuses revision 2. Omitting the key also
-keeps its active value. A change to 12 appends revision 3. The next standard compaction
+If the next task supplies the same count, Gent reuses version 2. Omitting the key also
+keeps its active value. A change to 12 appends version 3. The next standard compaction
 keeps one current value. Check the actual count in your application before a write.
 
 ## Omit the summary tags

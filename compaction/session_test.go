@@ -23,6 +23,17 @@ func (p policyFunc) Compact(ctx context.Context, s *gent.CompactionSession) (
 	return p(ctx, s)
 }
 
+// Build the same complete request as the standard strategy for custom selection tests.
+func summaryInput(s *gent.CompactionSession, source gent.Messages, prompt string) (
+	gent.Messages, error,
+) {
+	messages, err := s.SummaryMessages(source)
+	if err != nil {
+		return nil, err
+	}
+	return append(messages, s.Message(human(prompt))), nil
+}
+
 func messageText(selection gent.Messages) []string {
 	var text []string
 	for _, m := range selection {
@@ -54,11 +65,8 @@ func TestIndependentSelectionsAndAcceptedEdits(t *testing.T) {
 			assert.Len(t, s.Work, 2)
 			_, err := s.Compose(gent.Messages{old})
 			assert.EqualError(t, err, "gent: foreign compaction message at position 0")
-			_, err = s.Summarize(ctx, s.Work, &gent.SummaryOptions{
-				ModelId: "summary", Retained: gent.Messages{old},
-			})
-			assert.EqualError(t, err,
-				"gent: summary retention: gent: foreign compaction message at position 0")
+			_, err = s.Summarize(ctx, gent.Messages{old}, &gent.SummaryOptions{ModelId: "summary"})
+			assert.EqualError(t, err, "gent: foreign compaction message at position 0")
 			_, err = s.Intersect(s.Work, old)
 			assert.EqualError(t, err, "gent: foreign compaction target at position 0")
 			_, err = s.Exchange(call)
@@ -162,11 +170,31 @@ func TestIndependentSelectionsAndAcceptedEdits(t *testing.T) {
 		exchange, err := s.Exchange(call)
 		require.NoError(t, err)
 		assert.Equal(t, s.Work, exchange)
-		_, err = s.Summarize(ctx, s.Task, &gent.SummaryOptions{
-			ModelId: "summary", Retained: exchange[:1],
-		})
-		assert.EqualError(t, err,
-			"gent: summary retention: gent: incomplete or reordered message group at position 0")
+		_, err = s.Summarize(ctx, exchange[:1], &gent.SummaryOptions{ModelId: "summary"})
+		assert.EqualError(t, err, "gent: incomplete or reordered message group at position 0")
+		// Request edits obey the same group boundaries as the source conversation.
+		prepared, err := s.SummaryMessages(exchange)
+		require.NoError(t, err)
+		require.Len(t, prepared, 3)
+		options := &gent.SummaryOptions{ModelId: "summary"}
+		_, err = s.Summarize(ctx, prepared[:2], options)
+		assert.EqualError(t, err, "gent: incomplete or reordered message group at position 1")
+		_, err = s.Summarize(ctx, exchange, options)
+		assert.EqualError(t, err, "gent: prepare history with SummaryMessages before Summarize")
+		_, err = s.SummaryMessages(prepared)
+		assert.EqualError(t, err, "gent: summary request message cannot enter history")
+		_, err = s.Compose(prepared[1:])
+		assert.EqualError(t, err, "gent: summary request message cannot enter history")
+		_, err = s.Compose(gent.Messages{s.Message(human("Summarize."))})
+		assert.EqualError(t, err, "gent: summary request message cannot enter history")
+		_, err = s.InsertAfter(prepared, prepared[1], gent.TextPart("Break"))
+		assert.EqualError(t, err, "gent: cannot insert inside a message group")
+		_, err = s.Replace(prepared, prepared[1], gent.TextPart("Change the record"))
+		assert.EqualError(t, err, "gent: edit source history before preparing summary messages")
+		assert.Same(t, call.Record, s.ToolCalls(prepared).Last().Record)
+		emptyRequest, err := s.Summarize(ctx, nil, options)
+		require.NoError(t, err)
+		assert.Nil(t, emptyRequest)
 		for _, part := range exchange {
 			_, err := s.Intersect(exchange, part)
 			assert.EqualError(t, err, "gent: incomplete or reordered message group at position 0")
@@ -196,9 +224,9 @@ func TestIndependentSelectionsAndAcceptedEdits(t *testing.T) {
 		overwrite(exchange)
 		assert.Same(t, call.Record, s.ToolCalls(s.Work).Last().Record)
 		// Omit the task. It must stay absent even after a second compaction and Restore.
-		summary, err := s.Summarize(ctx, s.Work, &gent.SummaryOptions{
-			ModelId: "summary",
-		})
+		messages, err := summaryInput(s, s.Work, compaction.DefaultSummarizationPrompt)
+		require.NoError(t, err)
+		summary, err := s.Summarize(ctx, messages, &gent.SummaryOptions{ModelId: "summary"})
 		require.NoError(t, err)
 		selection, err := s.InsertAfter(summary, summary[0], gent.TextPart("Reminder"))
 		require.NoError(t, err)

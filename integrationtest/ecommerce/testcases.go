@@ -26,8 +26,18 @@ func RunDoubleChargeScenario(
 	})
 }
 
-// RunDoubleChargeScenarioSearch runs the double-charge
-// scenario using SearchChain toolchain.
+// The automated search test requires a completed resolution in one turn.
+// Give explicit permission for that outcome only after verification. Keep the
+// interactive chat request separate so the agent can ask the customer first.
+const authorizedRequest = CustomerRequest + `
+
+If you verify a duplicate, I authorize you to cancel the duplicate charge only.
+If that fails, refund it to my original card. If the refund fails too, please
+open a support case and apply $79.99 in store credit instead. Leave the original
+charge in place. If you cannot verify the duplicate, stop and tell me what is missing.`
+
+// RunDoubleChargeScenarioSearch runs the authorized one-turn search scenario
+// and checks the simulated payment service after the model finishes.
 func RunDoubleChargeScenarioSearch(
 	ctx context.Context,
 	w io.Writer,
@@ -40,22 +50,13 @@ func RunDoubleChargeScenarioSearch(
 	fixture := NewEcommerceFixture(nil, config.Embedder)
 	tp := fixture.TimeProvider()
 
-	return testutil.RunScenario(
+	err := testutil.RunScenario(
 		ctx, w, config,
 		testutil.ScenarioConfig{
 			Name: "ecommerce-double-charge-search",
 			HeaderTitle: "ECOMMERCE DOUBLE CHARGE " +
 				"SCENARIO (SearchChain)",
-			CustomerRequest: `Hi, I'm Alex Rivera and ` +
-				`my email is ` +
-				`alex.rivera@email.com.
-I just noticed that I was charged twice for a ` +
-				`"Mighty Mouse" purchase I made about ` +
-				`a week ago. The charge shows up two ` +
-				`times on my credit card statement, ` +
-				`both for $79.99. Can you look into ` +
-				`this and help me get the duplicate ` +
-				`charge resolved?`,
+			CustomerRequest: authorizedRequest,
 			MaxIterations:   25,
 			RegisterTools:   fixture.RegisterAllToolsSearch,
 			PolicySuggester: fixture.PolicySuggestionPrompt,
@@ -93,6 +94,24 @@ Important: Our internal payment records may be `+
 			),
 		},
 	)
+	if err != nil {
+		return err
+	}
+	return fixture.checkResolution()
+}
+
+// A fluent final answer can hide a skipped or repeated financial action. Check
+// the simulated service after the run, independently of the model's own account.
+func (f *EcommerceFixture) checkResolution() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.firstBlocked != "" {
+		return fmt.Errorf("double charge scenario blocked an action: %s", f.firstBlocked)
+	}
+	if !f.credited {
+		return fmt.Errorf("double charge scenario ended without the required store credit")
+	}
+	return nil
 }
 
 // RunDoubleChargeScenarioSearchSimpleList runs the

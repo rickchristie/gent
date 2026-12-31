@@ -7,6 +7,12 @@ import (
 // Subscriber receives read-only evidence. Gent uses one serial worker per registration per
 // attempt. Callbacks on different registrations or runs can overlap, even for the same instance.
 // A delivery failure stops only that registration; saved evidence remains available for replay.
+//
+// For a late viewer, buffer new events while loading the archive through a fixed accepted
+// cursor. Reconcile the buffer by RecordedEvent identity. If delivery skips a position or
+// the final notification is lost, reload the accepted head even if no later event arrives.
+// A Live preview cannot advance the durable cursor. Use SourceMessageIds to replace previews
+// with the accepted answer so the viewer sees a single reply even when processing changed it.
 type Subscriber = core.Subscriber
 
 // SubscriberRegistration chooses a delivery mode and per-attempt queue limits. An empty Delivery

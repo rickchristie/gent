@@ -7,6 +7,9 @@ import (
 // StatsReader reads cumulative counters, turn usage and current gauges. ExecutionContext.Stats
 // includes provisional updates. Use batch.Runtime.Stats(), view.Runtime.Stats() or state.Stats()
 // for a saved position. Counters, Gauges and Models return independent values.
+// NewTurn records the baseline for each cumulative counter and resets turn gauges. For a
+// baseline of 120 and a total of 127, GetTurnCounter returns 7. Restore and Continue keep
+// that usage even when the new worker supplies a different context deadline or limit.
 type StatsReader = core.StatsReader
 
 // StatModel identifies the provider and model recorded on a completed model call.

@@ -188,6 +188,9 @@ func TestFixedFileReferencesAndNativeEvidence(t *testing.T) {
 
 // Apply a fresh tail to a fixed archive and run the saved task. Each path gets its own
 // state because successful Restore transfers ownership.
+// Keep the released writer's bytes and receipts fixed. A round trip with today's writer
+// can pass even if both halves changed the meaning of a field. New representations need
+// separate fixtures that also exercise continuation across the version boundary.
 func TestFixedRunReceiptsAndContinuation(t *testing.T) {
 	type input struct{ name string }
 	type expected struct{ digest string }

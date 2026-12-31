@@ -17,9 +17,8 @@ import (
 func TestSummaryPairsToolAttempts(t *testing.T) {
 	type input struct{ entries []*gent.HistoryEntry }
 	type expected struct {
-		records string
-		media   []*gent.ModelMessage
-		err     error
+		messages []*gent.ModelMessage
+		err      error
 	}
 	type testCase struct {
 		name string
@@ -55,86 +54,58 @@ func TestSummaryPairsToolAttempts(t *testing.T) {
 	photoA := gent.ImageURLPart("https://example.com/A.png")
 	photoC := gent.ImageURLPart("https://example.com/C.png")
 	cached := &gent.CachedContent{ContentPart: &b, CacheControl: &gent.CacheControl{Type: "ephemeral"}}
-	const start = `### Message 1
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-`
+	ai := func(parts ...gent.ContentPart) *gent.ModelMessage {
+		return &gent.ModelMessage{Role: gent.ChatMessageTypeAI, Parts: parts}
+	}
+	tool := func(parts ...gent.ContentPart) *gent.ModelMessage {
+		return &gent.ModelMessage{Role: gent.ChatMessageTypeTool, Parts: parts}
+	}
+	unknown := func(id, property string) gent.ContentPart {
+		return gent.TextPart(fmt.Sprintf(`Tool call %q: book
+Requested arguments: {"property":%q}
+No unique matching result in this group. Outcome unknown.
+`, id, property))
+	}
+	orphan := func(id, name string) gent.ContentPart {
+		return gent.TextPart(fmt.Sprintf(`
+Unpaired tool result %q (%s):
+`, id, name))
+	}
+	prompt := human(compaction.DefaultSummarizationPrompt)
+	bookedA := reply("a", "book", `Booked A
+Receipt 007`, photoA)
+	bookedC := reply("c", "book", "Booked C", photoC)
+	rejectedB := reply("b", "book", "Rejected B")
+	bookedD := reply("a", "book", "Booked D")
 	for _, tc := range []testCase{
 		{"three calls with reversed replies and media", input{[]*gent.HistoryEntry{
-			exchange([]gent.ContentPart{a, cached, &c}, reply("c", "book", "Booked C", photoC),
-				reply("b", "book", "Rejected B"), reply("a", "book", `Booked A
-Receipt 007`, photoA)),
-		}}, expected{start + `Tool call "a": book
-  Requested arguments: {"property":"A"}
-  Tool result for "a": Booked A
-    Receipt 007
-Tool call "b": book
-  Requested arguments: {"property":"B"}
-  Tool result for "b": Rejected B
-Tool call "c": book
-  Requested arguments: {"property":"C"}
-  Tool result for "c": Booked C
-
-`, []*gent.ModelMessage{
-			{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
-				gent.TextPart(
-					`Attached context from selected record 1, message 1, role tool, tool result "c" (book):`),
-				photoC}},
-			{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
-				gent.TextPart(
-					`Attached context from selected record 1, message 1, role tool, tool result "a" (book):`),
-				photoA}},
-		}, nil}},
+			exchange([]gent.ContentPart{a, cached, &c}, bookedC, rejectedB, bookedA),
+		}}, expected{[]*gent.ModelMessage{ai(a, cached, &c), tool(bookedC, rejectedB, bookedA), prompt},
+			nil}},
 		{"missing result and reused ID in next exchange", input{[]*gent.HistoryEntry{
 			exchange([]gent.ContentPart{a}),
-			exchange([]gent.ContentPart{request("a", "D")}, reply("a", "book", "Booked D")),
-		}}, expected{start + `Tool call "a": book
-  Requested arguments: {"property":"A"}
-  No unique matching result in this record. Outcome unknown.
-
-### Message 2
-Source: Agent execution
-Retention: Omitted after compaction
-
-Role: ai
-Tool call "a": book
-  Requested arguments: {"property":"D"}
-  Tool result for "a": Booked D
-
-`, nil, nil}},
+			exchange([]gent.ContentPart{request("a", "D")}, bookedD),
+		}}, expected{[]*gent.ModelMessage{ai(unknown("a", "A")), ai(request("a", "D")),
+			tool(bookedD), prompt}, nil}},
 		{"ambiguous requests and different tool", input{[]*gent.HistoryEntry{
 			exchange([]gent.ContentPart{a, request("a", "D"), b},
 				reply("a", "book", "Booked"), reply("b", "quote", "500")),
-		}}, expected{start + `Tool call "a": book
-  Requested arguments: {"property":"A"}
-  No unique matching result in this record. Outcome unknown.
-Tool call "a": book
-  Requested arguments: {"property":"D"}
-  No unique matching result in this record. Outcome unknown.
-Tool call "b": book
-  Requested arguments: {"property":"B"}
-  No unique matching result in this record. Outcome unknown.
-Role: tool
-Unpaired tool result "a": book
-Booked
-Unpaired tool result "b": quote
-500
-
-`, nil, nil}},
+		}}, expected{[]*gent.ModelMessage{
+			ai(unknown("a", "A"), unknown("a", "D"), unknown("b", "B")),
+			ai(orphan("a", "book"), gent.TextPart("Booked"), orphan("b", "quote"),
+				gent.TextPart("500")), prompt}, nil}},
 		{"conflicting replies", input{[]*gent.HistoryEntry{
 			exchange([]gent.ContentPart{a}, reply("a", "book", "Created"), reply("a", "book", "Denied")),
-		}}, expected{start + `Tool call "a": book
-  Requested arguments: {"property":"A"}
-  No unique matching result in this record. Outcome unknown.
-Role: tool
-Unpaired tool result "a": book
-Created
-Unpaired tool result "a": book
-Denied
-
-`, nil, nil}},
+		}}, expected{[]*gent.ModelMessage{ai(unknown("a", "A")),
+			ai(orphan("a", "book"), gent.TextPart("Created"), orphan("a", "book"),
+				gent.TextPart("Denied")), prompt}, nil}},
+		{"valid pairs survive a mismatched parallel reply", input{[]*gent.HistoryEntry{
+			exchange([]gent.ContentPart{a, cached, &c}, bookedC,
+				reply("b", "quote", "500", photoC), bookedA),
+		}}, expected{[]*gent.ModelMessage{
+			ai(a, unknown("b", "B"), &c), tool(bookedC, bookedA),
+			ai(orphan("b", "quote"), gent.TextPart("500"), photoC),
+			prompt}, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			model := tt.NewMockModel().AddResponse("Recorded.", 1, 1)
@@ -147,16 +118,7 @@ Denied
 			_, err = core.ProposeCompaction(execCtx,
 				compaction.NewSummarization(gent.DefaultModelId))
 			require.Equal(t, tc.want.err, err)
-			prompt := fmt.Sprintf(compaction.DefaultSummarizationUserPrompt,
-				`## Existing Summary
-
-None (first compaction).`, tc.want.records)
-			want := []*gent.ModelMessage{
-				gent.TextParts(gent.ChatMessageTypeSystem, compaction.DefaultSummarizationSystemPrompt),
-				human(prompt),
-			}
-			assert.Equal(t, [][]*gent.ModelMessage{append(want, tc.want.media...)},
-				model.CapturedMessages)
+			assert.Equal(t, [][]*gent.ModelMessage{tc.want.messages}, model.CapturedMessages)
 			after, err := execCtx.Scratchpad()
 			require.NoError(t, err)
 			assert.Equal(t, before, after)

@@ -73,6 +73,13 @@ real-time status with the payment gateway. Compare amounts,
 timestamps, and authorization codes to confirm whether the
 charge is truly duplicated or merely a pending hold.
 
+This store permits one full capture per authorization. For the
+same order and card, if two distinct transactions settled for
+the full amount under the same authorization code, the later
+capture is the duplicate. Use the gateway timestamps. If the
+evidence is incomplete, request verification before taking any
+financial action.
+
 ### Step 2 — Cancel the Duplicate Transaction
 
 If confirmed as duplicate, attempt to cancel the duplicate

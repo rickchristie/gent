@@ -9,6 +9,10 @@ import (
 
 // All durable formats use a JSON object with one unsigned formatVersion field. Only this
 // discriminator is permanent. Select the reader before interpreting any version-specific fields.
+// Version 6 starts the compatibility guarantee for every durable root, including standalone
+// Marshal values. It removed imported execution evidence from tasks and reset the storage
+// contract. Reject earlier documents without relabeling them. Plain tables and Snappy blocks
+// share this version. RunSchemaVersion, component codecs and displayVersion evolve separately.
 const savedDocumentVersion = 6
 
 const documentPrefix = `{"formatVersion":6,"data":`

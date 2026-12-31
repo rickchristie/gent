@@ -72,10 +72,7 @@ func (r *Agent[T]) prepareRecovery(execCtx *gent.ExecutionContext) (bool, error)
 		}
 	}
 	if err := execCtx.AppendRecord(
-		nativeToolEntry(
-			frame.Response.Choices[0],
-			plan.Results,
-		),
+		nativeToolEntry(frame.Response, plan.Results),
 		true,
 	); err != nil {
 		return false, err

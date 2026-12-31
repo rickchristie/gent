@@ -1,8 +1,8 @@
 # Multi-turn implementation and verification
 
-The implementation follows [req-multi-turn.md](../../req-multi-turn.md), through D143. The requirement
-document remains the decision record. This report records implementation choices and verification;
-it does not add public contracts or replace the requirements.
+This historical report records the initial multi-turn implementation and its verification.
+For current behavior, see [Runner](../../executor/executor.go), [Recorder](../../run.go)
+and the [recovery tests](../../internal/multiturntest/savepoint_matrix_test.go).
 
 ## Implementation map
 
@@ -18,7 +18,7 @@ it does not add public contracts or replace the requirements.
 | Stable lazy capture | [Recorder save path](../../internal/core/run.go) |
 | Ordered bounded subscribers | [delivery worker](../../internal/core/subscriber_worker.go) |
 | Native content and identities | [AssistantContent](../../internal/core/content.go) |
-| Retained user input | [default policy](../../compaction/user_retention.go) |
+| Retained user input | [default policy](../../internal/core/compaction_retention.go) |
 | Generic summary and proposal acceptance | [summarizer](../../compaction/summarization.go) |
 | UI projection of saved evidence | [trace replay](../../trace/replay.go) |
 
@@ -151,8 +151,8 @@ navigation keys remain data. Third-party Prism and dependency sources are outsid
 
 ## Follow-up example
 
-The [Conversation Lab](../../examples/chat/README.md) implements D81, D104, D132, and D143 after core
-verification. It uses an in-memory key-value store of encoded batches and optional captures. Each
+The [Conversation Lab](../../examples/chat/README.md) demonstrates archive inspection,
+live delivery, reconnect and Stop. It stores encoded batches and optional captures in memory. Each
 action restores a fresh worker from those bytes. It uses ordinary Config, Recorder, Subscribers,
 Hooks, tools, and Runner methods. A process restart clears the store.
 

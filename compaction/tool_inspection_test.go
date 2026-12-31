@@ -85,8 +85,11 @@ func (p *testStrategy) Compact(
 			policy = exchange
 		}
 	}
-	result, err := s.Summarize(ctx, s.InOrder(s.ActiveSummaries, s.Users, source),
-		&gent.SummaryOptions{ModelId: "summary"})
+	messages, err := summaryInput(s, s.InOrder(s.ActiveSummaries, s.Users, source), "Summarize.")
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.Summarize(ctx, messages, &gent.SummaryOptions{ModelId: "summary"})
 	if err != nil {
 		return nil, err
 	}

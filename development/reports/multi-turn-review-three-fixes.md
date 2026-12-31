@@ -1,8 +1,8 @@
 # Multi-turn review: parallel cleanup and provider errors
 
 Both findings are valid. The supplied probes reproduced both failures in normal and race runs
-before these changes. No data race was reported. The fixes follow D103, D121, and D138 in
-[the requirements](../../req-multi-turn.md).
+before these changes. No data race was reported. The fixes preserve error propagation,
+cleanup of attempt resources and the distinction between stream progress and accepted output.
 
 ## Parallel operation failure
 

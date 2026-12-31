@@ -169,7 +169,14 @@ func ollamaMessages(messages []*gent.ModelMessage) ([]any, error) {
 		return nil, err
 	}
 	result := make([]any, 0, len(messages))
+	// A portable exchange, such as a summary input, can have parallel calls to the
+	// same tool. Send IDs on both sides. A saved native message can omit IDs, so
+	// never attach a local execution ID to a reply unless we sent it on the call.
+	portableIDs := make(map[string]bool)
 	for _, message := range messages {
+		if message.Role != gent.ChatMessageTypeTool {
+			clear(portableIDs)
+		}
 		if saved := message.Continuation; saved != nil {
 			if err := checkContinuation(saved, "ollama"); err != nil {
 				return nil, err
@@ -206,13 +213,21 @@ func ollamaMessages(messages []*gent.ModelMessage) ([]any, error) {
 				if !json.Valid([]byte(p.FunctionCall.Arguments)) {
 					return nil, errors.New("invalid Ollama tool arguments")
 				}
-				calls = append(calls, map[string]any{"function": map[string]any{
-					"name": p.FunctionCall.Name, "arguments": json.RawMessage(p.FunctionCall.Arguments)}})
+				call := map[string]any{"function": map[string]any{
+					"name": p.FunctionCall.Name, "arguments": json.RawMessage(p.FunctionCall.Arguments)}}
+				if p.ID != "" {
+					call["id"] = p.ID
+					portableIDs[p.ID] = true
+				}
+				calls = append(calls, call)
 			case *gent.ModelToolCallResponse:
 				if role != "tool" || len(message.Parts) != 1 {
 					return nil, errors.New("Ollama requires one tool result per tool message")
 				}
 				value["tool_name"] = p.Name()
+				if portableIDs[p.ToolCallID()] {
+					value["tool_call_id"] = p.ToolCallID()
+				}
 				text.WriteString(gent.ContentTextData(p.Parts()))
 			default:
 				return nil, fmt.Errorf("unsupported Ollama content %T", part)

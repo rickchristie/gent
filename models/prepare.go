@@ -1,11 +1,15 @@
 package models
 
-import "github.com/rickchristie/gent"
+import (
+	"github.com/rickchristie/gent"
+	core "github.com/rickchristie/gent/internal/core"
+)
 
 // PrepareRequest resolves SharedLocalSearch and native definitions for this request.
 func (m *Responses) PrepareRequest(execCtx *gent.ExecutionContext, request *gent.ModelCallRequest,
 	chain gent.ToolChain,
 ) (*gent.ModelCallRequest, error) {
+	core.BindSummaryReplay(request, m.Provider(), m.replaySummary)
 	return gent.PrepareModelRequest(execCtx, request, chain)
 }
 
@@ -13,6 +17,7 @@ func (m *Responses) PrepareRequest(execCtx *gent.ExecutionContext, request *gent
 func (m *Chat) PrepareRequest(execCtx *gent.ExecutionContext, request *gent.ModelCallRequest,
 	chain gent.ToolChain,
 ) (*gent.ModelCallRequest, error) {
+	core.BindSummaryReplay(request, m.Provider(), replayChatSummary)
 	return gent.PrepareModelRequest(execCtx, request, chain)
 }
 
@@ -20,6 +25,7 @@ func (m *Chat) PrepareRequest(execCtx *gent.ExecutionContext, request *gent.Mode
 func (m *Anthropic) PrepareRequest(execCtx *gent.ExecutionContext, request *gent.ModelCallRequest,
 	chain gent.ToolChain,
 ) (*gent.ModelCallRequest, error) {
+	core.BindSummaryReplay(request, m.Provider(), replayAnthropicSummary)
 	return gent.PrepareModelRequest(execCtx, request, chain)
 }
 
@@ -27,6 +33,7 @@ func (m *Anthropic) PrepareRequest(execCtx *gent.ExecutionContext, request *gent
 func (m *generateContentModel) PrepareRequest(execCtx *gent.ExecutionContext,
 	request *gent.ModelCallRequest, chain gent.ToolChain,
 ) (*gent.ModelCallRequest, error) {
+	core.BindSummaryReplay(request, m.Provider(), replayGeminiSummary)
 	return prepareFunctionTools(execCtx, request, chain, checkGeminiFunctions)
 }
 
@@ -34,6 +41,7 @@ func (m *generateContentModel) PrepareRequest(execCtx *gent.ExecutionContext,
 func (m *Ollama) PrepareRequest(execCtx *gent.ExecutionContext, request *gent.ModelCallRequest,
 	chain gent.ToolChain,
 ) (*gent.ModelCallRequest, error) {
+	core.BindSummaryReplay(request, m.Provider(), replayChatSummary)
 	return prepareFunctionTools(execCtx, request, chain, checkOllamaFunctions)
 }
 

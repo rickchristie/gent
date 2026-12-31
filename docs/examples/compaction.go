@@ -3,7 +3,6 @@ package examples
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/rickchristie/gent"
 	"github.com/rickchristie/gent/compaction"
@@ -79,10 +78,6 @@ func (strategy *ReviewStrategy) Compact(
 	if err != nil {
 		return nil, err
 	}
-	earlier, err := s.Remove(s.Users, s.Task...)
-	if err != nil {
-		return nil, err
-	}
 	work, err := s.Remove(s.Work, s.Task...)
 	if err != nil {
 		return nil, err
@@ -91,16 +86,22 @@ func (strategy *ReviewStrategy) Compact(
 	if err != nil {
 		return nil, err
 	}
-	older, recent := s.Split(work, strategy.Recent)
-	input := s.InOrder(s.ActiveSummaries, earlier, task, older)
+	_, recent := s.Split(work, strategy.Recent)
+	older, err := s.Remove(s.Active, recent...)
+	if err != nil {
+		return nil, err
+	}
 	task, err = s.InsertAfter(task, task[len(task)-1], gent.TextPart("Check the file count."))
 	if err != nil {
 		return nil, err
 	}
-	// Keep this attempt's message handles out of shared configuration.
-	options := *strategy.Summary
-	options.Retained = slices.Concat(task, protected, recent)
-	summary, err := s.Summarize(ctx, input, &options)
+	messages, err := s.SummaryMessages(older)
+	if err != nil {
+		return nil, err
+	}
+	prompt := gent.TextParts(gent.ChatMessageTypeHuman, compaction.DefaultSummarizationPrompt)
+	messages = append(messages, s.Message(prompt))
+	summary, err := s.Summarize(ctx, messages, strategy.Summary)
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,6 @@ package compaction_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/rickchristie/gent"
@@ -33,29 +32,21 @@ func TestSummarizationIncludesCachedTextBeforeRetention(t *testing.T) {
 	}
 	text := gent.TextPart("Remember ABCDEFG")
 	cache := &gent.CacheControl{Type: "ephemeral"}
-	want := expected{messages: [][]*gent.ModelMessage{{
-		gent.TextParts(gent.ChatMessageTypeSystem, compaction.DefaultSummarizationSystemPrompt),
-		gent.TextParts(gent.ChatMessageTypeHuman,
-			fmt.Sprintf(compaction.DefaultSummarizationUserPrompt, `## Existing Summary
-
-None (first compaction).`, `### Message 1
-Source: Current Task
-Retention: Retained
-
-Role: human
-Before
-Remember ABCDEFG
-After
-
-`)),
-	}}, value: "Done"}
+	check := func(name string, part gent.ContentPart) testCase {
+		return testCase{name, input{part}, expected{messages: [][]*gent.ModelMessage{{
+			{Role: gent.ChatMessageTypeHuman, Parts: []gent.ContentPart{
+				gent.TextPart("Before"), part, gent.TextPart("After"),
+			}},
+			human(compaction.DefaultSummarizationPrompt),
+		}}, value: "Done"}}
+	}
 	cases := []testCase{
-		{"plain text", input{text}, want},
-		{"value cache", input{gent.CachedContent{ContentPart: text, CacheControl: cache}}, want},
-		{"pointer cache", input{&gent.CachedContent{ContentPart: text, CacheControl: cache}}, want},
-		{"nested cache", input{gent.CachedContent{ContentPart: &gent.CachedContent{
+		check("plain text", text),
+		check("value cache", gent.CachedContent{ContentPart: text, CacheControl: cache}),
+		check("pointer cache", &gent.CachedContent{ContentPart: text, CacheControl: cache}),
+		check("nested cache", gent.CachedContent{ContentPart: &gent.CachedContent{
 			ContentPart: &gent.TextContent{Text: "Remember ABCDEFG"}, CacheControl: cache},
-			CacheControl: cache}}, want},
+			CacheControl: cache}),
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

@@ -28,11 +28,10 @@ func GenerateConfiguredStream(
 	return generateConfiguredStream(execCtx, modelId, call, request, configure, nil, chains...)
 }
 
-// observe receives the effective request after preparation and Hooks. Compaction uses it
-// to grant coverage only when the intended history actually reached the model boundary.
+// A summary carries its optional native sources only until the request is frozen.
 func generateConfiguredStream(
 	execCtx *ExecutionContext, modelId string, call ModelCall, request *ModelCallRequest,
-	configure func(SamplingParams) error, observe func(*ModelCallRequest), chains ...ToolChain,
+	configure func(SamplingParams) error, summary *summaryInput, chains ...ToolChain,
 ) (Stream, error) {
 	if err := execCtx.RecordingError(); err != nil {
 		return nil, err
@@ -84,6 +83,7 @@ func generateConfiguredStream(
 		chain = chains[0]
 	}
 	prepared := *request
+	prepared.Options.summary = summary
 	prepared.Options.SteeringMessages = execCtx.SteeringMessages()
 	request, err = model.PrepareRequest(execCtx, &prepared, chain)
 	if err != nil {
@@ -91,6 +91,9 @@ func generateConfiguredStream(
 	}
 	if request == nil {
 		return nil, errors.New("gent: model preparation returned no request")
+	}
+	if summary != nil {
+		request.Options.summary = nil
 	}
 	// Only a mutable request hook needs an independent data tree. Without one, adapters read the
 	// owned parts directly and the recorder captures the effective request in serialized evidence.
@@ -106,7 +109,7 @@ func generateConfiguredStream(
 	}
 	before := execCtx.PublishBeforeModelCall(call.Model, request, WithModelCallId(call.Id),
 		WithModelStream(call.StreamId, call.StreamTopicId), WithModelCallSource(call.Source),
-		WithModelProvider(call.Provider))
+		WithModelProvider(call.Provider), func(o *modelCallEventOptions) { o.summary = summary })
 	// A physical retry may reuse the logical call ID within the same worker attempt.
 	// Its preview must have a new identity; saved replay keeps this identity unchanged.
 	messagePrefix := before.ContextId + ":message:" + randomIdentity() + ":"
@@ -116,9 +119,6 @@ func generateConfiguredStream(
 	// The hook transfers its request on return. Recorded evidence is already encoded; a second
 	// deep copy would only protect against a prohibited later edit by the hook.
 	request = before.Request
-	if observe != nil {
-		observe(request)
-	}
 	if err := checkOutputControls(expectedOutput, request.Options); err != nil {
 		return nil, err
 	}

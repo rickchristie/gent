@@ -33,6 +33,10 @@ type ContentChoice = core.ContentChoice
 // GenerationInfo contains normalized token counts, provider identity, and local timings.
 // Counts use plain values: zero can mean a reported zero or an unavailable count. Empty strings
 // mean not reported. Accepted model evidence preserves these values and timings on replay.
+// Cache reads are part of input and reasoning can be part of output. Adding those counts to
+// the totals again would overstate usage. Keep returned model and tier distinct from requested
+// settings. Missing final usage or a retry after interruption can leave provider charges
+// outside the accepted counters. Use provider billing records for exact charges.
 type GenerationInfo = core.GenerationInfo
 
 // ModelCallRequest captures the debuggable and mutable parts of a model request.
@@ -53,5 +57,7 @@ type Stream = core.Stream
 // StreamChunk contains ordered progress parts or the complete accepted answer. Assistant groups
 // own item identity. RecordedEvent supplies run, turn, attempt, sequence, time, and call identity.
 // accepted_answer links its complete processed content to source previews with SourceMessageIds.
+// An accepted answer can differ from the model candidate. Keep the original model evidence
+// for native continuation. Publish the processed answer only after its save succeeds.
 // All published parts and reachable values are borrowed and read-only.
 type StreamChunk = core.StreamChunk

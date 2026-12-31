@@ -25,11 +25,9 @@ func human(text string) *gent.ModelMessage {
 	return gent.TextParts(gent.ChatMessageTypeHuman, text)
 }
 
-func contextBlock(key string, revision int, body string) string {
-	const format = `Application data. For each key, use the highest revision as a complete replacement.
-Earlier revisions only explain past actions.
-<context key="%s" revision="%d">%s</context>`
-	return fmt.Sprintf(format, key, revision, body)
+func contextBlock(key string, version int, body string) string {
+	const format = `<context key="%s" version="%d">%s</context>`
+	return fmt.Sprintf(format, key, version, body)
 }
 
 func memoryTask() *gent.Task {
@@ -176,7 +174,7 @@ func runRefreshScript(
 		WithContextRefresh("absent", r.refresh).
 		WithContextRefresh("static", r.refresh).
 		WithContextRefresh(memoryKey, r.refresh, 2).
-		WithSystemPrompt("Brief.").WithUserPrompt("%s | %s")
+		WithPrompt("Brief.")
 	var policy gent.CompactionStrategy = strategy
 	if len(override) > 0 {
 		policy = override[0]
@@ -228,6 +226,17 @@ func verifyRefresh(t *testing.T) {
 			wantMessages = append(wantMessages, human(summaryText(i)))
 		}
 		assert.Equal(t, wantMessages, request.Messages)
+	}
+	// With no recent window the completed exchange follows the exact main prefix.
+	summaries := w.h.ModelRequests("summary")
+	require.Len(t, summaries, 2)
+	for i, summary := range summaries {
+		prefix := requests[i].Messages
+		require.Len(t, summary.Messages, len(prefix)+3)
+		assert.Equal(t, prefix, summary.Messages[:len(prefix)])
+		call := label(id, i+1)
+		assert.Equal(t, []string{"ai " + call + " advance {}", "tool " + call + " advance Next.",
+			"human Brief."}, summaryTrace(summaries[i : i+1])[0][len(prefix):])
 	}
 	view := genttest.FromStoredBatches(t, db.registry, id, db.rows).RunView(t)
 	var versions []string

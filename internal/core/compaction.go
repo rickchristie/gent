@@ -71,19 +71,12 @@ type CompactionInfo struct {
 	Stats     StatsReader
 }
 
+// SummaryOptions selects the model and the rendering of its answer.
+// The strategy supplies the complete request to Summarize.
 type SummaryOptions struct {
-	ModelId      string
-	SystemPrompt string
-	UserPrompt   string
+	ModelId string
 	// SummaryWrapper receives the complete answer before Gent adds its introduction.
 	// Nil uses the default tags. A blank result stops compaction. Preserve the information
 	// and use a deterministic function safe for concurrent calls.
 	SummaryWrapper func(summary string) string
-	// SingleMessage omits the system prompt for a combined template.
-	SingleMessage bool
-	// Retained lists the complete message groups the strategy plans to keep beside the
-	// summary. Nil leaves retention unspecified. An empty selection means none. Gent
-	// labels the selected versions without copying other retained content into the prompt.
-	// Compose still determines the actual conversation.
-	Retained Messages
 }

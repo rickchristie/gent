@@ -397,49 +397,49 @@ GOMAXPROCS=4 go test ./internal/core -run '^$' -bench '^BenchmarkSavedDocument$'
 ```
 
 
-### Review against req-multi-turn.md
+### Recovery and archive review
 
-The change was reviewed against the current requirements, including the owner's request to complete
-this review before claiming the codec work is done. The review found no conflict in the affected
-contracts. It does not reopen approved interfaces or claim a new provider feature.
+These checks applied to the development format measured here. For the current guarantees,
+see [Recorder and RunView](../../run.go) and the
+[fixed storage fixtures](../../internal/multiturntest/testdata/storage/README.md).
 
-- **D40/D52/D53/D62/D63/D65/D77, recovery equivalence:** both replay paths use the new document
+- **Recovery equivalence.** Both replay paths use the new document
   reader. `TestEverySavepointRestoresAcceptedState` covers all nine approved savepoint categories,
   ReAct and custom loops, four interruption positions, both replay paths, and exact retry.
   `TestRunStateSnapshotAndTailMatchFullReplay` compares complete encoded states. The codec
   does not change save timing, managed operation identities, accepted counters, or continuation.
-- **D30/D78/D98/D118, compact state and full archive:** the serializer still receives the private
+- **Compact state and full archive.** The serializer still receives the private
   retained RunState. `TestRunStateRetainsContextWithoutArchiveGrowth` checks bounded retained size.
   `TestRunViewReconstructsFullArchiveAndOldReceipts` checks complete
   history, activity, control state, and receipts, including applying more batches after a load.
   The wire tables do not remove source records or add references to another file.
-- **D78, ownership and capture:** sharing occurs only in storage. New ownership tests decode shared
+- **Ownership and capture.** Sharing occurs only in storage. New ownership tests decode shared
   pointers, maps, binary slices, and custom-codec buffers, change one occurrence, and compare the
   remaining complete values. Concurrent decodes remain independent.
   `TestRecorderRunStateSnapshotMatchesItsBatch` checks stable captures after later acceptance.
-- **D46/D79/D112/D126, integrity and typed results:** digest, grammar, index, reference-order,
+- **Integrity and typed results.** Digest, grammar, index, reference-order,
   logical-expansion, type, version, and state checks remain active. New tests reject corrupt and
   truncated data, unsupported formats, invalid references, and validly sealed invalid state.
   `TestRunStateLoadSeparatesMissingCodecAndOperationFailure` preserves the distinction between
   Incompatible and an unexpected codec error. Failed Unmarshal leaves its target unchanged.
-- **D66/D105, accepted identities:** `TestSavedDocumentKeepsBatchReceipts` checks each recorded
+- **Accepted identities.** `TestSavedDocumentKeepsBatchReceipts` checks each recorded
   batch against the canonical typed representation. Storage table indexes and sharing do not change
   BatchId. EventSequenceNumber, RunId, TurnId, and operation identities retain their meanings.
-- **D72/D76/D83, custom data and code evolution:** the existing evolution tests now also use
+- **Custom data and code evolution.** The existing evolution tests now also use
   complete document Marshal/Unmarshal. Added fields, removed fields with no remaining codec,
   renamed Go fields, declared-type changes, anonymous structs, and map-key collisions retain their
   prior rules. Component EncodedValue remains available for custom checkpoint fields. No migration
   framework or second public state type was added.
-- **D73/D87/D98/D100/D103, output and native context:** provider restore/NewTurn and repeated
+- **Output and native context.** Provider restore/NewTurn and repeated
   rejection tests still exercise complete adapter requests after both replay paths. Exact native
   JSON bytes, signatures, phases, IDs, and ordered content remain saved. Accepted-answer publication
   still waits for its save. `TestAcceptedRecoverySurvivesAnotherInterruption` checks accepted
   recovery reuse. `TestRetainedUsersSurviveCompactionAndRestoration` checks compaction restoration.
-- **D70/D75, enums and API simplicity:** both new internal enum families use named string types,
+- **Enums and API simplicity.** Both new internal enum families use named string types,
   typed constants, and per-value comments. Explicit conversion maps them to the private integer
   wire tags. The public storage calls are unchanged. The two added CodecLimits fields configure
   the expansion safeguards; zero selects bounded defaults.
-- **D81, example integration:** the browser test uses the chat example's actual serialized memory
+- **Example integration.** The browser test uses the chat example's actual serialized memory
   store, both scenarios, both recovery paths, and the reusable RunView/RunState inspectors. It
   checks the encoded and recovered tabs and byte counts. The inspected Go module ZIP excludes the
   nested chat module and its assets.
@@ -492,7 +492,7 @@ Retained encoded size changes by only 16 bytes between 100 and 2,000 iterations.
 remains 19,792 bytes and 344 allocations. Loading the retained state plus its tail reads about
 64 KiB in both cases. Full replay reads about 2.4 MB and 48.5 MB respectively. Thus the new document
 format preserves the retained-state loading path; it does not require earlier archive bytes.
-Large active content still increases encoding and loading work, as the requirements permit.
+Large active content still increases encoding and loading work.
 
 Reproduce this check with:
 

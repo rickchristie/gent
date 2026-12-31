@@ -12,6 +12,10 @@ import (
 type Config = core.Config
 
 // RecordingConfig bounds unsaved event evidence. These are hard allowances, not save triggers.
+// Gent checks the uncompressed event size before assigning a position. Overflow stops the
+// attempt. Splitting or dropping events would leave gaps in the evidence. Subscriber buffers
+// have separate limits. Neither bound caps the full RunView archive, checkpoints or model memory.
+//
 // Zero fields use defaults. Negative values are invalid. A failed or uncertain Save requires
 // storage reconciliation and accepted-state restoration before another execution attempt.
 type RecordingConfig = core.RecordingConfig
