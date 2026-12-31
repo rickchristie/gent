@@ -22,6 +22,11 @@ After Initialize succeeds:
 Use this Runner for task execution as in [Hello World](/start/hello-world/). Its model can request
 tool discovery and then call a selected tool through shared execution.
 
+After compaction, a summary can retain a tool name but omit its input schema. The
+`execute_tool` description tells the model to call `tool_registry_search` again if the exact
+schema is missing. A visible schema can be reused. Gent validates arguments before execution
+and does not automatically repeat searches or tool calls.
+
 ## Select an engine
 
 Bleve provides keyword search. Regex search finds names by a pattern. `NewFusedToolSearcher` adds

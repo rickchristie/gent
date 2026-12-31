@@ -23,6 +23,13 @@ or a Hook edits the messages, it uses the portable conversation. It never turns 
 into assistant dialogue. RunView keeps the original evidence in either case.
 
 Claude can reject signed thinking after a change to earlier messages, instructions or tools.
+For a summary on the same Claude model, Gent reuses the effective tool definitions from the
+last model call in the iteration. It sets `tool_choice` to `none` so the summary cannot call
+those tools. This keeps the definitions in their original order, even after recovery. Gent
+also preserves native assistant messages without thinking. A tool call in one of these
+messages can be part of the prefix for a later signed block.
+
+Replacing earlier messages with a summary can still invalidate thinking in a retained exchange.
 On supported models such as Haiku 5.5, Gent asks Claude to drop blocks that fail its prefix
 check. This applies to both summary and main calls. An explicit binding policy takes
 precedence. A positive `GenerationInfo.RawGenerationInfo["thinking_prefix_mismatches"]`

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/rickchristie/gent"
+	"github.com/rickchristie/gent/integrationtest/liveclient"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -135,46 +136,55 @@ func TestCreateModel_HTTPRequest(t *testing.T) {
 	}
 }
 
-func TestPolicySuggestionRequests(t *testing.T) {
-	type input struct{ suggestion string }
-	type expected struct{ messages []*gent.ModelMessage }
+func TestScenarioTask(t *testing.T) {
+	type input struct {
+		enabled    bool
+		suggestion string
+	}
+	type expected struct {
+		calls    int
+		messages []*gent.ModelMessage
+	}
 	type testCase struct {
 		name string
 		in   input
 		want expected
 	}
-	task := gent.TextParts(gent.ChatMessageTypeHuman, "Can I change my booking?")
+	const text = "Can I change my booking?"
+	customer := gent.TextParts(gent.ChatMessageTypeHuman, text)
 	guidance := gent.TextParts(gent.ChatMessageTypeHuman, `<policy_suggestion>
 Check dates.
 Confirm availability.
 </policy_suggestion>`)
 	for _, tc := range []testCase{
-		{"none", input{}, expected{[]*gent.ModelMessage{task}}},
-		{"policy", input{`Check dates.
-Confirm availability.`}, expected{[]*gent.ModelMessage{task, guidance}}},
+		{"disabled", input{}, expected{0, []*gent.ModelMessage{customer}}},
+		{"empty", input{enabled: true}, expected{1, []*gent.ModelMessage{customer}}},
+		{"policy", input{true, `Check dates.
+Confirm availability.`}, expected{1, []*gent.ModelMessage{customer, guidance}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			hook := &PolicySuggestionHook{text: "Can I change my booking?",
-				suggester: func(ctx context.Context, text string) string {
+			scenario := ScenarioConfig{SystemPrompt: "Help.", CriticalRules: "Check permission.",
+				CustomerRequest: text}
+			if tc.in.enabled {
+				scenario.PolicySuggester = func(ctx context.Context, request string) string {
 					calls++
 					assert.Equal(t, t.Context(), ctx)
-					assert.Equal(t, "Can I change my booking?", text)
+					assert.Equal(t, text, request)
 					return tc.in.suggestion
-				}}
-			topics := []string{llmResponseTopic, "compaction", llmResponseTopic,
-				llmResponseTopic, llmResponseTopic}
-			for i, topic := range topics {
-				request := gent.NewModelCallRequest([]*gent.ModelMessage{task})
-				event := &gent.BeforeModelCallEvent{StreamTopicId: topic, Request: request}
-				assert.NoError(t, hook.BeforeModelCall(t.Context(), event))
-				want := tc.want.messages
-				if topic == "compaction" || i == 4 {
-					want = []*gent.ModelMessage{task}
 				}
-				assert.Equal(t, want, request.Messages)
 			}
-			assert.Equal(t, 1, calls)
+			want := &gent.Task{
+				Instructions: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem,
+					liveclient.Purpose+`
+
+Help.
+
+Check permission.`)},
+				Messages: tc.want.messages,
+			}
+			assert.Equal(t, want, scenario.task(t.Context()))
+			assert.Equal(t, tc.want.calls, calls)
 		})
 	}
 }

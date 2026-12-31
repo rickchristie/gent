@@ -52,6 +52,8 @@ ExecutionContext represents one conversation. NewTurn adds user input to the sam
   Only the main call uses automatic output instructions, its schema and callable tools.
   The selected adapter can use compatible native reasoning in a summary. Check the stored
   model against the effective request after Hooks. Keep original provider items in history.
+  Claude checks prior tool definitions as well as messages. The Anthropic adapter reuses
+  the effective definitions from accepted iteration evidence with tool calls disabled.
   Hooks can change effective request input. The archive preserves the submitted task.
 - LoopData embeds CheckpointState and TurnResetter. BasicLoopData is an empty default
   implementation.

@@ -13,6 +13,11 @@ import (
 
 const executeToolName = "execute_tool"
 
+// A summary can keep a tool name and omit its input schema. Keep the lookup rule on
+// the shared executor so it survives compaction without forcing a search on every call.
+const executeToolDescription = "Execute one selected tool. Match args to its exact input schema. " +
+	"If the schema is missing, including after compaction, call " + searchToolName + " first."
+
 var sharedExecutionSchema = map[string]any{
 	"type": "object", "properties": map[string]any{
 		"tool": map[string]any{"type": "string", "minLength": 1},
@@ -83,7 +88,7 @@ func (c *SearchChain) NativeTools(execCtx *gent.ExecutionContext) ([]*gent.ToolD
 	}
 	tools := []*gent.ToolDefinition{definition.LocalSearch, {Type: "function",
 		Function: &gent.FunctionDefinition{Name: executeToolName, Parameters: sharedExecutionSchema,
-			Description: "Execute one selected tool. Its args must satisfy the schema from tool search."}}}
+			Description: executeToolDescription}}}
 	pinned := map[string]bool{}
 	for _, name := range definition.PinnedNames {
 		pinned[name] = true

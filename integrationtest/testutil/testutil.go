@@ -318,9 +318,8 @@ func PrintSection(w io.Writer, title string) {
 	fmt.Fprintf(w, "--- %s ---\n", title)
 }
 
-// CriticalRules returns the standard critical rules for integration test
-// scenarios. Extra rules are appended after the standard set. When the
-// config uses SearchChain or PTC, a tool schema discovery rule is added.
+// CriticalRules appends scenario rules and, for SearchChain, schema discovery guidance.
+// The JavaScript wrapper alone does not provide tool search.
 func CriticalRules(
 	config TestConfig, extra ...string,
 ) string {
@@ -333,40 +332,11 @@ func CriticalRules(
 		rules += "\n- " + r
 	}
 	if config.ToolChain == ToolChainSearch {
-		rules += "\n- You must have the tool schemas in " +
-			"scratchpad before calling any tool. " +
-			"Use tool_registry_search and get_tool_schema."
+		rules += `
+- If the exact input schema is missing, use tool_registry_search, even after compaction.
+- Never infer argument names from another tool's output.`
 	}
 	return rules
-}
-
-// PolicySuggestionHook adds policy guidance to the first three main model requests of a turn.
-// The request hook keeps generated guidance separate from saved user input. It does not change
-// accepted history. Create or reset this helper before each serial turn.
-type PolicySuggestionHook struct {
-	suggester  func(ctx context.Context, text string) string
-	text       string
-	suggestion string
-	calls      int
-}
-
-func (h *PolicySuggestionHook) BeforeModelCall(
-	ctx context.Context, event *gent.BeforeModelCallEvent,
-) error {
-	if event.StreamTopicId != llmResponseTopic || h.calls >= 3 {
-		return nil
-	}
-	if h.calls == 0 {
-		h.suggestion = h.suggester(ctx, h.text)
-	}
-	h.calls++
-	if h.suggestion == "" {
-		return nil
-	}
-	content := "<policy_suggestion>\n" + h.suggestion + "\n</policy_suggestion>"
-	event.Request.Messages = append(event.Request.Messages,
-		gent.TextParts(gent.ChatMessageTypeHuman, content))
-	return nil
 }
 
 // ContainsIgnoreCase checks if s contains substr, case-insensitive.
@@ -416,11 +386,31 @@ type ScenarioConfig struct {
 	RegisterTools   func(tc gent.ToolChain)
 	SystemPrompt    string
 	CriticalRules   string
-	// PolicySuggester generates a policy suggestion section for
-	// the system prompt based on the conversation text. Called
-	// once before the agent loop starts. Returns empty string
-	// if no policies are relevant.
+	// PolicySuggester supplies optional guidance once, before the first model call.
 	PolicySuggester func(ctx context.Context, text string) string
+}
+
+// Keep guidance beside the customer request throughout the scenario. Moving a suggestion
+// to the end of each request changes the prefix of every prior assistant message and
+// can invalidate signed thinking. Keep the customer's own words in a separate message.
+func (scenario *ScenarioConfig) task(ctx context.Context) *gent.Task {
+	task := &gent.Task{
+		Instructions: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem,
+			liveclient.Purpose+"\n\n"+scenario.SystemPrompt+"\n\n"+scenario.CriticalRules)},
+		Messages: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeHuman,
+			scenario.CustomerRequest)},
+	}
+	if scenario.PolicySuggester == nil {
+		return task
+	}
+	suggestion := scenario.PolicySuggester(ctx, scenario.CustomerRequest)
+	if suggestion != "" {
+		content := `<policy_suggestion>
+` + suggestion + `
+</policy_suggestion>`
+		task.Messages = append(task.Messages, gent.TextParts(gent.ChatMessageTypeHuman, content))
+	}
+	return task
 }
 
 // RunScenario executes a test scenario with the given configuration.
@@ -461,12 +451,6 @@ func RunScenario(
 			MaxValue: scenario.MaxIterations}},
 	}
 	ConfigureCompaction(config, testCfg.Compaction)
-	if scenario.PolicySuggester != nil {
-		hook := &PolicySuggestionHook{
-			suggester: scenario.PolicySuggester, text: scenario.CustomerRequest,
-		}
-		config.Hooks = &gent.Hooks{BeforeModelCall: hook.BeforeModelCall}
-	}
 	runner := executor.NewRunner(react.NewLoop(gent.DefaultModelId, output.NewTextOutput()), config)
 	execCtx, err := runner.NewExecutionContext(ctx, scenario.Name)
 	if err != nil {
@@ -478,12 +462,7 @@ func RunScenario(
 	if testCfg.LogWriter != nil {
 		logWait = StartTraceEventLogger(seq, testCfg.LogWriter)
 	}
-	task := &gent.Task{
-		Instructions: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeSystem,
-			liveclient.Purpose+"\n\n"+scenario.SystemPrompt+"\n\n"+scenario.CriticalRules)},
-		Messages: []*gent.ModelMessage{gent.TextParts(gent.ChatMessageTypeHuman,
-			scenario.CustomerRequest)},
-	}
+	task := scenario.task(ctx)
 
 	PrintHeader(w, scenario.HeaderTitle)
 	fmt.Fprintln(w)

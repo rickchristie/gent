@@ -14,6 +14,9 @@ import (
 )
 
 // Anthropic uses the Messages API. Signed thinking blocks stay in opaque continuation items.
+// For a summary on the same model, reuse the full native messages and the last effective
+// tool definitions in the iteration. Disable tool calls with tool_choice none. A change
+// to the model or messages in a Hook prevents this reuse.
 // On models that check the message prefix, Gent asks the service to drop mismatched blocks
 // unless the caller sets a binding policy. The response reports the number of mismatches in
 // GenerationInfo.RawGenerationInfo["thinking_prefix_mismatches"] when present.

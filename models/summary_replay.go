@@ -88,5 +88,7 @@ func replayGeminiSummary(source string, options *gent.CallOptions,
 func replayAnthropicSummary(source string, options *gent.CallOptions,
 	saved *gent.ProviderContinuation,
 ) bool {
-	return source == options.Model && hasClaudeThinking(saved)
+	// A plain tool call can precede a signed block. Rebuilding it from portable
+	// arguments loses native fields such as caller and changes the signed prefix.
+	return source == options.Model && len(saved.Items) > 0
 }

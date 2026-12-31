@@ -26,6 +26,9 @@ func (m *Anthropic) PrepareRequest(execCtx *gent.ExecutionContext, request *gent
 	chain gent.ToolChain,
 ) (*gent.ModelCallRequest, error) {
 	core.BindSummaryReplay(request, m.Provider(), replayAnthropicSummary)
+	// Claude binds signed thinking to the tool definitions. Tool choice can change
+	// without breaking that prefix, so the summary can read the tools but cannot call them.
+	core.BindSummaryTools(request, "none")
 	return gent.PrepareModelRequest(execCtx, request, chain)
 }
 

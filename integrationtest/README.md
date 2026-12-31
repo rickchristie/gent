@@ -26,6 +26,10 @@ The existing Go tests still cover the scenario variants: native tools, SearchCha
 suggestions, compaction, and programmatic tool calling. They also keep provider request-mapping
 checks and fixture assertions. Removing the terminal menu does not remove this coverage.
 
+Automated scenarios add any policy suggestion once, after the customer's message in the
+task. This keeps the guidance in the same position in later requests, including summaries.
+Moving it on each call would change the prefix that Claude checks for signed thinking.
+
 ```sh
 go test ./integrationtest/... -count=1 -timeout 300s
 go -C examples/chat test ./... -count=1 -timeout 300s

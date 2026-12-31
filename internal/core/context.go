@@ -758,7 +758,7 @@ func (execCtx *ExecutionContext) PublishBeforeModelCall(
 			return fmt.Errorf("gent: missing effective model request")
 		}
 		if options.summary != nil {
-			options.summary.prepare(event.Request)
+			options.summary.prepare(execCtx, event.Request)
 		}
 		event.Request, err = files.request(event.Request)
 		return err
